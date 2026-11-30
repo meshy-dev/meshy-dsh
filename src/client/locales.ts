@@ -55,6 +55,8 @@ export const en = {
 
   // 3D Viewer & Shading
   'viewer.title': '3D model',
+  'preview.openStudio': 'Edit in Meshy Studio',
+  'preview.edit': 'Edit',
   'viewer.loading': 'Loading model…',
   'viewer.failed': 'This model cannot be shown',
   'viewer.tooLarge': 'The model is {size}, over the {limit} preview limit. Remesh it to fewer faces to preview it.',
@@ -63,7 +65,8 @@ export const en = {
   'viewer.draco': 'This GLB uses Draco compression, which the preview cannot read. Open it in a 3D app instead.',
   'viewer.gone': 'The model file is no longer available. Meshy keeps generated files for 3 days.',
   'viewer.network': 'The model could not be downloaded. Check the connection and try again.',
-  'viewer.corrupt': 'The file is not a readable GLB.',
+  'viewer.corrupt': 'The model file could not be read.',
+  'viewer.unsupported': 'This file is not a model the preview reads (GLB, FBX, OBJ, STL or 3MF).',
   'viewer.threeMfCorrupt': 'The file is not a readable 3MF, or it has no model to show.',
   'viewer.threeMfTooLarge': 'This 3MF is too large to preview. Open it in a slicer instead.',
   'viewer.tools': 'Viewer tools',
@@ -71,6 +74,7 @@ export const en = {
   'viewer.grid': 'Grid',
   'viewer.stats': 'Statistics',
   'viewer.autoRotate': 'Auto-rotate',
+  'viewer.zUp': 'Z axis up',
   'viewer.mode': 'Render mode',
   'viewer.mode.solid': 'Solid',
   'viewer.mode.unlit': 'Unlit',
@@ -134,7 +138,6 @@ export const en = {
   'sidebar.composerCopied': 'Prompt copied to clipboard',
 
   // Quick Actions
-  'action.menu': 'Meshy actions',
   'action.refine': 'Refine',
   'action.retexture': 'Retexture',
   'action.remesh': 'Remesh',
@@ -161,7 +164,6 @@ export const en = {
   'library.error': 'Could not load recent generations.',
   'library.modalTitle': 'Preview',
   'sidebar.guide': 'Models and images from this session, with a 3D viewer and next steps.',
-  'sidebar.openStudio': 'Show in Meshy Studio',
   'studio.kind': 'Asset type',
   'studio.models': 'Models',
   'studio.images': 'Images',
@@ -274,6 +276,8 @@ export const zh: typeof en = {
 
   // 3D Viewer & Shading
   'viewer.title': '3D 模型',
+  'preview.openStudio': '在 Meshy Studio 中编辑',
+  'preview.edit': '编辑',
   'viewer.loading': '正在加载模型…',
   'viewer.failed': '无法显示这个模型',
   'viewer.tooLarge': '模型有 {size}，超过 {limit} 的预览上限。减面后再预览。',
@@ -282,7 +286,8 @@ export const zh: typeof en = {
   'viewer.draco': '这个 GLB 使用了 Draco 压缩，预览无法读取。请用 3D 软件打开。',
   'viewer.gone': '模型文件已不可用。Meshy 生成的文件保留 3 天。',
   'viewer.network': '模型下载失败。请检查网络后重试。',
-  'viewer.corrupt': '这个文件不是可读取的 GLB。',
+  'viewer.corrupt': '这个模型文件无法读取。',
+  'viewer.unsupported': '预览只能打开 GLB、FBX、OBJ、STL 和 3MF 模型。',
   'viewer.threeMfCorrupt': '这个文件不是可读取的 3MF，或者里面没有可显示的模型。',
   'viewer.threeMfTooLarge': '这个 3MF 太大，无法预览。请在切片软件中打开。',
   'viewer.tools': '查看器工具',
@@ -290,6 +295,7 @@ export const zh: typeof en = {
   'viewer.grid': '网格',
   'viewer.stats': '统计信息',
   'viewer.autoRotate': '自动旋转',
+  'viewer.zUp': 'Z 轴朝上',
   'viewer.mode': '渲染模式',
   'viewer.mode.solid': '实体模式',
   'viewer.mode.unlit': '无光影',
@@ -353,7 +359,6 @@ export const zh: typeof en = {
   'sidebar.composerCopied': '提示词已复制',
 
   // Quick Actions
-  'action.menu': 'Meshy 操作',
   'action.refine': '精细贴图',
   'action.retexture': '重绘贴图',
   'action.remesh': '重新拓扑',
@@ -380,7 +385,6 @@ export const zh: typeof en = {
   'library.error': '无法加载最近的生成。',
   'library.modalTitle': '预览',
   'sidebar.guide': '本会话生成的模型和图片，带 3D 查看器和后续操作。',
-  'sidebar.openStudio': '在 Meshy Studio 中查看',
   'studio.kind': '资产类型',
   'studio.models': '模型',
   'studio.images': '图片',

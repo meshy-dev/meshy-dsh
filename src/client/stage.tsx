@@ -8,8 +8,10 @@ import {
   IconSlidersTwoOutlineRegular, IconWarningOutlineRegular,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import { fetchModelBytes, loadViewer, Logo, saveSnapshot, snapshotKey, TooLarge, MAX_GLB, WINDOW, type ModelSource } from './common.tsx'
+import { defaultZUp, relatedPath } from './formats.ts'
 import type { T } from './locales.ts'
-import type { Channel, ClipInfo, PlaybackState, RenderMode, Viewer, ViewSettings } from './viewer.ts'
+import type { Channel, ClipInfo, PlaybackState, RelatedReader, RenderMode, Viewer, ViewSettings } from './viewer.ts'
+import { displayPath, sessionFileOf } from './workbench.ts'
 
 /** The host's order for a task's first GLB (see `GLB_PREFERENCE` in lib/tasks.js). */
 const GLB_PREFERENCE = ['model', 'animation', 'walking', 'running', 'rigged']
@@ -19,6 +21,48 @@ const SPEEDS = [0.5, 1, 1.5, 2]
 
 /** View choices that carry over from one model to the next while the app is open. */
 const remembered: { stats: boolean; light?: number; lightAngle?: number } = { stats: true }
+
+/** The workspace file a model source reads, when it is one. */
+function sourceFile(source: ModelSource): { sessionId: string; path: string } | undefined {
+  if (source.kind === 'address') return sessionFileOf(source.address)
+  if (source.kind === 'file') return { sessionId: source.sessionId, path: displayPath(source.file) }
+  return undefined
+}
+
+// Which way up a model stands, when it was turned away from its format's convention; per file
+// (or task), kept in this browser for the newest 200.
+const UP_STORE = 'meshy-dsh.zUp'
+const UP_KEPT = 200
+function upKeyOf(source: ModelSource): string {
+  const file = sourceFile(source)
+  if (file) return `file:${file.sessionId}:${file.path}`
+  return source.kind === 'task' ? `task:${source.resource}:${source.taskId}:${source.variant ?? ''}` : ''
+}
+function readUps(): Record<string, boolean> {
+  try {
+    const all = JSON.parse(localStorage.getItem(UP_STORE) ?? '{}')
+    return all && typeof all === 'object' ? all : {}
+  } catch {
+    return {}
+  }
+}
+function rememberedZUp(key: string): boolean | undefined {
+  const value = key ? readUps()[key] : undefined
+  return typeof value === 'boolean' ? value : undefined
+}
+function rememberZUp(key: string, zUp: boolean, conventional: boolean): void {
+  if (!key) return
+  const all = readUps()
+  delete all[key]
+  if (zUp !== conventional) all[key] = zUp
+  const keys = Object.keys(all)
+  for (const old of keys.slice(0, Math.max(0, keys.length - UP_KEPT))) delete all[old]
+  try {
+    localStorage.setItem(UP_STORE, JSON.stringify(all))
+  } catch {
+    // Storage unavailable: the choice lasts until the stage closes.
+  }
+}
 
 function compact(count: number): string {
   if (count >= 1_000_000) return `${(count / 1_000_000).toFixed(1)}M`
@@ -254,6 +298,7 @@ function Toolbar({ viewer, view, change, stats, setStats, width, t }: {
           ['grid', t('viewer.grid'), view.grid, (on: boolean) => change({ grid: on })],
           ['stats', t('viewer.stats'), stats, setStats],
           ['autoRotate', t('viewer.autoRotate'), view.autoRotate, (on: boolean) => change({ autoRotate: on })],
+          ['zUp', t('viewer.zUp'), view.zUp, (on: boolean) => change({ zUp: on })],
         ] as const).map(([id, label, checked, set]) => (
           <div key={id} className="meshy-pop-row">
             <span>{label}</span>
@@ -488,6 +533,7 @@ function viewerError(err: unknown, t: T): string {
   if (/invalid zip|3MF has no/i.test(message)) return t('viewer.threeMfCorrupt')
   if (/\b(404|410)\b|not found|expired/i.test(message)) return t('viewer.gone')
   if (/HTTP 5\d\d|network|failed to fetch|timeout/i.test(message)) return t('viewer.network')
+  if (/Unsupported model format/i.test(message)) return t('viewer.unsupported')
   if (/glTF|GLB|JSON|Unexpected|magic/i.test(message)) return t('viewer.corrupt')
   return message
 }
@@ -555,12 +601,26 @@ export function StageViewer({
     const initial: Partial<ViewSettings> = {}
     if (remembered.light !== undefined) initial.light = remembered.light
     if (remembered.lightAngle !== undefined) initial.lightAngle = remembered.lightAngle
+    const zUp = rememberedZUp(upKeyOf(source))
+    if (zUp !== undefined) initial.zUp = zUp
+    // An OBJ's MTL and textures sit next to it in the workspace.
+    const origin = sourceFile(source)
+    const related: RelatedReader | undefined = origin
+      ? async (ref) => {
+        try {
+          const file = relatedPath(origin.path, ref)
+          return (await fetchModelBytes({ kind: 'file', sessionId: origin.sessionId, file }, abort.signal)).data
+        } catch {
+          return null
+        }
+      }
+      : undefined
     fetchModelBytes(source, abort.signal, (read, total) => setProgress([read, total]))
       .then(async ({ data, version }) => {
         if (abort.signal.aborted) return
         setPreparing(true)
         const mod = await loadViewer()
-        const v = await mod.mountViewer(el, data, initial)
+        const v = await mod.mountViewer(el, data, initial, { related })
         if (abort.signal.aborted) {
           v.dispose()
           return
@@ -605,6 +665,7 @@ export function StageViewer({
 
   const change = (patch: Partial<ViewSettings>) => {
     if (!viewer) return
+    if (patch.zUp !== undefined) rememberZUp(upKeyOf(source), patch.zUp, defaultZUp(viewer.format))
     const next = viewer.setView(patch)
     if (patch.light !== undefined) remembered.light = next.light
     if (patch.lightAngle !== undefined) remembered.lightAngle = next.lightAngle

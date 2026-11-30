@@ -1,7 +1,7 @@
 {
   "name": "meshy-dsh",
-  "version": "0.4.1",
-  "description": "Meshy for DeepSeek Harness: native 3D generation tools with inline chat cards and credit approval, a live right-sidebar 3D Studio and model library, GLB preview, Cordis services, and CLI skills for rigging, animation and 3D printing.",
+  "version": "0.4.2",
+  "description": "Meshy for DeepSeek Harness: native 3D generation tools with inline chat cards and credit approval, a live right-sidebar 3D Studio and model library, a GLB, FBX, OBJ, STL and 3MF preview, Cordis services, and CLI skills for rigging, animation and 3D printing.",
   "keywords": [
     "dsh-plugin",
     "dsh",
@@ -14,7 +14,9 @@
     "rigging",
     "animation",
     "glb",
-    "fbx"
+    "fbx",
+    "obj",
+    "stl"
   ],
   "author": "Meshy",
   "homepage": "https://github.com/meshy-dev/meshy-dsh#readme",

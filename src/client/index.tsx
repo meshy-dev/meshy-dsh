@@ -1,5 +1,5 @@
 // Browser half of meshy-dsh: locales, Settings -> Meshy and Plugins -> Meshy, the left-sidebar
-// Meshy page, the `.glb` document preview, the right-sidebar Meshy Studio tab, the `/meshy`
+// Meshy page, the 3D model preview, the right-sidebar Meshy Studio tab, the `/meshy`
 // command, the cards of the three Meshy tools, and the `meshyUi` service. The UI only shows and
 // hands off: every generation is the agent's, started from a request put in the composer.
 import {
@@ -8,9 +8,10 @@ import {
   GLB_ID, PAGE_ID, TASKS_ID, TASKS_KIND, UPDATE_POLL_MS,
   type SidebarRight, type StudioTarget, type WorkspaceFiles,
 } from './common.tsx'
+import { MODEL_EXTENSIONS } from './formats.ts'
 import { COMMAND_ENTRIES, ComposerTracker, handOffFromCommand } from './handoff.tsx'
 import { detectLocale, en, NS, zh, type T } from './locales.ts'
-import { GlbBody, GlbMeshyAction, MeshyStudioTab, MeshyTabTitle } from './sidebar.tsx'
+import { GlbBody, MeshyStudioTab, MeshyTabTitle } from './sidebar.tsx'
 import { MeshyPage, MeshyPanel } from './studio-page.tsx'
 import { MESHY_TOOL_NAMES, MeshyToolView } from './toolviews.tsx'
 
@@ -189,7 +190,7 @@ export function apply(ctx: Ctx) {
     }, 'meshy-dsh: open plugin page')
   })
 
-  // `.glb` and `.3mf` document preview and its Meshy action menu
+  // 3D model preview: `.glb`, `.3mf`, `.fbx`, `.obj` and `.stl`
   ctx.inject(['documentPreviews', 'slots', 'locale', 'remote', 'remote.workspaceFiles'], (c) => {
     c.effect(() => {
       setWorkspaceFiles(c.remote.workspaceFiles)
@@ -199,8 +200,9 @@ export function apply(ctx: Ctx) {
       () =>
         c.documentPreviews.register({
           id: GLB_ID,
-          extensions: ['glb', '3mf'],
-          binaryExtensions: ['glb', '3mf'],
+          extensions: [...MODEL_EXTENSIONS],
+          // OBJ is text; the rest are read as bytes (an ASCII STL or FBX opens the same way).
+          binaryExtensions: ['glb', '3mf', 'fbx', 'stl'],
           priority: 'extension',
           title: () => c.locale.bind(NS)('viewer.title'),
           loading: 'renderer',
@@ -213,16 +215,6 @@ export function apply(ctx: Ctx) {
           c.slots.register({ name: 'sidebar.right.tab.document', key: GLB_ID, locale: NS }, GlbBody),
         ),
       'meshy-dsh: glb body',
-    )
-    c.effect(
-      () =>
-        c.slots.inject('sidebar.right.tab.document.action', () =>
-          c.slots.register(
-            { name: 'sidebar.right.tab.document.action', key: GLB_ID, locale: NS },
-            GlbMeshyAction,
-          ),
-        ),
-      'meshy-dsh: glb action',
     )
   })
 

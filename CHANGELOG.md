@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.4.2] - 2026-11-30
+
+### Added
+
+- The 3D preview opens `.fbx`, `.obj` and `.stl` files as well as `.glb` and `.3mf`, from the
+  workspace or a chat's file card. An OBJ shows the materials and textures its MTL names; an FBX
+  its embedded textures and animations; an STL is shown in clay. The Studio shows a task's model
+  in these formats too.
+- **Z axis up** in the viewer's display settings. STL and 3MF stand Z-up, as 3D printing has them,
+  the other formats Y-up; the switch turns a model the other way (an OBJ exported for printing,
+  say) and is remembered for that file.
+
+### Changed
+
+- A `.glb` or `.3mf` preview shows **Edit** (in Meshy Studio) at the bottom once the model has
+  loaded, where the Studio keeps its toolbar. It opens the model in the chat's Studio with its next
+  steps. It replaces the small Meshy menu in the preview's header, whose steps the Studio's toolbar
+  already offers. An FBX, OBJ or STL gets it when a Meshy task in the chat saved the file, since
+  Meshy takes those formats through their task rather than as a local upload.
+
+### Fixed
+
+- Opening a rig's walking or running GLB in the Studio selects the rig. Before, only the GLB the
+  Studio shows for the rig did.
+- The Meshy page and Settings → Meshy showed every browser sign-in as an API key, since the API now
+  issues access tokens in another form. The sign-in method is read from whether the credential
+  expires, as only a browser sign-in does.
+
 ## [0.4.1] - 2026-11-27
 
 ### Changed

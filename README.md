@@ -5,8 +5,9 @@ English | [中文](README.zh.md)
 Native 3D generation and 3D printing for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)
 (dsh). The agent runs the bundled [`meshy-cli`](https://www.npmjs.com/package/meshy-cli) through
 one native `meshy` tool, with a chat card for every run and your approval before anything spends
-credits. A right-sidebar **Meshy Studio** shows what each chat made, `.glb` and `.3mf` previews get
-a full 3D viewer (animation playback for rigs, filament colours for multi-color prints), and the
+credits. A right-sidebar **Meshy Studio** shows what each chat made, `.glb`, `.fbx`, `.obj`, `.stl`
+and `.3mf` files open in a full 3D viewer (animation playback for rigs, filament colours for
+multi-color prints), and the
 Meshy page lists your recent generations. Every
 generation is the agent's: the Studio's **New** menu, the `/meshy` command and the Meshy page only
 put a request in the message box for you to finish and send. The `meshy-3d-generation` and
@@ -120,11 +121,20 @@ versions, sign-in method (browser or API key), account name and email (when repo
 site (`meshy.ai` or `meshy.cn`) and credit balance. **Sign in to Meshy** shows the approval link
 with a QR code for your phone and the code to check; the page picks up the approval automatically.
 
-### Upgraded GLB and 3MF preview
+### 3D model preview: GLB, FBX, OBJ, STL and 3MF
 
-Clicking any `.glb` or `.3mf` file in the workspace opens the interactive 3D preview with the same
-viewer toolbar and animation playback as the Studio. Models up to 256 MB open, past dsh's 32 MB limit for
-previewing a whole file, because the viewer streams them in 2 MB pieces.
+Clicking a `.glb`, `.fbx`, `.obj`, `.stl` or `.3mf` file in the workspace or in a chat opens the
+interactive 3D preview with the same viewer toolbar and animation playback as the Studio. An OBJ
+shows the materials and textures its MTL names (the Meshy CLI saves them beside it); an FBX shows
+its embedded textures and plays its animations; an STL is shown in clay. STL and 3MF stand Z-up,
+as 3D printing has them, and the others Y-up; **Z axis up** in the display settings turns a model
+the other way and is remembered for that file.
+
+**Edit** at the bottom of the preview (with the Meshy mark) opens the model in the chat's Studio, where
+its next steps are: for every GLB and 3MF, and for an FBX, OBJ or STL that a Meshy task in the
+chat saved (Meshy takes those formats through their task, not as a local upload). Models up to
+256 MB open, past dsh's 32 MB limit for previewing a whole file, because the viewer streams them
+in 2 MB pieces.
 
 `tui` and headless profiles have no browser UI; the tools and skills work the same everywhere.
 
@@ -144,7 +154,7 @@ UI wiring.
 | `tasks.library({ resource?, limit?, refresh? }?)` | `Promise<{ authenticated, items }>` from the signed-in Meshy account. |
 | `tasks.get(resource, taskId)` | `Promise<{ view?, failed? } \| undefined>` for a single task. |
 | `models.list(workspace)` | `Promise<ModelFile[]>` — `.glb` and `.3mf` files in a workspace, newest first. |
-| `models.announce(workspace, file, meta?)` | Announces a new workspace `.glb` or `.3mf` to listeners and the Studio. |
+| `models.announce(workspace, file, meta?)` | Announces a new workspace model (`.glb`, `.3mf`, `.fbx`, `.obj`, `.stl`) to listeners and the Studio. |
 | `ui.openModel(sessionId, target)` | Opens the Meshy Studio on `{ file }` or `{ resource, taskId }`. |
 | `ui.openTasks(sessionId)` | Opens the Meshy Studio. |
 | `run({ agent, callId?, signal?, requester?, args, estimatedCredits?, estimateSource?, title? })` | Runs one Meshy CLI command in a chat the way the `meshy` tool does — same approval, same card data — and resolves when it ends. |
@@ -227,8 +237,8 @@ and loads the package itself:
   `meshy resources` and holds no command list, model name or price of its own.
 - **Browser (`lib/client.js`, built from `src/client/`)** — provides the `meshyUi` Cordis service,
   the right-sidebar Meshy Studio tab, the `/meshy` command, chat cards for the three tools, the
-  left-sidebar Meshy page with recent generations, **Settings → Meshy**, and the `.glb` / `.3mf`
-  preview.
+  left-sidebar Meshy page with recent generations, **Settings → Meshy**, and the 3D model
+  preview (`.glb`, `.fbx`, `.obj`, `.stl`, `.3mf`).
   `three` is split into `lib/client.viewer.js` and loaded lazily on first 3D preview.
 - **Skills & metadata** — a skill of the same name in your project's `.dsh/skills` or
   `.agents/skills` takes precedence. `locale/` and `icon.svg` are what dsh's Plugin Manager shows.
