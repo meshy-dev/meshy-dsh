@@ -415,6 +415,8 @@ export type Asset = {
   taskId: string | null
   stage: 'preview' | 'refine' | null
   file: string | null
+  /** Every workspace file saved for it: a rig's walking GLB as well as the rigged one it shows. */
+  files: string[]
   thumbnail: string | null
   progress: number | null
   credits: number | null
@@ -430,7 +432,10 @@ export type Asset = {
   shared: boolean
 }
 
-/** The asset a Studio target names: by task (and file, for multi-image tasks), else by file. */
+/**
+ * The asset a Studio target names: by task (and file, for multi-image tasks), else by file, the
+ * one it shows first and then any other file a task saved (a rig's walking GLB is the rig's).
+ */
 export function findAsset(
   assets: readonly Asset[],
   target: { taskId?: string | null; file?: string | null } | null | undefined,
@@ -441,7 +446,8 @@ export function findAsset(
     const own = assets.filter((a) => a.taskId === target.taskId)
     return (file && own.find((a) => a.file && displayPath(a.file) === file)) || own[0]
   }
-  return file ? assets.find((a) => a.file && displayPath(a.file) === file) : undefined
+  if (!file) return undefined
+  return assets.find((a) => a.file && displayPath(a.file) === file) ?? assets.find((a) => a.files.includes(file))
 }
 
 /** Resources whose output is a rigged or animated character. */
@@ -488,7 +494,8 @@ export function assetsOf(
     // The API no longer knows the task (expired or never created): nothing to show.
     if (!row.status && row.readError && /\b404\b|not found/i.test(row.readError)) continue
     since = Math.min(since, row.startedAt || row.createdAt || Infinity)
-    for (const f of [file, ...(row.files ?? [])]) if (f) claimed.add(displayPath(f))
+    const files = [...new Set([file, ...(row.files ?? [])].filter((f): f is string => Boolean(f)).map((f) => displayPath(f)))]
+    for (const f of files) claimed.add(f)
     const stage = row.stage === 'preview' || row.type === 'text-to-3d-preview'
       ? 'preview'
       : row.stage === 'refine' || row.type === 'text-to-3d-refine' ? 'refine' : null
@@ -509,6 +516,7 @@ export function assetsOf(
       taskId: row.taskId,
       stage,
       file,
+      files,
       thumbnail: row.thumbnail ?? (derived ? parent?.thumbnail ?? null : null),
       progress: typeof row.progress === 'number' ? Math.max(0, Math.min(100, Math.round(row.progress))) : null,
       credits: typeof row.credits === 'number' ? row.credits : null,
@@ -551,6 +559,7 @@ export function assetsOf(
       taskId: null,
       stage: null,
       file: rel,
+      files: [rel],
       thumbnail: null,
       progress: null,
       credits: null,

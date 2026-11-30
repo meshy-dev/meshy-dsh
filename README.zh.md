@@ -2,7 +2,7 @@
 
 [English](README.md) | 中文
 
-为 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（dsh）提供原生 3D 生成与 3D 打印能力。agent 通过一个原生 `meshy` 工具运行内置的 [`meshy-cli`](https://www.npmjs.com/package/meshy-cli)，每次运行都有聊天卡片，花积分前先等你确认。右侧栏 **Meshy Studio** 展示每个对话生成的内容，`.glb` 和 `.3mf` 预览升级为完整的 3D 查看器（绑骨模型可播放动画，多色打印文件显示耗材颜色），Meshy 页面列出你最近的生成。所有生成都由 agent 完成：Studio 的**新建**菜单、`/meshy` 命令和 Meshy 页面只会把请求放进输入框，由你补充后发送。`meshy-3d-generation` 和 `meshy-3d-printing` skill 教 agent 使用 CLI，Cordis 服务让其他插件可以在这一切之上扩展。
+为 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（dsh）提供原生 3D 生成与 3D 打印能力。agent 通过一个原生 `meshy` 工具运行内置的 [`meshy-cli`](https://www.npmjs.com/package/meshy-cli)，每次运行都有聊天卡片，花积分前先等你确认。右侧栏 **Meshy Studio** 展示每个对话生成的内容，`.glb`、`.fbx`、`.obj`、`.stl` 和 `.3mf` 文件都用完整的 3D 查看器打开（绑骨模型可播放动画，多色打印文件显示耗材颜色），Meshy 页面列出你最近的生成。所有生成都由 agent 完成：Studio 的**新建**菜单、`/meshy` 命令和 Meshy 页面只会把请求放进输入框，由你补充后发送。`meshy-3d-generation` 和 `meshy-3d-printing` skill 教 agent 使用 CLI，Cordis 服务让其他插件可以在这一切之上扩展。
 
 ![DeepSeek Harness 对话里交付的 Meshy 模型，右侧是 GLB 的 3D 预览](assets/screenshots/chat-and-3d-preview.png)
 
@@ -57,9 +57,11 @@ dsh plugin --profile web add github:meshy-dev/meshy-dsh
 
 **设置 → Meshy**（插件页里也有）显示插件和 Meshy CLI 的版本、登录方式（浏览器或 API key）、登录账号（站点返回时显示名字和邮箱）、所在站点（meshy.ai 或 meshy.cn）和剩余积分。点**登录 Meshy**会显示批准链接、手机二维码和核对验证码，页面会自动感知批准完成。
 
-### 升级版 GLB 与 3MF 预览
+### 3D 模型预览：GLB、FBX、OBJ、STL 与 3MF
 
-在 workspace 里点击任意 `.glb` 或 `.3mf` 文件即可打开交互式 3D 预览，工具栏和动画播放与 Studio 相同。预览按 2 MB 分块读取模型，不受 dsh 整文件预览 32 MB 的限制，最大可预览 256 MB。
+在 workspace 或对话里点击 `.glb`、`.fbx`、`.obj`、`.stl` 或 `.3mf` 文件即可打开交互式 3D 预览，工具栏和动画播放与 Studio 相同。OBJ 会读取 MTL 里写的材质和贴图（Meshy CLI 会把它们存在同一目录）；FBX 显示内嵌贴图并播放动画；STL 显示为白模。STL 和 3MF 按 3D 打印的惯例 Z 轴朝上，其他格式 Y 轴朝上；显示设置里的 **Z 轴朝上** 可以把模型转过来，并按文件记住。
+
+预览底部带 Meshy 标志的**编辑**按钮会在本对话的 Studio 里打开这个模型，后续操作都在那里：GLB 和 3MF 都有这个按钮；FBX、OBJ、STL 只有在本对话的 Meshy 任务保存了它时才有（Meshy 通过任务处理这些格式，不能直接上传本地文件）。预览按 2 MB 分块读取模型，不受 dsh 整文件预览 32 MB 的限制，最大可预览 256 MB。
 
 `tui` 和 headless 没有浏览器界面，工具和 skill 在所有 profile 下都一样能用。
 
@@ -77,7 +79,7 @@ dsh plugin --profile web add github:meshy-dev/meshy-dsh
 | `tasks.library({ resource?, limit?, refresh? }?)` | 返回当前登录账号最近的任务列表 `{ authenticated, items }`。 |
 | `tasks.get(resource, taskId)` | 查询单个任务详情。 |
 | `models.list(workspace)` | 列出 workspace 中的 `.glb` 和 `.3mf` 文件（按最新排序）。 |
-| `models.announce(workspace, file, meta?)` | 向监听方与 Studio 广播新的 workspace `.glb` 或 `.3mf` 文件。 |
+| `models.announce(workspace, file, meta?)` | 向监听方与 Studio 广播新的 workspace 模型文件（`.glb`、`.3mf`、`.fbx`、`.obj`、`.stl`）。 |
 | `ui.openModel(sessionId, target)` | 打开 Meshy Studio 并定位到 `{ file }` 或 `{ resource, taskId }`。 |
 | `ui.openTasks(sessionId)` | 打开 Meshy Studio。 |
 | `run({ agent, callId?, signal?, requester?, args, estimatedCredits?, estimateSource?, title? })` | 在某个对话里运行一条 Meshy CLI 命令，与 `meshy` 工具完全一致（同样的确认、同样的卡片数据），命令结束后返回结果。 |
@@ -139,7 +141,7 @@ dsh 不会自动更新已安装的插件，重新安装之前一直是你当初�
 [`cordis.patch.yml`](cordis.patch.yml) 挂载一个 dsh 内置的文件系统 skill provider 扫描本包的 `skills/` 目录，并加载本包自身：
 
 - **宿主端（`lib/index.js` 及配套模块）**：维护并刷新登录态，为每次 shell 调用注入内置 CLI（`DSH_MESHY_NODE`、`DSH_MESHY_CLI`）、访问凭证（`DSH_MESHY_CREDENTIAL`、`DSH_MESHY_REGION`、`DSH_MESHY_SUBJECT`，从不包含 refresh token）和当前对话自己的操作日志目录（`DSH_MESHY_STATE_DIR`，即 workspace 下的 `.meshy/sessions/<对话>`）；注册 `meshy`、`meshy_sign_in`、`meshy_preview_model` 三个工具并提供 `meshy` Cordis 服务；提供带鉴权的 `/api/meshy.*` 接口（状态、登录/退出、更新检查、会话任务、账号模型库、模型流式读取、把选中的图片存入 `meshy_input/`、实时事件与内置 HDR 环境贴图）。有哪些命令从 `meshy resources` 读取，插件自己不维护命令列表、模型名或价格。
-- **浏览器端（`lib/client.js`，由 `src/client/` 构建）**：提供 `meshyUi` Cordis 服务、右侧栏 Meshy Studio 标签页、`/meshy` 命令、三个工具的聊天卡片、带最近生成的左侧栏 Meshy 页面、**设置 → Meshy** 以及 `.glb` / `.3mf` 预览；three.js 单独拆在首次使用时才加载的 `lib/client.viewer.js` 中。
+- **浏览器端（`lib/client.js`，由 `src/client/` 构建）**：提供 `meshyUi` Cordis 服务、右侧栏 Meshy Studio 标签页、`/meshy` 命令、三个工具的聊天卡片、带最近生成的左侧栏 Meshy 页面、**设置 → Meshy** 以及 3D 模型预览（`.glb`、`.fbx`、`.obj`、`.stl`、`.3mf`）；three.js 单独拆在首次使用时才加载的 `lib/client.viewer.js` 中。
 - **Skill 与元数据**：项目里 `.dsh/skills` 或 `.agents/skills` 下的同名 skill 优先。`locale/` 和 `icon.svg` 是 dsh 插件管理页显示的名称、简介和图标。
 
 `skills/` 是 [meshy-3d-agent](https://github.com/meshy-dev/meshy-3d-agent) 里 CLI skill 的副本；那个仓库负责维护，也服务其他所有 agent 宿主。修改请提到那边。

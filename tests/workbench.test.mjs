@@ -314,6 +314,14 @@ test('assetsOf: a rig shows its source model name and picture and is marked anim
   assert.equal(rig.thumbnail, 'https://assets.meshy.ai/husky.png')
   assert.equal(rig.animated, true)
   assert.deepEqual(rig.variants, ['rigged', 'walking', 'running'])
+  // A rig's walking GLB saved beside the rigged one opens the rig in the Studio.
+  const saved = assetsOf([tasks[0], { ...tasks[1], localFile: 'meshy_output/husky-rigged.glb', files: ['meshy_output/husky-rigged.glb', 'meshy_output/husky-walk.glb'] }], [
+    { file: 'meshy_output/husky-rigged.glb', size: 1, mtimeMs: T0 + 20 },
+    { file: 'meshy_output/husky-walk.glb', size: 1, mtimeMs: T0 + 20 },
+  ], 'en', { now: T0 + 60_000 })
+  assert.equal(findAsset(saved, { file: 'meshy_output/husky-walk.glb' })?.key, 'task:rig1')
+  assert.equal(findAsset(saved, { file: './meshy_output/husky-rigged.glb' })?.key, 'task:rig1')
+  assert.ok(!saved.some((a) => a.key === 'file:meshy_output/husky-walk.glb'))
   const files = assetsOf([tasks[0]], [{ file: 'meshy_output/husky-walking.glb', size: 1, mtimeMs: T0 + 5 }], 'en', { now: T0 + 60_000 })
   assert.equal(files.find((a) => a.file === 'meshy_output/husky-walking.glb').animated, true)
   assert.equal(actionPrompt('animate', { taskId: 'rig1' }, 'en'), 'Give the rigged task rig1 another animation: ')

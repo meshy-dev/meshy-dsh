@@ -1,19 +1,21 @@
 // The right-sidebar Meshy Studio tab (a type-aware stage over a Models / Images gallery) and the
-// `.glb` document preview with its Meshy action menu. The 3D stage itself is in stage.tsx.
+// 3D model preview, which opens its model in the Studio. The 3D stage itself is in
+// stage.tsx.
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
-  Button, ImageLightbox, Menu, SegmentedTabs, StateDot, TextShimmer, Toast, Tooltip,
+  Button, ImageLightbox, Menu, SegmentedTabs, StateDot, TextShimmer, Tooltip,
   IconChevronDownOutlineRegular, IconDownloadOutlineRegular, IconEditOutlineRegular,
   IconPlayOutlineRegular, IconRefreshOutlineRegular, IconRightUpOutlineRegular, IconWarningOutlineRegular,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import {
   insertPrompt, Logo, MeshyGlyph, openFileTab, openStudio, rememberStudioPane, snapshotKey,
   useHasActiveTask, useSessionData, useSnapshot, useWorkspaceImage,
-  GLB_ID, TASKS_ID, TASKS_KIND,
+  TASKS_ID, TASKS_KIND,
   type ModelSource, type StudioTarget,
 } from './common.tsx'
 import { ENTRIES, handOff, handOffNotice, NoticeToast, type Entry, type Notice } from './handoff.tsx'
 import { detectLocale, type T } from './locales.ts'
+import { extensionOf, STUDIO_EXTENSIONS } from './formats.ts'
 import { glyph, StageViewer } from './stage.tsx'
 import {
   actionPrompt, agoText, assetsOf, displayPath, findAsset, sessionFileOf,
@@ -578,7 +580,7 @@ export function MeshyStudioTab(props: {
 }
 
 // ---------------------------------------------------------------------------
-// `.glb` document preview (sidebar.right.tab.document) and its Meshy action menu
+// 3D model preview (sidebar.right.tab.document): GLB, 3MF, FBX, OBJ, STL
 // ---------------------------------------------------------------------------
 type RendererContent = {
   kind: string
@@ -587,98 +589,51 @@ type RendererContent = {
   failed?(): void
 }
 
+/**
+ * A model opened as a file: the viewer and, once the model has loaded, a button that opens it in
+ * the chat's Studio (where its next steps are), placed where the Studio keeps its toolbar. A GLB
+ * or 3MF always has one; an FBX, OBJ or STL only when a Meshy task in this chat saved it, since
+ * Meshy takes those formats through the task, not as a local upload.
+ */
 export function GlbBody({ content, resourceAddress, t }: { content: RendererContent; resourceAddress: string; t: T }) {
+  const file = useMemo(() => sessionFileOf(resourceAddress), [resourceAddress])
+  const own = Boolean(file && STUDIO_EXTENSIONS.includes(extensionOf(file.path)))
+  const data = useSessionData(file && !own ? file.sessionId : undefined)
+  const taskId = useMemo(() => {
+    if (!file || own) return undefined
+    const path = displayPath(file.path)
+    return data.tasks.find((r) => r.taskId && [r.localFile, ...(r.files ?? [])].some((f) => f && displayPath(f) === path))?.taskId ?? undefined
+  }, [file, own, data.tasks])
+  const load = `${resourceAddress}#${content.revision ?? 0}`
+  const [loaded, setLoaded] = useState<string>()
   if (content.kind !== 'renderer') return null
   return (
-    <StageViewer
-      source={{ kind: 'address', address: resourceAddress }}
-      revision={content.revision ?? 0}
-      t={t}
-      onLoaded={(version) => content.loaded?.(version ?? '')}
-      onFailed={() => content.failed?.()}
-    />
-  )
-}
-
-export function GlbMeshyAction(props: {
-  resourceAddress?: string
-  useTabInfo?: () => TabInfo
-  previewId?: string
-  inputActions?: unknown
-  useInput?: InputHook
-  t: T
-}) {
-  const { t } = props
-  const info = props.useTabInfo?.()
-  const resourceAddress = props.resourceAddress ?? info?.tab?.contentId
-  const locale = detectLocale(t)
-  const parsed = useMemo(() => (resourceAddress ? sessionFileOf(resourceAddress) : undefined), [resourceAddress])
-  const compose = useComposer(props.inputActions, props.useInput)
-  const [toast, setToast] = useState<string>()
-  const isModel = !props.previewId || props.previewId === GLB_ID || Boolean(parsed?.path && /\.(?:glb|3mf)$/i.test(parsed.path))
-  if (!isModel || !parsed) return null
-
-  // A print file goes to the slicer; a GLB takes Meshy's mesh tools.
-  const items = /\.3mf$/i.test(parsed.path) ? [
-    { id: 'studio', label: t('sidebar.openStudio') },
-    { type: 'separator' },
-    { id: 'slicer', label: t('action.slicer') },
-  ] : [
-    { id: 'studio', label: t('sidebar.openStudio') },
-    { type: 'separator' },
-    { id: 'retexture', label: t('action.retexture') },
-    { id: 'remesh', label: t('action.remesh') },
-    { id: 'uvUnwrap', label: t('action.uvUnwrap') },
-    { id: 'rig', label: t('action.rig') },
-    { id: 'print', label: t('action.print') },
-  ]
-  return (
-    <span className="meshy-root">
-      <GlbMenu
-        label={t('action.menu')}
-        items={items}
-        onSelect={async (id) => {
-          if (id === 'studio') {
-            openStudio(parsed.sessionId, { file: parsed.path })
-            return
-          }
-          const result = await compose(actionPrompt(id as ActionKind, { file: parsed.path }, locale))
-          if (result === 'composer') setToast(t('sidebar.composerAdded'))
-          else if (result === 'copied') setToast(t('sidebar.composerCopied'))
+    <div className="meshy-root meshy-preview">
+      <StageViewer
+        source={{ kind: 'address', address: resourceAddress }}
+        revision={content.revision ?? 0}
+        t={t}
+        onLoaded={(version) => {
+          setLoaded(load)
+          content.loaded?.(version ?? '')
         }}
+        onFailed={() => content.failed?.()}
       />
-      {toast && <Toast text={toast} tone="success" onDone={() => setToast(undefined)} />}
-    </span>
-  )
-}
-
-function GlbMenu({ label, items, onSelect }: { label: string; items: object[]; onSelect(id: string): void }) {
-  const [open, setOpen] = useState(false)
-  return (
-    <Menu
-      open={open}
-      anchor={(
-        <Tooltip label={label} side="bottom" portal>
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-label={label}
-            aria-expanded={open}
-            icon={<MeshyGlyph size={14} />}
-            onClick={() => setOpen((v) => !v)}
-          />
-        </Tooltip>
+      {file && (own || taskId) && loaded === load && (
+        <div className="meshy-preview-cta">
+          <Tooltip label={t('preview.openStudio')} side="top" portal>
+            <Button
+              size="sm"
+              className="meshy-accent"
+              aria-label={t('preview.openStudio')}
+              icon={<MeshyGlyph size={14} />}
+              onClick={() => { openStudio(file.sessionId, taskId ? { taskId, file: file.path } : { file: file.path }) }}
+            >
+              {t('preview.edit')}
+            </Button>
+          </Tooltip>
+        </div>
       )}
-      items={items}
-      align="end"
-      portal
-      compact
-      onClose={() => setOpen(false)}
-      onSelect={(id: string) => {
-        setOpen(false)
-        onSelect(id)
-      }}
-    />
+    </div>
   )
 }
-

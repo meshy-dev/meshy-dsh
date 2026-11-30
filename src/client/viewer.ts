@@ -1,19 +1,22 @@
-// client.viewer.js: renders one GLB or 3MF with studio HDR lighting and the web app's viewer modes
+// client.viewer.js: renders one model (GLB, FBX, OBJ, STL or 3MF) with studio HDR lighting and the web app's viewer modes
 // (solid / unlit texture channels / lit, wireframe overlay, grid, skeleton), animation playback
 // and orbit controls. A separate, self-contained chunk so three.js is fetched only on first preview.
 import {
   AnimationMixer, Box3, Color, DirectionalLight, EquirectangularReflectionMapping,
-  FrontSide, GridHelper, LoopRepeat, Mesh, MeshBasicMaterial, MeshStandardMaterial, NeutralToneMapping,
+  FrontSide, GridHelper, Group, LoopRepeat, Mesh, MeshBasicMaterial, MeshStandardMaterial, NeutralToneMapping,
   PCFShadowMap, PerspectiveCamera, PlaneGeometry, PMREMGenerator, Scene, ShadowMaterial,
   SkeletonHelper, SkinnedMesh, SRGBColorSpace, Vector3, WebGLRenderer,
-  type AnimationAction, type AnimationClip, type Material, type Object3D, type Texture,
+  type AnimationAction, type AnimationClip, type Material, type Texture,
 } from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js'
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { isZip, parseThreeMf } from './threemf.ts'
+import { defaultZUp, type ModelFormat } from './formats.ts'
+import { assertNotDraco, CLAY, loadModel, type RelatedReader } from './models.ts'
+
+export type { RelatedReader }
 
 /** Solid: neutral clay. Unlit: one texture channel, no lighting. Lit: the model's own PBR materials. */
 export type RenderMode = 'solid' | 'unlit' | 'lit'
@@ -35,6 +38,8 @@ export type ViewSettings = {
   light: number
   /** Environment rotation in degrees, 0–360. */
   lightAngle: number
+  /** The model's Z axis points up (3D printing's convention) rather than its Y axis. */
+  zUp: boolean
 }
 
 /** One playable animation clip. */
@@ -44,6 +49,7 @@ export type ClipInfo = { name: string; label: string; duration: number }
 export type PlaybackState = { clip: number; playing: boolean; time: number; duration: number; speed: number }
 
 export type Viewer = {
+  readonly format: ModelFormat
   /** Triangles across every mesh, as drawn. */
   readonly triangles: number
   readonly vertices: number
@@ -96,33 +102,11 @@ export function clipLabel(name: string): string {
 const MIN_CLIP_SECONDS = 0.1
 
 // Mid grey so the form reads against both the light and the dark stage.
-const CLAY = { color: 0xbdbdbd, roughness: 0.8, metalness: 0 }
 /** Depth bias on every surface so the wireframe overlay's lines sit on top without z-fighting. */
 const OFFSET = { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }
 const WIRE_LINE = { color: 0x282d2b, wireframe: true, transparent: true, opacity: 0.9 }
 /** Data channels (sampled from one texel component, or all three for normals). */
 const SWIZZLE: Partial<Record<Channel, string>> = { roughness: 'g', metallic: 'b', ao: 'r', normal: 'rgb' }
-
-/** Check GLB JSON chunk header for Draco compression before handing to GLTFLoader. */
-function assertNotDraco(data: Uint8Array): void {
-  if (data.byteLength < 20) return
-  const view = new DataView(data.buffer, data.byteOffset, data.byteLength)
-  // glTF binary magic 'glTF' (0x46546C67)
-  if (view.getUint32(0, true) !== 0x46546c67) return
-  const chunkLen = view.getUint32(12, true)
-  const chunkType = view.getUint32(16, true)
-  // JSON chunk type 0x4E4F534A
-  if (chunkType !== 0x4e4f534a || 20 + chunkLen > data.byteLength) return
-  try {
-    const text = new TextDecoder().decode(data.subarray(20, 20 + chunkLen))
-    const json = JSON.parse(text) as { extensionsRequired?: unknown }
-    if (Array.isArray(json.extensionsRequired) && json.extensionsRequired.includes('KHR_draco_mesh_compression')) {
-      throw new Error('Draco-compressed GLB is not supported in this preview')
-    }
-  } catch (err) {
-    if (err instanceof Error && err.message.includes('Draco')) throw err
-  }
-}
 
 /**
  * Shared studio HDR environment map served by the host at `api/meshy.env.hdr`.
@@ -258,26 +242,20 @@ type MeshRecord = {
   wireOverlay: Mesh
 }
 
-/** A model as the viewer takes it: GLB through three's loader, 3MF through `threemf.ts`. */
-async function loadModel(data: Uint8Array): Promise<{ root: Object3D; animations: AnimationClip[]; threeMf: boolean; colored: boolean }> {
-  if (isZip(data)) {
-    const model = parseThreeMf(data)
-    return { root: model.scene, animations: [], threeMf: true, colored: model.colored }
-  }
-  assertNotDraco(data)
-  const buffer = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer
-  const gltf = await new GLTFLoader().parseAsync(buffer, '')
-  return { root: gltf.scene, animations: gltf.animations, threeMf: false, colored: false }
-}
-
 /**
- * Parse `data` (GLB or 3MF) and mount an interactive studio 3D viewer inside `host`.
- * Redraws on demand when the camera moves, the view changes, or while rotating / playing.
+ * Parse `data` (GLB, FBX, OBJ, STL or 3MF) and mount an interactive studio 3D viewer inside
+ * `host`. An OBJ's MTL and textures come through `related`. Redraws on demand when the camera
+ * moves, the view changes, or while rotating / playing.
  */
-export async function mountViewer(host: HTMLElement, data: Uint8Array, initial: Partial<ViewSettings> = {}): Promise<Viewer> {
-  // The environment starts loading first: a 3MF is parsed synchronously inside `loadModel`.
+export async function mountViewer(
+  host: HTMLElement,
+  data: Uint8Array,
+  initial: Partial<ViewSettings> = {},
+  options: { related?: RelatedReader } = {},
+): Promise<Viewer> {
+  // The environment starts loading first: a 3MF or an STL is parsed synchronously inside `loadModel`.
   const environment = loadStudioEnvironment()
-  const [model, studio] = await Promise.all([loadModel(data), environment])
+  const [model, studio] = await Promise.all([loadModel(data, options.related), environment])
   const { root, animations } = model
 
   const renderer = new WebGLRenderer({ antialias: true, alpha: true })
@@ -297,7 +275,10 @@ export async function mountViewer(host: HTMLElement, data: Uint8Array, initial: 
   const fallback = pmrem?.fromScene(new RoomEnvironment(), 0.04).texture
   scene.environment = studio ?? fallback ?? null
   const baseEnvironment = studio ? 1 : 0.45
-  scene.add(root)
+  // Stands the model Z-up or Y-up without touching its own transforms.
+  const pivot = new Group()
+  pivot.add(root)
+  scene.add(pivot)
 
   const clayPlain = new MeshStandardMaterial({ ...CLAY, ...OFFSET })
   const clayVertex = new MeshStandardMaterial({ ...CLAY, ...OFFSET, vertexColors: true })
@@ -334,7 +315,7 @@ export async function mountViewer(host: HTMLElement, data: Uint8Array, initial: 
       }
     }
     // A 3MF's colours are its print colours, shown in `lit`; its clay stays plain.
-    const vertexColors = Boolean(mesh.geometry.attributes.color) && !model.threeMf
+    const vertexColors = Boolean(mesh.geometry.attributes.color) && model.format !== '3mf'
     // A skinned mesh's overlay shares its skeleton so the wireframe follows the animation.
     const skinned = (mesh as SkinnedMesh).isSkinnedMesh ? (mesh as SkinnedMesh) : null
     const wireOverlay = skinned ? new SkinnedMesh(mesh.geometry, wireLineMat) : new Mesh(mesh.geometry, wireLineMat)
@@ -396,7 +377,7 @@ export async function mountViewer(host: HTMLElement, data: Uint8Array, initial: 
   const box = new Box3()
   const point = new Vector3()
   const measure = () => {
-    root.updateMatrixWorld(true)
+    pivot.updateMatrixWorld(true)
     for (const mesh of meshes) {
       const skinned = (mesh as SkinnedMesh).isSkinnedMesh ? (mesh as SkinnedMesh) : null
       if (!skinned) {
@@ -418,59 +399,46 @@ export async function mountViewer(host: HTMLElement, data: Uint8Array, initial: 
     if ((mesh as SkinnedMesh).isSkinnedMesh) mesh.frustumCulled = false
   }
   const firstClip = animations.find((c) => c.duration >= MIN_CLIP_SECONDS)
-  if (firstClip) {
-    const probe = new AnimationMixer(root)
-    probe.clipAction(firstClip).play()
-    const samples = 8
-    for (let i = 0; i <= samples; i++) {
-      probe.setTime((firstClip.duration * i) / samples)
+  const measureAll = () => {
+    box.makeEmpty()
+    if (firstClip) {
+      const probe = new AnimationMixer(root)
+      probe.clipAction(firstClip).play()
+      const samples = 8
+      for (let i = 0; i <= samples; i++) {
+        probe.setTime((firstClip.duration * i) / samples)
+        measure()
+      }
+      probe.stopAllAction()
+      probe.uncacheRoot(root)
+    } else {
       measure()
     }
-    probe.stopAllAction()
-    probe.uncacheRoot(root)
-  } else {
-    measure()
+    if (box.isEmpty()) box.setFromObject(pivot)
   }
-  if (box.isEmpty()) box.setFromObject(root)
-  const size = box.getSize(new Vector3())
-  const radius = size.length() / 2 || 1
-  const center = box.getCenter(new Vector3())
-  const camera = new PerspectiveCamera(35, 1, radius / 100, radius * 200)
+  const size = new Vector3()
+  const center = new Vector3()
+  let radius = 1
+  const camera = new PerspectiveCamera(35, 1, 0.01, 100)
   const direction = new Vector3(3, 3, 10).normalize()
 
   // The HDR environment does the lighting; one key light only casts the contact shadow.
   const key = new DirectionalLight(0xffffff, 1.6)
-  key.position.copy(center).add(new Vector3(-1.75, 15, 7).setLength(4 * radius))
-  key.target.position.copy(center)
   key.castShadow = true
   key.shadow.intensity = 0.4
   key.shadow.mapSize.set(2048, 2048)
   key.shadow.radius = 3
   key.shadow.blurSamples = 12
   key.shadow.bias = -0.0005
-  key.shadow.normalBias = 0.02 * radius
-  Object.assign(key.shadow.camera, {
-    left: -2 * radius,
-    right: 2 * radius,
-    top: 2 * radius,
-    bottom: -2 * radius,
-    near: 0.01 * radius,
-    far: 10 * radius,
-  })
-  key.shadow.camera.updateProjectionMatrix()
   const lights = [[key, key.intensity]] as const
 
   const ground = new Mesh(new PlaneGeometry(1, 1), new ShadowMaterial({ opacity: 0.3 }))
   ground.rotation.x = -Math.PI / 2
-  ground.position.set(center.x, box.min.y - 0.015 * radius, center.z)
-  ground.scale.setScalar(Math.max(2.4 * Math.max(size.x, size.z), 3 * radius))
   ground.receiveShadow = true
   scene.add(key, key.target, ground)
 
   // The web app's grid: 10 divisions over twice the footprint, at the model's feet.
-  const gridSize = Math.max(2 * Math.max(size.x, size.z), radius)
-  const grid = new GridHelper(gridSize, 10, new Color(0x585858), new Color(0x3f3f3f))
-  grid.position.set(center.x, box.min.y, center.z)
+  const grid = new GridHelper(1, 10, new Color(0x585858), new Color(0x3f3f3f))
   for (const mat of ([] as Material[]).concat(grid.material)) Object.assign(mat, { transparent: true, opacity: 0.7, depthWrite: false })
   grid.visible = false
   scene.add(grid)
@@ -486,10 +454,7 @@ export async function mountViewer(host: HTMLElement, data: Uint8Array, initial: 
   }
 
   const controls = new OrbitControls(camera, renderer.domElement)
-  controls.target.copy(center)
   controls.autoRotateSpeed = 2
-  controls.minDistance = 0.1 * radius
-  controls.maxDistance = 20 * radius
   const draw = () => renderer.render(scene, camera)
   controls.addEventListener('change', draw)
   let moved = false
@@ -498,11 +463,7 @@ export async function mountViewer(host: HTMLElement, data: Uint8Array, initial: 
   })
 
   // Fit the bounding box's corners (not its sphere) so the model fills the stage.
-  const corners = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => new Vector3(
-    i & 1 ? box.max.x : box.min.x,
-    i & 2 ? box.max.y : box.min.y,
-    i & 4 ? box.max.z : box.min.z,
-  ))
+  const corners = [0, 1, 2, 3, 4, 5, 6, 7].map(() => new Vector3())
   const projected = new Vector3()
   const fits = (distance: number) => {
     camera.position.copy(center).addScaledVector(direction, distance)
@@ -524,6 +485,40 @@ export async function mountViewer(host: HTMLElement, data: Uint8Array, initial: 
     camera.position.copy(center).addScaledVector(direction, far)
     controls.target.copy(center)
     controls.update()
+  }
+
+  /** Place the camera range, light, shadow, ground and grid around the measured model. */
+  const layout = () => {
+    box.getSize(size)
+    box.getCenter(center)
+    radius = size.length() / 2 || 1
+    camera.near = radius / 100
+    camera.far = radius * 200
+    camera.updateProjectionMatrix()
+    key.position.copy(center).add(new Vector3(-1.75, 15, 7).setLength(4 * radius))
+    key.target.position.copy(center)
+    key.shadow.normalBias = 0.02 * radius
+    Object.assign(key.shadow.camera, {
+      left: -2 * radius,
+      right: 2 * radius,
+      top: 2 * radius,
+      bottom: -2 * radius,
+      near: 0.01 * radius,
+      far: 10 * radius,
+    })
+    key.shadow.camera.updateProjectionMatrix()
+    ground.position.set(center.x, box.min.y - 0.015 * radius, center.z)
+    ground.scale.setScalar(Math.max(2.4 * Math.max(size.x, size.z), 3 * radius))
+    grid.scale.setScalar(Math.max(2 * Math.max(size.x, size.z), radius))
+    grid.position.set(center.x, box.min.y, center.z)
+    controls.minDistance = 0.1 * radius
+    controls.maxDistance = 20 * radius
+    corners.forEach((corner, i) => corner.set(
+      i & 1 ? box.max.x : box.min.x,
+      i & 2 ? box.max.y : box.min.y,
+      i & 4 ? box.max.z : box.min.z,
+    ))
+    renderer.shadowMap.needsUpdate = true
   }
   const resize = () => {
     const width = host.clientWidth || 1
@@ -564,7 +559,19 @@ export async function mountViewer(host: HTMLElement, data: Uint8Array, initial: 
     autoRotate: false,
     light: DEFAULT_LIGHT,
     lightAngle: DEFAULT_LIGHT_ANGLE,
+    zUp: defaultZUp(model.format),
     ...initial,
+  }
+  let standing: boolean | undefined
+  /** Turn the model to stand on its Z or Y axis, then measure and frame it again. */
+  const stand = (zUp: boolean) => {
+    standing = zUp
+    // The loader's own pose is the rest pose; a 3MF arrives already turned from Z-up.
+    pivot.rotation.x = (zUp ? -Math.PI / 2 : 0) - (model.zUpBaked ? -Math.PI / 2 : 0)
+    measureAll()
+    layout()
+    moved = false
+    frame()
   }
 
   let action: AnimationAction | null = null
@@ -612,6 +619,11 @@ export async function mountViewer(host: HTMLElement, data: Uint8Array, initial: 
   }
 
   const applyView = () => {
+    if (view.zUp !== standing) {
+      stand(view.zUp)
+      // Measuring a clip moved the bones; the playing clip puts them back.
+      if (action) mixer.update(0)
+    }
     if (!modes.includes(view.mode)) view.mode = hasColor ? 'lit' : 'solid'
     if (!channels.some((c) => c.id === view.channel)) view.channel = channels[0]?.id ?? 'baseColor'
     view.light = Math.max(0, Math.min(2, view.light))
@@ -653,6 +665,7 @@ export async function mountViewer(host: HTMLElement, data: Uint8Array, initial: 
   if (clipList.length) playClip(0)
 
   return {
+    format: model.format,
     triangles: Math.round(triangles),
     vertices,
     hasTexture,
