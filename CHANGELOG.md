@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.4.3] - 2026-11-30
+
+### Changed
+
+- Meshy CLI 0.8.9 (was 0.8.8). It recognizes the API's access tokens, which now come in another
+  form, as a browser sign-in again. The Meshy page and Settings → Meshy show the signed-in account
+  again, and a command still running when the plugin refreshes the sign-in, such as a generation
+  the agent is waiting on, retries once with the refreshed sign-in instead of failing as if the
+  sign-in had been revoked.
+
 ## [0.4.2] - 2026-11-30
 
 ### Added
