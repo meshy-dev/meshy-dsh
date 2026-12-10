@@ -30,6 +30,11 @@ fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ args, apiKey: process
 const out = (o) => process.stdout.write(JSON.stringify({ schema_version: "meshy.cli/v2", ...o }));
 const apiKey = fs.existsSync(${JSON.stringify(join(dir, "api-key-login"))});
 const task = (id, status, extra) => ({ id, type: "text-to-3d-preview", status, progress: status === "SUCCEEDED" ? 100 : 40, created_at: 1795660001000, finished_at: status === "SUCCEEDED" ? 1795660045000 : null, expires_at: null, consumed_credits: status === "SUCCEEDED" ? 20 : null, task_error: null, input: { prompt: "Treasure chest" }, output: null, ...extra });
+if (args.startsWith("auth status --format") && fs.existsSync(${JSON.stringify(join(dir, "slow-auth-status"))})) {
+  // The status page's read, slow; logged only if the process lives to send it.
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 800);
+  fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ args: "auth-status-replied" }) + "\\n");
+}
 if (args.startsWith("auth status --show-token") && fs.existsSync(${JSON.stringify(join(dir, "slow-status"))})) {
   // A slow reply; it is logged only if the process lives to send it.
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 800);
@@ -645,6 +650,29 @@ test("host: unloading the plugin stops its session read and its sign-in, and not
     rmSync(join(dir, "slow-status"), { force: true });
     rmSync(hold, { force: true });
     // Leave the module loaded for any test after this one.
+    apply({ effect: (execute) => { execute(); }, provide: () => {}, inject: () => {} });
+  }
+});
+
+test("host: unloading the plugin stops a status-page read in flight, and no balance read follows", async () => {
+  const cleanups = [];
+  const ctx = { effect: (execute) => { cleanups.push(execute()); }, provide: () => {}, inject: () => {} };
+  const reads = (prefix) => calls().filter((c) => c.args.startsWith(prefix)).length;
+  writeFileSync(join(dir, "slow-auth-status"), "");
+  try {
+    apply(ctx);
+    const balances = reads("balance get");
+    const statusReads = reads("auth status --format");
+    const page = status().catch((err) => err);
+    for (let i = 0; i < 100 && reads("auth status --format") === statusReads; i++) await new Promise((r) => setTimeout(r, 10));
+    assert.equal(reads("auth status --format"), statusReads + 1, "the status page started its read");
+    cleanups[0]();
+    await page;
+    await new Promise((r) => setTimeout(r, 1000));
+    assert.ok(!calls().some((c) => c.args === "auth-status-replied"), "the read in flight is stopped");
+    assert.equal(reads("balance get"), balances, "no balance read after unload");
+  } finally {
+    rmSync(join(dir, "slow-auth-status"), { force: true });
     apply({ effect: (execute) => { execute(); }, provide: () => {}, inject: () => {} });
   }
 });
