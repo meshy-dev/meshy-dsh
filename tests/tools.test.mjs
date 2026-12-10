@@ -46,6 +46,7 @@ function harness({ approvalOutcome = "allowed-once", hasApproval = true, jobs = 
   events.subscribe((e) => emitted.push(e));
   const approvals = [];
   const runs = [];
+  const bound = [];
   const cli = withSchema(async (argv, opts) => {
     if (argv[0] === "balance" && argv[1] === "get") {
       const balance = argv.includes("--profile") ? (argv[argv.indexOf("--profile") + 1] === "other" ? 17 : 0) : 420;
@@ -65,10 +66,11 @@ function harness({ approvalOutcome = "allowed-once", hasApproval = true, jobs = 
     catalog: createCatalog({ cli }),
     signIn: async (region) => ({ status: "waiting_for_approval", verification_url: `https://www.meshy.${region === "cn" ? "cn" : "ai"}/device`, user_code: "ABCD-1234", expires_in: 600 }),
     events,
+    bindProfile: (taskId, profile) => bound.push([taskId, profile]),
   });
   const byName = new Map(tools.map((t) => [t.name, t]));
   const exec = (overrides = {}) => ({ callId: "call-42", agent: { session: { header: { id: "sess-1", cwd: ws } } }, ...overrides });
-  return { byName, meshy: byName.get("meshy"), approvals, runs, emitted, exec };
+  return { byName, meshy: byName.get("meshy"), approvals, runs, emitted, exec, bound };
 }
 
 /** A fake dsh job registry: records each spec and keeps the hooks `run` returned. */
@@ -274,7 +276,7 @@ test("tools: a Creative Lab create under a profile named like a verb returns its
     rmSync(join(ws, ".meshy", "dsh-assets.json"), { force: true });
     const jobs = fakeJobs();
     const receipt = { ok: true, command: "creative-lab.figure.build.create", result: { task: { ...taskView("PENDING", 0), type: "creative-lab.figure.build" }, submission: { state: "accepted", operation_id: "op-1", task_id: TASK } } };
-    const { meshy, approvals, exec } = harness({ jobs, outcome: () => receipt });
+    const { meshy, approvals, exec, bound } = harness({ jobs, outcome: () => receipt });
     const value = await meshy.execute({ args: ["creative-lab", "--profile", profile, "figure", "build", "create", "--input-task-id", "x"], title: "fox figure" }, exec());
     assert.equal(approvals.length, 1, profile);
     assert.equal(jobs.started.length, 0, profile);
@@ -282,8 +284,10 @@ test("tools: a Creative Lab create under a profile named like a verb returns its
     const index = await readAssetIndex(ws);
     assert.equal(index[TASK]?.title, "fox figure", profile);
     assert.equal(index[TASK]?.callId, "call-42", profile);
-    // The Studio reads the task with the profile it was submitted with: its name, never a credential.
-    assert.equal(index[TASK]?.profile, profile);
+    // The host reads the task with the profile it was submitted with (its name, never a
+    // credential), from its own binding; the workspace's index does not keep it.
+    assert.deepEqual(bound, [[TASK, profile]]);
+    assert.equal(index[TASK]?.profile, undefined, profile);
   }
 });
 
@@ -329,7 +333,7 @@ test("tools: a declined, cancelled or unavailable approval runs nothing (fail cl
 test("tools: a paid command that waits becomes a background job; its result drives the card and Studio, its files open", async () => {
   rmSync(join(ws, ".meshy", "dsh-assets.json"), { force: true });
   const jobs = fakeJobs();
-  const { meshy, emitted, exec } = harness({ jobs, outcome: imageTo3d() });
+  const { meshy, emitted, exec, bound } = harness({ jobs, outcome: imageTo3d() });
   const value = await meshy.execute({ args: ["image-to-3d", "create", "--image-url", "meshy_input/fox.png", "--wait", "-o", "meshy_output/fox/"], title: "red fox", estimated_credits: 30, estimate_source: "make --dry-run" }, exec({ rootCallId: "root-1" }));
   assert.deepEqual(value, { status: "started", command: "meshy image-to-3d create --image-url meshy_input/fox.png --wait -o meshy_output/fox/", jobId: "job-1", title: "red fox", paid: true, estimate: 30 });
   assert.match(meshy.output.render({}, value)[0].text, /background job job-1/);
@@ -369,7 +373,7 @@ test("tools: a paid command that waits becomes a background job; its result driv
   assert.equal(index[TASK].jobId, "job-1");
   assert.equal(index[TASK].title, "red fox");
   assert.equal(index[TASK].file, "meshy_output/fox/model.glb");
-  assert.equal(index[TASK].profile, undefined, "a create without a profile names none");
+  assert.deepEqual(bound, [], "a create without a profile binds none");
 });
 
 test("tools: a wait on a task keeps the name its create gave it, in the index, the card, the job and the Studio", async () => {
