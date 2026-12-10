@@ -239,13 +239,21 @@ test("tools: make --dry-run, help, a GET api call and other verbs run without as
   assert.equal(asked.length, 2);
 });
 
-test("tools: a --dry-run or help the CLI would not read as on still asks, and a declined one runs nothing", async () => {
+test("tools: a --dry-run or help in any other form asks, and a declined one runs nothing", async () => {
   const { meshy, approvals, runs, exec } = harness({ approvalOutcome: "rejected" });
-  for (const args of [["make", "a red fox", "--dry-run", "--dry-run=false"], ["image-to-3d", "create", "--image-url", "--dry-run"], ["make", "--", "--help"]]) {
-    await assert.rejects(meshy.execute({ args }, exec()), /The user declined/);
-  }
-  assert.equal(approvals.length, 3);
+  const forms = [["make", "a red fox", "--dry-run", "--dry-run=false"], ["make", "a red fox", "--dry-run", "--wait"], ["image-to-3d", "create", "--image-url", "--dry-run"], ["make", "--", "--help"], ["make", "--help", "-h=false"]];
+  for (const args of forms) await assert.rejects(meshy.execute({ args }, exec()), /The user declined/);
+  assert.equal(approvals.length, forms.length);
   assert.equal(runs.length, 0);
+});
+
+test("tools: a dry run the CLI surely takes as one runs at once, without asking and without a job", async () => {
+  const jobs = fakeJobs();
+  const { meshy, approvals, runs, exec } = harness({ jobs });
+  for (const args of [["make", "a red fox", "-oout", "--dry-run"], ["image-to-3d", "create", "--image-url", "a.png", "--wait", "--dry-run"]]) await meshy.execute({ args }, exec());
+  assert.equal(approvals.length, 0);
+  assert.equal(jobs.started.length, 0);
+  assert.equal(runs.length, 2);
 });
 
 test("tools: a declined, cancelled or unavailable approval runs nothing (fail closed)", async () => {

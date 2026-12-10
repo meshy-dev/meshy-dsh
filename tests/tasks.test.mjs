@@ -100,26 +100,30 @@ test("catalog: what needs approval follows the CLI's contract", () => {
   assert.equal(c(["api", "--data", "{}", "GET", "/x"]).paid, true);
 });
 
-test("catalog: help, --dry-run and --wait count as the CLI parses them", () => {
+test("catalog: only help or a dry run the CLI surely takes as such is free; --wait as the CLI parses it", () => {
   const items = parseSchema(SCHEMA);
   const c = (argv) => classify(argv, items);
   const create = ["image-to-3d", "create", "--image-url"];
-  // The last occurrence wins, and `=` takes a value the CLI reads as true or false.
-  assert.equal(c(["make", "a red fox", "--dry-run", "--dry-run=false"]).paid, true);
+  // Free: the bare option last, after a word, a switch, `--name=value` or `-o` with its value attached.
+  assert.equal(c(["make", "a red fox", "--dry-run"]).paid, false);
+  assert.equal(c(["make", "a red fox", "-oout", "--dry-run"]).paid, false);
   assert.equal(c(["make", "a red fox", "--dry-run=false", "--dry-run"]).paid, false);
-  assert.equal(c([...create, "a.png", "--dry-run=1"]).paid, false);
-  assert.equal(c([...create, "a.png", "--dry-run=yes"]).paid, true, "a value the CLI refuses is not taken as on");
-  // After `--` nothing is an option.
+  assert.equal(c([...create, "a.png", "--wait", "--dry-run"]).paid, false);
+  assert.equal(c([...create, "a.png", "--wait", "--dry-run"]).long, false, "a dry run starts no job");
+  assert.equal(c([...create, "a.png", "--title=x", "--dry-run"]).paid, false);
+  assert.equal(c(["make", "a red fox", "-h"]).paid, false);
+  assert.equal(c(["--help"]).paid, false);
+  // Anything else asks: not last, a value form, after `--`, or right after an option that may take it as its value.
+  assert.equal(c(["make", "a red fox", "--dry-run", "--dry-run=false"]).paid, true);
+  assert.equal(c(["make", "a red fox", "--dry-run", "--wait"]).paid, true);
+  assert.equal(c([...create, "a.png", "--dry-run=1"]).paid, true);
+  assert.equal(c(["make", "--help", "-h=false"]).paid, true);
   assert.equal(c(["make", "--", "--dry-run"]).paid, true);
   assert.equal(c(["make", "--", "a red fox", "--dry-run"]).paid, true);
-  assert.equal(c(["make", "--", "a red fox", "--help"]).paid, true);
-  // Right after an option that takes a value, it may be that value: unsure, so it asks.
   assert.equal(c([...create, "--dry-run"]).paid, true);
   assert.equal(c([...create, "--help"]).paid, true);
-  assert.equal(c(["make", "-o", "--dry-run", "a red fox"]).paid, true);
-  // After a switch or a value it is the option itself.
-  assert.equal(c([...create, "a.png", "--wait", "--dry-run"]).paid, false);
-  assert.equal(c(["make", "a red fox", "-h"]).paid, false);
+  assert.equal(c(["make", "a red fox", "-o", "--dry-run"]).paid, true);
+  assert.equal(c(["make", "a red fox", "-ho", "--dry-run"]).paid, true, "-h then -o, which takes the next word");
   // --wait: on or unsure runs in the background, off does not.
   assert.equal(c([...create, "a.png", "--wait=1"]).long, true);
   assert.equal(c([...create, "a.png", "--wait", "--wait=false"]).long, false);

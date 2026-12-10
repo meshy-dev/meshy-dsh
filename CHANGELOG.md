@@ -13,10 +13,10 @@
   written for 0.8 no longer run.
 - A `create` now runs inside the tool call. `make`, `tasks wait`, `tasks stream` and a command run
   with `--wait` run as background jobs.
-- Which commands ask for approval comes from the CLI's own listing (`meshy schema`). Help and a
-  `--dry-run` that the CLI reads as on never ask, and neither does a print check, which costs
-  nothing; one the CLI may read otherwise (`--dry-run=false` after it, or right after an option
-  that takes a value) still asks.
+- Which commands ask for approval comes from the CLI's own listing (`meshy schema`). A print
+  check, which costs nothing, never asks, and neither do help and a dry run written the way the
+  skills write them: `--dry-run`, `--help` or `-h` as the last argument. Written any other way
+  they ask, since the CLI may not read them as on.
 - Signing in runs `auth login` on the host, which shows the link and code and waits for your
   approval. What you see does not change.
 - On Windows the plugin runs the CLI's binary itself rather than through its npm launcher, so
