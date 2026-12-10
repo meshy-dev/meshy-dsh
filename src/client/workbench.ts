@@ -134,6 +134,17 @@ export function kindOf(row: { kind?: string | null; resource?: string | null }):
   return /(?:^|-)image$/.test(resource) ? 'image' : 'model'
 }
 
+/**
+ * What the account library shows. A read that failed shows its error and retry, even after an
+ * earlier read said the user was signed out; a signed-out answer shows the sign-in hint.
+ */
+export function libraryShows(s: { loading: boolean; items: number; authenticated: boolean; error: boolean; visible: number }): 'loading' | 'error' | 'signedOut' | 'empty' | 'items' {
+  if (s.loading && s.items === 0) return 'loading'
+  if (s.error) return 'error'
+  if (!s.authenticated) return 'signedOut'
+  return s.visible === 0 ? 'empty' : 'items'
+}
+
 /** Classify a task into its UI lifecycle phase. */
 export function phaseOf(task: Pick<TaskRow, 'status' | 'submitError' | 'journal'> & { stale?: boolean }): TaskPhase {
   if (task.submitError || task.journal === 'failed') return 'failed'

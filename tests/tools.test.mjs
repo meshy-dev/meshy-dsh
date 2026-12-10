@@ -406,18 +406,28 @@ test("tools: killing a job stops the CLI and says the task keeps running", async
   const done = await hooks.done;
   assert.equal(done.status, "killed");
   assert.ok(done.detail.includes(`Task ${TASK} keeps running on Meshy; follow it with \`tasks wait ${TASK}\``), done.detail);
-  // A Creative Lab task is followed by its stage's own wait: the generic one cannot read it.
-  const lab = fakeJobs();
-  const { meshy: labMeshy, exec: labExec } = harness({
-    jobs: lab,
-    outcome: (_argv, opts) => new Promise((_resolve, reject) => {
-      opts.onEvent?.({ ok: true, event: "task", result: { task: taskView("IN_PROGRESS", 10) } });
-      opts.signal.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" })));
-    }),
+  // A wait reports nothing while it runs (the CLI streams only `tasks stream`): its own task id
+  // names what to follow, and a Creative Lab task is followed by its stage's own wait.
+  const silent = (_argv, opts) => new Promise((_resolve, reject) => {
+    opts.signal.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" })));
   });
-  await labMeshy.execute({ args: ["creative-lab", "figure", "build", "wait", TASK] }, labExec());
-  lab.started[0].hooks.cancel();
-  assert.ok((await lab.started[0].hooks.done).detail.includes(`follow it with \`creative-lab figure build wait ${TASK}\``));
+  for (const [args, follow] of [
+    [["tasks", "wait", TASK], `tasks wait ${TASK}`],
+    [["creative-lab", "figure", "build", "wait", TASK], `creative-lab figure build wait ${TASK}`],
+  ]) {
+    const lab = fakeJobs();
+    const h = harness({ jobs: lab, outcome: silent });
+    await h.meshy.execute({ args }, h.exec());
+    lab.started[0].hooks.cancel();
+    const { detail } = await lab.started[0].hooks.done;
+    assert.ok(detail.includes(`Task ${TASK} keeps running on Meshy; follow it with \`${follow}\``), detail);
+    // Run inside the call (no job registry), an abort says the same.
+    const inCall = harness({ outcome: silent });
+    const ac = new AbortController();
+    const call = inCall.meshy.execute({ args }, inCall.exec({ signal: ac.signal }));
+    setTimeout(() => ac.abort(), 20);
+    await assert.rejects(call, (err) => err.message.includes(`follow it with \`${follow}\``));
+  }
 });
 
 test("tools: with no job registry, a failing start, or meshyWait, a paid command runs inside the call", async () => {
@@ -478,19 +488,42 @@ test("tools: the tasks a command ran come from where the CLI's envelope reports 
 
 test("tools: a download's or delete's partial answer never turns a finished model's row into nothing", async () => {
   const T = "0193aaaa-bbbb-7ccc-8ddd-eeeeffff0002";
+  const R = "0193aaaa-bbbb-7ccc-8ddd-eeeeffff0003";
+  const thumb = join(ws, "meshy_output", "thumb", "preview.png");
+  mkdirSync(join(ws, "meshy_output", "thumb"), { recursive: true });
+  writeFileSync(thumb, Buffer.from([137, 80, 78, 71]));
   const { meshy, emitted, exec } = harness({
     outcome: (argv) => argv[0] === "tasks" && argv[1] === "get"
       ? { ok: true, result: { task: { id: T, type: "image-to-3d", status: "SUCCEEDED", progress: 100, input: {}, output: { model_urls: { glb: "https://assets.meshy.ai/m.glb" } } } } }
-      : argv[0] === "download"
-        ? { ok: true, result: { task_id: T, type: "image-to-3d", status: "SUCCEEDED", downloads: { state: "listed", files: [{ key: "model_urls.glb", status: "available" }] } } }
-        : { ok: true, result: { task_id: T } },
+      : argv[0] === "download" && argv[1] === R
+        // A download of a task still running: its status, no progress, no files.
+        ? { ok: true, result: { task_id: R, type: "image-to-3d", status: "IN_PROGRESS", downloads: { state: "pending", files: [] } } }
+        : argv[0] === "download" && argv.includes("--list")
+          ? { ok: true, result: { task_id: T, type: "image-to-3d", status: "SUCCEEDED", downloads: { state: "listed", files: [{ key: "model_urls.glb", status: "available" }] } } }
+          : argv[0] === "download"
+            ? { ok: true, result: { task_id: T, type: "image-to-3d", status: "SUCCEEDED", downloads: { state: "completed", files: [{ key: "thumbnail_url", path: thumb, status: "written" }] } } }
+            : { ok: true, result: { task_id: T } },
   });
-  for (const args of [["tasks", "get", T], ["download", T, "--list"], ["tasks", "delete", T]]) await meshy.execute({ args }, exec());
-  // The Studio keeps a row's kind when an event has none: only the snapshot says what it made.
+  for (const args of [["tasks", "get", T], ["download", T, "--list"], ["download", R], ["download", T, "--asset", "thumbnail_url"], ["tasks", "delete", T]]) await meshy.execute({ args }, exec());
+  // The Studio keeps a row's kind and progress when an event has none: only the snapshot says
+  // what the task made; a running task's download and the delete send nothing.
   assert.deepEqual(emitted.filter((e) => e.type === "task").map((e) => [e.taskId, e.kind, e.status, e.progress]), [
     [T, "model", "SUCCEEDED", 100],
     [T, null, "SUCCEEDED", 100],
+    [T, null, "SUCCEEDED", 100],
   ]);
+  // The saved thumbnail is recorded and opens, and the task stays a model in the index.
+  const index = await readAssetIndex(ws);
+  assert.equal(index[T].kind, "model");
+  assert.ok(index[T].files.some((f) => f.endsWith("preview.png")));
+  assert.ok(emitted.some((e) => e.type === "open" && e.kind === "image"));
+  // A task this workspace never read takes its kind from the file it saved.
+  const U = "0193aaaa-bbbb-7ccc-8ddd-eeeeffff0004";
+  const glb = join(ws, "meshy_output", "thumb", "model.glb");
+  writeFileSync(glb, "glTF");
+  const fresh = harness({ outcome: () => ({ ok: true, result: { task_id: U, type: "image-to-3d", status: "SUCCEEDED", downloads: { state: "completed", files: [{ key: "model_urls.glb", path: glb, status: "written" }] } } }) });
+  await fresh.meshy.execute({ args: ["download", U] }, fresh.exec());
+  assert.equal((await readAssetIndex(ws))[U].kind, "model");
 });
 
 // ---------------------------------------------------------------------------

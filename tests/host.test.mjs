@@ -88,6 +88,8 @@ const {
   logout,
   pickUpdate,
   refreshSession,
+  hostCommand,
+  nativeBinary,
   resolveSession,
   run,
   shellFacts,
@@ -192,27 +194,35 @@ test("host: a stored sign-in is renewed with the free balance read once its toke
   }
 });
 
-test("host: on Windows a stop ends the CLI's whole process tree, not just its npm launcher", async () => {
-  const bin = join(dir, "bin");
-  mkdirSync(bin, { recursive: true });
-  const seen = join(dir, "taskkill.log");
-  // A stand-in taskkill that records its arguments and ends the process it names.
-  writeFileSync(join(bin, "taskkill"), `#!/bin/sh\necho "$@" > ${JSON.stringify(seen)}\nkill -9 "$2"\n`, { mode: 0o755 });
-  const platform = Object.getOwnPropertyDescriptor(process, "platform");
-  const path = process.env.PATH;
-  Object.defineProperty(process, "platform", { value: "win32" });
-  process.env.PATH = `${bin}:${path}`;
+test("host: on Windows the host runs the native binary itself, so a stop or a timeout ends the CLI", async (t) => {
+  // The launcher runs the binary as a child of its own there; a kill of the launcher does not reach it.
+  const hook = process.env.MESHY_DSH_CLI;
+  delete process.env.MESHY_DSH_CLI;
   try {
-    const ac = new AbortController();
-    const running = run(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], 60_000, process.env, ac.signal);
-    await new Promise((r) => setTimeout(r, 100));
-    ac.abort();
-    await assert.rejects(running, { name: "AbortError" });
+    assert.deepEqual(hostCommand(["--version"], { platform: "win32", binary: "C:/m/bin/meshy.exe" }), { cmd: "C:/m/bin/meshy.exe", args: ["--version"], env: { MESHY_CLI_NPM_PACKAGE: "meshy-cli" } });
+    const posix = hostCommand(["--version"], { platform: "linux", binary: "/m/bin/meshy" });
+    assert.equal(posix.cmd, process.execPath, "POSIX keeps the launcher, which replaces itself with the binary");
+    assert.match(posix.args[0], /meshy-cli[\\/]npm[\\/]meshy\.js$/);
+    assert.equal(hostCommand(["--version"], { platform: "win32", binary: null }).cmd, process.execPath, "no binary package: the launcher says why");
   } finally {
-    Object.defineProperty(process, "platform", platform);
-    process.env.PATH = path;
+    process.env.MESHY_DSH_CLI = hook;
   }
-  assert.match(readFileSync(seen, "utf8"), /^\/pid \d+ \/T \/F$/m);
+
+  // The binary resolved like the launcher resolves it, run directly, stops when asked: a wait that
+  // keeps polling an API that is not there ends at once, and no process is left.
+  const binary = nativeBinary();
+  if (!binary) return t.skip("no meshy binary package for this platform is installed");
+  const id = `0190abcd-0000-7000-8000-${String(process.pid).padStart(12, "0")}`;
+  const env = { ...process.env, MESHY_CONFIG_DIR: join(dir, "native-config"), DSH_MESHY_CREDENTIAL: "msy_dummy", MESHY_BASE_URL_V2: "http://127.0.0.1:9/openapi/v2" };
+  const ac = new AbortController();
+  const started = Date.now();
+  const running = run(binary, ["tasks", "wait", id, "--timeout", "60", "--format", "json", "--no-update-check"], 60_000, env, ac.signal);
+  await new Promise((r) => setTimeout(r, 300));
+  ac.abort();
+  await assert.rejects(running, { name: "AbortError" });
+  assert.ok(Date.now() - started < 5000, "the stop did not wait for the CLI to end on its own");
+  const { execFileSync } = await import("node:child_process");
+  if (process.platform !== "win32") assert.doesNotMatch(execFileSync("ps", ["-ax", "-o", "command"], { encoding: "utf8" }), new RegExp(id));
 });
 
 test("host: the CLI never sees an exported MESHY_API_KEY or a credential handed to this process", async () => {

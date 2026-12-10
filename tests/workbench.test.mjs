@@ -5,7 +5,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   actionPrompt, agoText, assetsOf, cardOf, COMMAND_ENTRIES, displayPath, ENTRIES, entryPrompt, fileAddress, findAsset,
-  kindOf, mention, parseMeshyCard, phaseOf, putInComposer, runEntry, sessionFileOf, titleOf,
+  kindOf, libraryShows, mention, parseMeshyCard, phaseOf, putInComposer, runEntry, sessionFileOf, titleOf,
 } from '../src/client/workbench.ts'
 import { en, zh, NS } from '../src/client/locales.ts'
 
@@ -325,4 +325,15 @@ test('assetsOf: a rig shows its source model name and picture and is marked anim
   const files = assetsOf([tasks[0]], [{ file: 'meshy_output/husky-walking.glb', size: 1, mtimeMs: T0 + 5 }], 'en', { now: T0 + 60_000 })
   assert.equal(files.find((a) => a.file === 'meshy_output/husky-walking.glb').animated, true)
   assert.equal(actionPrompt('animate', { taskId: 'rig1' }, 'en'), 'Give the rigged task rig1 another animation: ')
+})
+
+test('libraryShows: a failed read shows its error even after a signed-out answer; signed out and empty stay', () => {
+  const base = { loading: false, items: 0, authenticated: true, error: false, visible: 0 }
+  // Signed out, then the next read fails (502): the error and its retry, not the sign-in hint.
+  assert.equal(libraryShows({ ...base, authenticated: false, error: true }), 'error')
+  assert.equal(libraryShows({ ...base, authenticated: false }), 'signedOut')
+  assert.equal(libraryShows(base), 'empty')
+  assert.equal(libraryShows({ ...base, items: 3, visible: 3 }), 'items')
+  assert.equal(libraryShows({ ...base, loading: true }), 'loading')
+  assert.equal(libraryShows({ ...base, loading: true, items: 3, visible: 3 }), 'items')
 })

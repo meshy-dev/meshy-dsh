@@ -19,6 +19,8 @@
   that takes a value) still asks.
 - Signing in runs `auth login` on the host, which shows the link and code and waits for your
   approval. What you see does not change.
+- On Windows the plugin runs the CLI's binary itself rather than through its npm launcher, so
+  stopping a job or a timeout ends the CLI. Shell calls still use the launcher.
 - The sign-in handed to shell calls is renewed when its token expires, since 1.x refreshes a
   sign-in only then. A command still holding the old token retries once with the renewed one.
 - The Meshy page reads your recent generations in one request: 3D models, retextures, rigs,
