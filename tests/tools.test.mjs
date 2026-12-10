@@ -291,6 +291,28 @@ test("tools: a Creative Lab create under a profile named like a verb returns its
   }
 });
 
+test("tools: only Meshy's acceptance of the call's own create binds its profile, never a replay", async () => {
+  const receipt = (submission) => ({ ok: true, command: "image-to-3d.create", result: { task: { ...taskView("PENDING", 0), type: "image-to-3d" }, submission: { operation_id: "op-1", task_id: TASK, ...submission } } });
+  for (const [submission, binds] of [[{ state: "accepted" }, true], [{ state: "accepted", replayed: true }, false], [{ state: "unknown" }, false]]) {
+    const { meshy, exec, bound } = harness({ outcome: () => receipt(submission) });
+    await meshy.execute({ args: ["image-to-3d", "create", "--image-url", "meshy_input/fox.png", "--profile", "work"] }, exec());
+    assert.deepEqual(bound, binds ? [[TASK, "work"]] : [], JSON.stringify(submission));
+  }
+  // A create without a profile binds nothing, accepted or not.
+  const { meshy, exec, bound } = harness({ outcome: () => receipt({ state: "accepted" }) });
+  await meshy.execute({ args: ["image-to-3d", "create", "--image-url", "meshy_input/fox.png"] }, exec());
+  assert.deepEqual(bound, []);
+});
+
+test("tools: the task make reports is bound to make's profile", async () => {
+  const jobs = fakeJobs();
+  const { meshy, exec, bound } = harness({ jobs, outcome: () => ({ ok: true, command: "make", result: { task_id: TASK, type: "text-to-3d", status: "SUCCEEDED", task: taskView("SUCCEEDED", 100) } }) });
+  await meshy.execute({ args: ["make", "a red fox", "--profile", "work"], title: "red fox" }, exec());
+  await jobs.started[0].hooks.done;
+  assert.deepEqual(bound.map(([id, profile]) => [id, profile]).slice(0, 1), [[TASK, "work"]]);
+  assert.ok(bound.every(([id, profile]) => id === TASK && profile === "work"));
+});
+
 test("tools: a command's schema reaches the agent whole, other results are cut at 16,000 characters", async () => {
   // Text to 3D's create schema is about 17,000 characters in CLI 1.0.1.
   const flags = Array.from({ length: 200 }, (_, i) => ({ name: `--flag-${i}`, description: "x".repeat(80) }));

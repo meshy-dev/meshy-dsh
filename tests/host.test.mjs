@@ -831,7 +831,7 @@ test("host: a task the native tool submitted with a stored profile is read with 
   const CHEST = "0190chest77777";
   const CN = "0190cnsite0001";
   const REVOKED = "0190revoked001";
-  const CN_REVOKED = "0190cnrevoke01";
+  const CN_REVOKED = "0190cnmissing1";
   const now = Date.now();
   for (const [id, resource, taskId, age, origin] of [
     ["op-figure", "creative-lab.figure.build.create", FIGURE, 20_000],
@@ -880,13 +880,13 @@ test("host: a task the native tool submitted with a stored profile is read with 
   // A profile on another site reads its task there; the active sign-in's site does not stop it.
   assert.equal(rows["op-cn"].status, "SUCCEEDED");
   assert.equal(reads(`tasks get ${CN} --profile=cn team`), 1);
-  // A profile that no longer reads its task (a revoked key) gives way to the active sign-in on its
-  // own site, never on another one.
+  // A profile that no longer reads its task (a revoked key) gives way to what the active sign-in
+  // reads of it; a task on another site is not there (404), so the profile's failure stands.
   assert.equal(rows["op-revoked"].status, "SUCCEEDED");
   assert.equal(reads(`tasks get ${REVOKED}`), 1);
   assert.equal(rows["op-cn-revoked"].stale, true);
   assert.match(rows["op-cn-revoked"].readError, /no longer accepted/);
-  assert.equal(reads(`tasks get ${CN_REVOKED}`), 0);
+  assert.equal(reads(`tasks get ${CN_REVOKED}`), 1);
 
   // A later read without the profile, such as the model route's, reads the figure the same way.
   const state = await runtime.taskStates.get("creative-lab.figure.build", FIGURE, { fresh: true });

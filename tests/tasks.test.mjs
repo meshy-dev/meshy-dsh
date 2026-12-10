@@ -211,6 +211,9 @@ test("tasks: a bound task whose profile and active sign-in both stop reading it 
     },
   });
   states.bind("0190bound00001", "team");
+  // The first binding stands: a later call does not move the task to another profile.
+  states.bind("0190bound00001", "other");
+  assert.equal(states.profileOf("0190bound00001"), "team");
   assert.equal((await states.get("text-to-3d", "0190bound00001")).view?.status, "SUCCEEDED");
   revoked = true;
   const after = await states.get("text-to-3d", "0190bound00001", { fresh: true });

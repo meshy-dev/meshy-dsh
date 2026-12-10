@@ -21,13 +21,15 @@
   `download` and Creative Lab, take their usage from the skills.
 - With a browser sign-in, a user who names an API-key profile they already stored can run
   Creative Lab with it; its creates still ask for approval. The agent never stores a key.
-- The Studio reads a task the agent submitted with `--profile` through the plugin's tool with that
+- The Studio reads a task the agent created with `--profile` through the plugin's tool with that
   profile, on that profile's site, so a Creative Lab task, or one from another account or site,
-  stays in its grid and previews its model. The plugin keeps the profile's name in memory, never
-  its credential, so after a restart such a task is read with the active sign-in again, and so is
-  a task whose wait was stopped before the CLI reported it. When the profile no longer reads the
-  task (a revoked key), the active sign-in reads it if the task is on its site; if neither does,
-  the Studio no longer shows what the profile read before.
+  stays in its grid and previews its model. Only the call's own proof that Meshy took the create
+  binds the profile: an accepted submission (a replayed `--operation-id` is not one) or the task
+  `make` reports. The plugin keeps the profile's name in memory, never its credential, so after a
+  restart such a task is read with the active sign-in again, and so is a task whose wait was
+  stopped before the CLI reported it. When the profile no longer reads the task (a revoked key),
+  the Studio shows what the active sign-in reads of it, if it can; if neither can, it no longer
+  shows what the profile read before.
 - A task the Meshy API no longer knows leaves its saved model in the Studio as a file it opens.
 
 ## [0.5.1] - 2026-12-10
