@@ -260,7 +260,7 @@ test("tasks: createTaskStates caches live/terminal states and enforces concurren
   assert.equal(calls, 4);
 });
 
-test("tasks: each reader drops what it kept when the sign-in changes; a read that ends after a change does not answer the next sign-in", async () => {
+test("tasks: each reader drops what it kept when the sign-in changes, and reads again what ran across the change", async () => {
   let who = "a";
   const NOW = 1_800_000_000_000;
   const started = { get: 0, list: 0 }, held = [];
@@ -285,16 +285,15 @@ test("tasks: each reader drops what it kept when the sign-in changes; a read tha
   assert.deepEqual(await read(), ["a", "0190a000001"]);
   assert.deepEqual(started, { get: 3, list: 3 });
 
-  // Reads asked for as A that end after B has read and kept its own: B still gets B's.
+  // Reads asked for as A that end once the sign-in is B are read again as B.
   hold = true;
-  const asA = [states.get("text-to-3d", "0190chest12345", { fresh: true }), reader.list({ refresh: true })];
+  const asA = Promise.all([states.get("text-to-3d", "0190chest12345", { fresh: true }), reader.list({ refresh: true })]);
   for (let i = 0; held.length < 2; i++) if (i > 1000) throw new Error("a read never reached the CLI"); else await new Promise((r) => setImmediate(r));
   hold = false;
   who = "b";
-  assert.deepEqual(await read(), ["b", "0190b000001"]);
   held.forEach((r) => r());
-  await Promise.all(asA);
-  assert.deepEqual(await read(), ["b", "0190b000001"]);
+  const [state, list] = await asA;
+  assert.deepEqual([state.view.prompt, list.items[0].taskId], ["b", "0190b000001"]);
 });
 
 test("tasks: createLibraryReader reads one page of tasks, keeps the library's rows, sorts and caches", async () => {

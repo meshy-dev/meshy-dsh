@@ -575,8 +575,8 @@ test("host: after a sign-out or sign-in that ends while an earlier read runs, la
     assert.equal((await loginFinish(post({ flow_id }))).status, 200);
     assert.deepEqual((await library()).items.map((i) => i.taskId), ["0190b00001"]);
 
-    // A task read asked for under A runs once the store is signed out, and fails after the host
-    // has seen the sign-out: it does not fall back on A's view.
+    // A task read asked for under A runs once the store is signed out and ends after the host has
+    // seen the sign-out: it is read again, signed out, and does not fall back on A's view.
     await signedIn();
     assert.equal((await task()).view.status, "SUCCEEDED");
     writeFileSync(account, "out");
@@ -584,13 +584,14 @@ test("host: after a sign-out or sign-in that ends while an earlier read runs, la
     assert.equal((await logout()).status, 200);
     assert.equal((await release()).view, undefined);
 
-    // A task read the CLI began as B, answering once A is back, is not served to A's new turn.
+    // A task read the CLI began as B, answering once A is back, is read again as A (A came back as
+    // a new turn of the sign-in) and kept for A.
     await signedIn();
     writeFileSync(account, "b");
     release = await held(taskHold, () => task({ fresh: true }));
     await signedIn("b");
     await signedIn();
-    assert.equal((await release()).notFound, true);
+    assert.equal((await release()).view.status, "SUCCEEDED");
     assert.equal((await task()).view.status, "SUCCEEDED");
   } finally {
     childProcess.spawn = spawn;
