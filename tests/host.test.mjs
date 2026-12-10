@@ -449,6 +449,12 @@ test("host: after a sign-out, or a sign-in to another account, site or API key, 
     await refreshSession();
     assert.deepEqual((await library()).items.map((i) => i.resource), ["text-to-3d", "image-to-3d", "retexture"]);
     assert.equal((await runtime.taskStates.get("text-to-3d", taskId)).view.status, "SUCCEEDED");
+    // Reading the same sign-in again (as after a renewal) keeps them.
+    const lists = () => calls().filter((c) => c.args.startsWith("tasks list")).length;
+    const listed = lists();
+    await refreshSession();
+    await library();
+    assert.equal(lists(), listed);
 
     // A signs in on the other site: the same account there is another sign-in.
     writeFileSync(account, "a-global");
@@ -482,6 +488,30 @@ test("host: after a sign-out, or a sign-in to another account, site or API key, 
       assert.equal(read.view, undefined, next);
     }
   } finally {
+    rmSync(account, { force: true });
+    await refreshSession();
+  }
+});
+
+test("host: when the re-read after a sign-out cannot start, no read of the earlier sign-in is served", async () => {
+  const account = join(dir, "account");
+  const runtime = createHostRuntime({});
+  const library = async () => (await runtime.routes.find(([p]) => p === "/api/meshy.library")[2](new Request("http://host/api/meshy.library?limit=24"))).json();
+  const taskId = "0190chest77777";
+  const node = process.execPath;
+  try {
+    await refreshSession();
+    assert.equal((await library()).items.length, 3);
+    assert.equal((await runtime.taskStates.get("text-to-3d", taskId)).view.status, "SUCCEEDED");
+    // The store is signed out, and the host's `auth status` cannot even start.
+    writeFileSync(account, "out");
+    process.execPath = join(dir, "no-such-node");
+    await refreshSession();
+    process.execPath = node;
+    assert.deepEqual(await library(), { authenticated: false, items: [], retentionDays: 3 });
+    assert.equal((await runtime.taskStates.get("text-to-3d", taskId)).failed, "No credentials found.");
+  } finally {
+    process.execPath = node;
     rmSync(account, { force: true });
     await refreshSession();
   }
