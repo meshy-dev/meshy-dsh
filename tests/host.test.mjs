@@ -36,6 +36,10 @@ else if (args.startsWith("auth status --show-token")) out({ ok: true, command: "
 else if (args.startsWith("auth status")) out({ ok: true, command: "auth.status", result: apiKey
   ? { authenticated: true, source: "file", kind: "api_key", profile: "default", credential: "msy_Abcd…wxyz", account: null, expires_at: null, base_url: "https://api.meshy.ai/openapi/v2", profiles: ["default"] }
   : { authenticated: true, source: "file", kind: "oauth", profile: "default", credential: "eyJhbGci…abcd", account: { name: "Ada Lovelace", email: "ada@example.com" }, expires_at: Date.now() + 3600000, base_url: "https://api.meshy.cn/openapi/v2", profiles: ["default"] } });
+else if (args.startsWith("balance get") && fs.existsSync(${JSON.stringify(join(dir, "balance-refused"))})) {
+  out({ ok: false, command: "balance.get", result: null, error: { code: "auth", message: "The login stored as profile 'default' is no longer accepted; sign in again.", hint: "Run: meshy auth login" } });
+  process.exitCode = 3;
+}
 else if (args.startsWith("balance get")) out({ ok: true, command: "balance.get", result: { balance: apiKey ? 5 : 1085, monthly_credits: 1000, permanent_credits: 85, monthly_resets_at: null } });
 else if (argv[0] === "auth" && argv[1] === "login") {
   const site = argv.includes("cn") ? "cn" : "ai";
@@ -209,6 +213,16 @@ test("host: status reports the CLI, the account, the site and the credits, never
       hint: null,
     },
   });
+});
+
+test("host: a sign-in the site refuses shows as not verified, with the CLI's hint", async () => {
+  writeFileSync(join(dir, "balance-refused"), "");
+  try {
+    const { auth } = await (await status()).json();
+    assert.deepEqual([auth.authenticated, auth.verified, auth.balance, auth.hint], [true, false, null, "Run: meshy auth login"]);
+  } finally {
+    rmSync(join(dir, "balance-refused"));
+  }
 });
 
 test("host: status tells an API key sign-in from a browser one", async () => {
