@@ -284,6 +284,19 @@ test("tools: a Creative Lab create under a profile named like a verb returns its
   }
 });
 
+test("tools: a command's schema reaches the agent whole, other results are cut at 16,000 characters", async () => {
+  // Text to 3D's create schema is about 17,000 characters in CLI 1.0.1.
+  const flags = Array.from({ length: 200 }, (_, i) => ({ name: `--flag-${i}`, description: "x".repeat(80) }));
+  const schema = { ok: true, command: "schema", result: { command: "text-to-3d.create", flags } };
+  const big = { ok: true, command: "tasks.list", result: { flags } };
+  const { meshy, exec } = harness({ outcome: (argv) => (argv[0] === "schema" ? schema : big) });
+  const text = (v) => meshy.output.render({}, v)[0].text;
+  const whole = text(await meshy.execute({ args: ["schema", "text-to-3d", "create"] }, exec()));
+  assert.ok(whole.length > 17_000);
+  assert.deepEqual(JSON.parse(whole).result.flags.length, 200);
+  assert.match(text(await meshy.execute({ args: ["tasks", "list"] }, exec())), /… \(cut; \d+ characters\)$/);
+});
+
 test("tools: a dry run the CLI surely takes as one runs at once, without asking and without a job", async () => {
   const jobs = fakeJobs();
   const { meshy, approvals, runs, exec } = harness({ jobs });
