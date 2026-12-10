@@ -104,6 +104,10 @@ else if (argv[0] === "auth" && argv[1] === "login") {
   };
   setTimeout(poll, 50);
 }
+else if (args.startsWith("auth logout") && fs.existsSync(${JSON.stringify(join(dir, "logout-fails"))})) {
+  out({ ok: false, command: "auth.logout", result: null, error: { code: "internal", message: "could not remove the stored login" } });
+  process.exitCode = 1;
+}
 else if (args.startsWith("auth logout")) {
   out({ ok: true, command: "auth.logout", result: { status: "removed", profile: "default", revoked: ["default"] } });
 }
@@ -619,6 +623,20 @@ test("host: what was being read while the sign-in changed is answered for the si
     writeFileSync(account, "out");
     assert.equal((await logout()).status, 200);
     assert.deepEqual(await release(), { authenticated: false, items: [], retentionDays: 3 });
+
+    // A sign-out that fails changes nothing: a request made while the sign-in could not be read is
+    // answered as it was read, not read again.
+    await signedIn("unreadable");
+    release = await held(listHold, () => library());
+    const before = count("tasks list");
+    writeFileSync(join(dir, "logout-fails"), "");
+    try {
+      assert.notEqual((await logout()).status, 200);
+    } finally {
+      rmSync(join(dir, "logout-fails"));
+    }
+    assert.equal((await release()).items.length, 3);
+    assert.equal(count("tasks list"), before);
 
     // A sign-out after which the CLI reads with another profile of the same account and site is
     // the same sign-in: what was kept for it stays.
