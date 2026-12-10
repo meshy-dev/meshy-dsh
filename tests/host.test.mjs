@@ -30,6 +30,12 @@ fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ args, apiKey: process
 const out = (o) => process.stdout.write(JSON.stringify({ schema_version: "meshy.cli/v2", ...o }));
 const apiKey = fs.existsSync(${JSON.stringify(join(dir, "api-key-login"))});
 const task = (id, status, extra) => ({ id, type: "text-to-3d-preview", status, progress: status === "SUCCEEDED" ? 100 : 40, created_at: 1795660001000, finished_at: status === "SUCCEEDED" ? 1795660045000 : null, expires_at: null, consumed_credits: status === "SUCCEEDED" ? 20 : null, task_error: null, input: { prompt: "Treasure chest" }, output: null, ...extra });
+for (const [flag, test, marker] of [["slow-version", args === "--version", "version-replied"], ["slow-balance", args.startsWith("balance get"), "balance-replied"]]) {
+  if (test && fs.existsSync(${JSON.stringify(dir)} + "/" + flag)) {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 800);
+    fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ args: marker }) + "\\n");
+  }
+}
 if (args.startsWith("auth status --format") && fs.existsSync(${JSON.stringify(join(dir, "slow-auth-status"))})) {
   // The status page's read, slow; logged only if the process lives to send it.
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 800);
@@ -674,5 +680,50 @@ test("host: unloading the plugin stops a status-page read in flight, and no bala
   } finally {
     rmSync(join(dir, "slow-auth-status"), { force: true });
     apply({ effect: (execute) => { execute(); }, provide: () => {}, inject: () => {} });
+  }
+});
+
+test("host: unloading the plugin stops the status page's version check and the service's balance read in flight", async () => {
+  const reads = (prefix) => calls().filter((c) => c.args.startsWith(prefix)).length;
+  const until = async (cond) => { for (let i = 0; i < 100 && !cond(); i++) await new Promise((r) => setTimeout(r, 10)); };
+  // The version check: unloaded while it runs, it stops and no `auth status` follows.
+  {
+    const cleanups = [];
+    apply({ effect: (execute) => { cleanups.push(execute()); }, provide: () => {}, inject: () => {} });
+    writeFileSync(join(dir, "slow-version"), "");
+    try {
+      const versions = reads("--version");
+      const statusReads = reads("auth status --format");
+      const page = status().catch((err) => err);
+      await until(() => reads("--version") > versions);
+      assert.equal(reads("--version"), versions + 1, "the version check started");
+      cleanups[0]();
+      await page;
+      await new Promise((r) => setTimeout(r, 1000));
+      assert.ok(!calls().some((c) => c.args === "version-replied"), "the version check in flight is stopped");
+      assert.equal(reads("auth status --format"), statusReads, "nothing follows it");
+    } finally {
+      rmSync(join(dir, "slow-version"), { force: true });
+    }
+  }
+  // The Cordis service's status read takes the plugin's signal by default: its balance read stops.
+  {
+    const cleanups = [];
+    const provided = {};
+    apply({ effect: (execute) => { cleanups.push(execute()); }, provide: (key, value) => { provided[key] = value; }, inject: () => {} });
+    writeFileSync(join(dir, "slow-balance"), "");
+    try {
+      const balances = reads("balance get");
+      const read = provided.meshy.status().catch((err) => err);
+      await until(() => reads("balance get") > balances);
+      assert.equal(reads("balance get"), balances + 1, "the balance read started");
+      cleanups[0]();
+      await read;
+      await new Promise((r) => setTimeout(r, 1000));
+      assert.ok(!calls().some((c) => c.args === "balance-replied"), "the balance read in flight is stopped");
+    } finally {
+      rmSync(join(dir, "slow-balance"), { force: true });
+      apply({ effect: (execute) => { execute(); }, provide: () => {}, inject: () => {} });
+    }
   }
 });

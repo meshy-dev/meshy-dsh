@@ -472,8 +472,13 @@ test("tools: killing a job stops the CLI and says the task keeps running", async
   });
   for (const [args, follow] of [
     [["tasks", "wait", TASK], `tasks stream ${TASK}`],
-    // A stream stopped before its first frame still names its task.
+    // A stream stopped before its first frame still names its task, after options too.
     [["tasks", "stream", TASK], `tasks stream ${TASK}`],
+    [["tasks", "stream", "--timeout", "30", TASK], `tasks stream ${TASK}`],
+    // The hint follows the same account as the call.
+    [["tasks", "stream", TASK, "--profile", "work"], `tasks stream ${TASK} --profile work`],
+    // An option's value before the id is not taken for it, even one shaped like an id.
+    [["tasks", "stream", "--profile", "workaccount", TASK], `tasks stream ${TASK} --profile workaccount`],
     [["creative-lab", "figure", "build", "wait", TASK], `creative-lab figure build wait ${TASK}`],
   ]) {
     const lab = fakeJobs();
