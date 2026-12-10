@@ -103,7 +103,7 @@ test("compose: guides the meshy tool and the skills' cost rule, adapts only to i
   assert.match(base, /background jobs/);
   assert.match(base, /do not poll/);
   assert.match(base, /returns as soon as the task is accepted/);
-  assert.match(base, /run the same wait again \(`\["tasks", "wait", ID\]`, or the wait of its Creative Lab stage\)/);
+  assert.match(base, /follow it with `\["tasks", "wait", ID\]` \(or the wait of its Creative Lab stage\), adding the first command's `--profile` and `-o` if it had them; never run the `make` or `create` again/);
   assert.match(base, /meshy_input\//);
   assert.match(base, /meshy_sign_in/);
   assert.match(base, /`--help`/);
