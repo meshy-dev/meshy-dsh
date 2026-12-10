@@ -128,6 +128,9 @@ test("catalog: only help or a dry run the CLI surely takes as such is free; --wa
   assert.equal(c([...create, "a.png", "--wait=1"]).long, true);
   assert.equal(c([...create, "a.png", "--wait", "--wait=false"]).long, false);
   assert.equal(c([...create, "a.png", "--title", "--wait"]).long, true);
+  // A later `--wait=false` the CLI may take as a value, or one after `--`, does not turn it off.
+  assert.equal(c([...create, "a.png", "--wait", "--title", "--wait=false"]).long, true);
+  assert.equal(c([...create, "a.png", "--wait", "--", "x", "--wait=false"]).long, true);
 });
 
 test("tasks: resourceOf names a row by its v2 task type, from a type or a create command", () => {
