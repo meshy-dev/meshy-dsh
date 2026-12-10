@@ -33,10 +33,9 @@
   works). Studio rows name 1.x task types (rigging, print repair, print split and others).
 - The agent follows a task with `tasks stream`, which shows its progress on the card; `tasks wait`
   shows none until it ends. Parameters come from `meshy schema`, which reaches the agent whole.
-- Creative Lab takes an API key, not a browser sign-in. The agent no longer passes a key file or
-  runs it in the shell: you store your key once as a profile (`auth login --with-key ... --profile
-  NAME` in your own terminal) and the agent runs Creative Lab with that profile, still asking for
-  approval before a create.
+- Creative Lab takes an API key, not a browser sign-in, so with a browser sign-in it is not
+  available yet: the agent says so instead of passing a key file or running it in the shell, where
+  no approval would be asked.
 - Unloading the plugin stops its sign-in, session reads and renewals.
 
 ## [0.4.3] - 2026-11-30
