@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.5.2] - 2026-12-11
+
+### Changed
+
+- The skills come from meshy-3d-agent 1.0.1 (were 1.0.0). Here they now run every Meshy command
+  through the plugin's `meshy` tool instead of the shell, as the plugin asks, after checking with
+  `["auth", "status"]` that the plugin's CLI is 1.x. A missing sign-in goes to `meshy_sign_in`,
+  and a wait is followed with `tasks stream` as a background job. They also repair a print for the
+  printer and size that were checked, make a multicolor 3MF at the print's size, and no longer
+  remesh a model for a web page, product page or AR by default. The
+  [1.0.1 release notes](https://github.com/meshy-dev/meshy-3d-agent/releases/tag/v1.0.1) list
+  the rest.
+
 ## [0.5.1] - 2026-12-10
 
 ### Fixed
