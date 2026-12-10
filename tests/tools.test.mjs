@@ -259,6 +259,15 @@ test("tools: a --dry-run or help in any other form asks, and a declined one runs
   assert.equal(runs.length, 0);
 });
 
+test("tools: an approved Creative Lab wait whose verb an option may hide still runs as a background job", async () => {
+  const jobs = fakeJobs();
+  const { meshy, approvals, exec } = harness({ jobs });
+  const started = await meshy.execute({ args: ["creative-lab", "--profile", "work", "figure", "build", "wait", TASK, "-o", "create"] }, exec());
+  assert.equal(approvals.length, 1);
+  assert.equal(started.status, "started");
+  assert.equal(jobs.started.length, 1);
+});
+
 test("tools: a dry run the CLI surely takes as one runs at once, without asking and without a job", async () => {
   const jobs = fakeJobs();
   const { meshy, approvals, runs, exec } = harness({ jobs });

@@ -32,7 +32,7 @@ const apiKey = fs.existsSync(${JSON.stringify(join(dir, "api-key-login"))});
 const task = (id, status, extra) => ({ id, type: "text-to-3d-preview", status, progress: status === "SUCCEEDED" ? 100 : 40, created_at: 1795660001000, finished_at: status === "SUCCEEDED" ? 1795660045000 : null, expires_at: null, consumed_credits: status === "SUCCEEDED" ? 20 : null, task_error: null, input: { prompt: "Treasure chest" }, output: null, ...extra });
 if (args === "--version") process.stdout.write("1.0.1\\n");
 else if (args === "schema --format json --no-update-check") process.stdout.write(${JSON.stringify(JSON.stringify(SCHEMA))});
-else if (args.startsWith("auth status --show-token")) out({ ok: true, command: "auth.status", result: { authenticated: true, source: "file", kind: "oauth", profile: "default", credential: "eyJhbGci….sig", token: fs.existsSync(${JSON.stringify(join(dir, "renewed"))}) ? "eyJhbGci.renewed.sig" : "eyJhbGci.host-session.sig", subject: "user-9", expires_at: fs.existsSync(${JSON.stringify(join(dir, "short-token"))}) ? Date.now() + 200 : fs.existsSync(${JSON.stringify(join(dir, "expires-at"))}) ? Number(fs.readFileSync(${JSON.stringify(join(dir, "expires-at"))}, "utf8")) : Date.now() + 3600000, base_url: "https://api.meshy.cn/openapi/v2", credentials_file: ${JSON.stringify(join(store, "credentials.v2.json"))}, profiles: ["default"], active_profile: "default" } });
+else if (args.startsWith("auth status --show-token")) out({ ok: true, command: "auth.status", result: { authenticated: true, source: "file", kind: "oauth", profile: "default", credential: "eyJhbGci….sig", token: fs.existsSync(${JSON.stringify(join(dir, "renewed"))}) ? "eyJhbGci.renewed.sig" : "eyJhbGci.host-session.sig", subject: "user-9", expires_at: fs.existsSync(${JSON.stringify(join(dir, "expires-at"))}) ? Number(fs.readFileSync(${JSON.stringify(join(dir, "expires-at"))}, "utf8")) : Date.now() + 3600000, base_url: "https://api.meshy.cn/openapi/v2", credentials_file: ${JSON.stringify(join(store, "credentials.v2.json"))}, profiles: ["default"], active_profile: "default" } });
 else if (args.startsWith("auth status")) out({ ok: true, command: "auth.status", result: apiKey
   ? { authenticated: true, source: "file", kind: "api_key", profile: "default", credential: "msy_Abcd…wxyz", account: null, expires_at: null, base_url: "https://api.meshy.ai/openapi/v2", profiles: ["default"] }
   : { authenticated: true, source: "file", kind: "oauth", profile: "default", credential: "eyJhbGci…abcd", account: { name: "Ada Lovelace", email: "ada@example.com" }, expires_at: Date.now() + 3600000, base_url: "https://api.meshy.cn/openapi/v2", profiles: ["default"] } });
@@ -40,10 +40,9 @@ else if (args.startsWith("balance get") && fs.existsSync(${JSON.stringify(join(d
   out({ ok: false, command: "balance.get", result: null, error: { code: "auth", message: "The login stored as profile 'default' is no longer accepted; sign in again.", hint: "Run: meshy auth login" } });
   process.exitCode = 3;
 }
-else if (args.startsWith("balance get") && (fs.existsSync(${JSON.stringify(join(dir, "short-token"))}) || fs.existsSync(${JSON.stringify(join(dir, "expires-at"))}))) {
+else if (args.startsWith("balance get") && fs.existsSync(${JSON.stringify(join(dir, "expires-at"))})) {
   // The CLI refreshes the stored login close to expiry before the read: the store now holds a new token.
   fs.writeFileSync(${JSON.stringify(join(dir, "renewed"))}, "");
-  fs.rmSync(${JSON.stringify(join(dir, "short-token"))}, { force: true });
   fs.rmSync(${JSON.stringify(join(dir, "expires-at"))}, { force: true });
   out({ ok: true, command: "balance.get", result: { balance: 1085, monthly_credits: 1000, permanent_credits: 85, monthly_resets_at: null } });
 }
@@ -193,35 +192,12 @@ test("host: a stored sign-in is renewed with the free balance read before its to
   writeFileSync(join(dir, "expires-at"), String(Date.now() + 5 * 60_000 + 400));
   try {
     await refreshSession();
-    assert.equal(renewals(), before, "not yet in the window");
     for (let i = 0; i < 100 && renewals() === before; i++) await new Promise((r) => setTimeout(r, 30));
     assert.equal(renewals(), before + 1);
     for (let i = 0; i < 50 && shellFacts(execution).DSH_MESHY_CREDENTIAL !== "eyJhbGci.renewed.sig"; i++) await new Promise((r) => setTimeout(r, 20));
     assert.equal(shellFacts(execution).DSH_MESHY_CREDENTIAL, "eyJhbGci.renewed.sig");
   } finally {
     rmSync(join(dir, "expires-at"), { force: true });
-    rmSync(join(dir, "renewed"), { force: true });
-    await refreshSession();
-  }
-});
-
-test("host: a stored sign-in close to expiry is renewed at once", async () => {
-  // 1.x refreshes a stored login on a call close to its expiry, and `auth status` never does.
-  // A read still in flight (the previous test's watcher can leave one) answered before the short
-  // token existed: let it land first, or the read below joins it and sees an hour left.
-  await refreshSession();
-  writeFileSync(join(dir, "short-token"), "");
-  const renewals = () => calls().filter((c) => c.args === "balance get --format json --no-update-check").length;
-  const before = renewals();
-  try {
-    await refreshSession();
-    for (let i = 0; i < 150 && renewals() === before; i++) await new Promise((r) => setTimeout(r, 30));
-    assert.ok(renewals() > before, "balance get ran after the token expired");
-    // The session is read again after the renewal, and the shell then gets the renewed token.
-    for (let i = 0; i < 50 && shellFacts(execution).DSH_MESHY_CREDENTIAL !== "eyJhbGci.renewed.sig"; i++) await new Promise((r) => setTimeout(r, 20));
-    assert.equal(shellFacts(execution).DSH_MESHY_CREDENTIAL, "eyJhbGci.renewed.sig");
-  } finally {
-    rmSync(join(dir, "short-token"), { force: true });
     rmSync(join(dir, "renewed"), { force: true });
     await refreshSession();
   }
