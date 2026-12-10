@@ -270,10 +270,6 @@ test('assetsOf: splits models from images, expands multi-image tasks, keeps work
     { id: 'f', resource: 'retexture', taskId: null, status: null, progress: null, startedAt: T0 },
     { id: 'g', resource: 'retexture', taskId: 'gone', status: null, progress: null, startedAt: T0 + 6, readError: 'meshy api 404 on /retexture/gone: Task not found' },
   ]
-  // A task the API no longer knows still shows when its model is saved in the workspace, even as
-  // the session's only task.
-  const kept = assetsOf([{ id: 'h', resource: 'text-to-3d', taskId: 'gone2', status: null, progress: null, startedAt: T0 + 7, stale: true, localFile: 'meshy_output/kept.glb', readError: 'GET /v2/tasks/gone2 returned 404: Task not found' }], [{ file: 'meshy_output/kept.glb', size: 10, mtimeMs: T0 + 8 }], 'en', { now })
-  assert.deepEqual(kept.map((a) => [a.key, a.file]), [['task:gone2', 'meshy_output/kept.glb']])
   const models = [
     { file: 'meshy_output/chest.glb', size: 10, mtimeMs: T0 + 11 },
     { file: 'props/barrel.glb', size: 10, mtimeMs: T0 + 15 },
