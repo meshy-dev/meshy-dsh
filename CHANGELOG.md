@@ -11,10 +11,11 @@
   `text-to-3d-refine` come back on their own (`text-to-3d` still takes all three), and the 0.8
   print names (`multi-color-print`, `analyze-printability`, `repair-printability`, `auto-split`)
   work again.
-- A `tasks stream` stopped before its first frame still names its task in the stop notice, wherever
-  the id sits among its arguments, and the notice's command keeps the call's `--profile`. A dropped
-  or idle stream is picked up with `tasks wait`, and every follow-up and `download` of a task keeps
-  the first command's `--profile`.
+- A wait or a stream stopped before its first frame names its task in the stop notice, which says
+  to follow it again with the same arguments; otherwise the notice's command keeps the call's
+  `--profile`. Commands in the notice are argument arrays, so a profile name with a space stays one
+  argument. A dropped or idle stream is picked up with `tasks wait`, and every follow-up and
+  `download` of a task keeps the first command's `--profile`.
 - The agent looks up parameters with `meshy schema` only for API commands; `make`, `download` and
   Creative Lab take their usage from the skills.
 - With a browser sign-in, a user who names an API-key profile they already stored can run
