@@ -106,7 +106,8 @@ const {
 const { registerCompose } = await import("../lib/compose.js");
 
 const post = (body) => new Request("http://host/api/x", { method: "POST", body: typeof body === "string" ? body : JSON.stringify(body) });
-const calls = () => readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l));
+// The fake CLI writes the log on its first call: before that there are no calls.
+const calls = () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
 const ran = (args) => calls().some((c) => c.args === args);
 const execution = { agent: { session: { header: { id: "s1", cwd: ws } } } };
 
@@ -634,12 +635,16 @@ test("host: unloading the plugin stops its session read and its sign-in, and not
     await refreshSession();
     assert.equal(statusReads(), before + 1, "no read after unload");
     // Loaded again, a sign-in starts afresh: the one that was waiting ended with the unload.
-    apply({ effect: (execute) => { execute(); }, provide: () => {}, inject: () => {} });
+    apply(ctx);
     void signIn("global").catch(() => {});
     for (let i = 0; i < 100 && logins() === loginsBefore; i++) await new Promise((r) => setTimeout(r, 10));
     assert.equal(logins(), loginsBefore + 1);
   } finally {
+    // Unload the second load too, which ends its sign-in, before the fixture goes.
+    cleanups[1]?.();
     rmSync(join(dir, "slow-status"), { force: true });
     rmSync(hold, { force: true });
+    // Leave the module loaded for any test after this one.
+    apply({ effect: (execute) => { execute(); }, provide: () => {}, inject: () => {} });
   }
 });
