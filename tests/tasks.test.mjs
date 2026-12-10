@@ -364,6 +364,29 @@ test("tasks: createLibraryReader reads one page of tasks, keeps the library's ro
   assert.equal(cliCalls, before);
 });
 
+test("tasks: a library query for one type asks for it exactly, and the 0.8 print names still work", async () => {
+  const NOW = 1_800_000_000_000;
+  let lastArgs = null;
+  const task = (id, type, at) => ({ id, type, status: "SUCCEEDED", progress: 100, input: {}, output: { model_urls: { glb: "https://assets.meshy.ai/x.glb" } }, created_at: at, finished_at: null, expires_at: null, consumed_credits: 5, task_error: null });
+  const data = [task("0190refine0001", "text-to-3d-refine", NOW - 1000), task("0190preview001", "text-to-3d-preview", NOW - 2000), task("0190repair0001", "print-repair", NOW - 3000)];
+  const reader = createLibraryReader({ now: () => NOW, cli: async (args) => { lastArgs = args; return { ok: true, result: { data, has_more: false } }; } });
+  // A stage of Text to 3D is asked for and kept exactly; the newer refine cannot take its place.
+  const previews = await reader.list({ resource: "text-to-3d-preview", limit: 1 });
+  assert.deepEqual(lastArgs.slice(-2), ["--type", "text-to-3d-preview"]);
+  assert.deepEqual(previews.items.map((i) => [i.taskId, i.type, i.resource]), [["0190preview001", "text-to-3d-preview", "text-to-3d"]]);
+  const refines = await reader.list({ resource: "text-to-3d-refine" });
+  assert.deepEqual(refines.items.map((i) => i.taskId), ["0190refine0001"]);
+  // `text-to-3d` takes all of Text to 3D.
+  const all3d = await reader.list({ resource: "text-to-3d" });
+  assert.deepEqual(all3d.items.map((i) => i.taskId), ["0190refine0001", "0190preview001"]);
+  for (const [old, type] of [["multi-color-print", "print-multi-color"], ["analyze-printability", "print-analyze"], ["repair-printability", "print-repair"], ["auto-split", "print-split"]]) {
+    await reader.list({ resource: old });
+    assert.deepEqual(lastArgs.slice(-2), ["--type", type], old);
+  }
+  const repairs = await reader.list({ resource: "repair-printability", refresh: true });
+  assert.deepEqual(repairs.items.map((i) => [i.taskId, i.resource]), [["0190repair0001", "print-repair"]]);
+});
+
 test("tasks: listModels walks workspace boundedly, includes .meshy/models, skips node_modules and symlinks", async () => {
   const ws = join(dir, "ws-models");
   mkdirSync(join(ws, "meshy_output"), { recursive: true });
