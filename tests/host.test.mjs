@@ -3,6 +3,8 @@
 // (including SSE filtering, env.hdr and the composer's image input), Cordis service registration,
 // and adaptive compose prompt. No network, no real CLI.
 import test from "node:test";
+import childProcess from "node:child_process";
+import { syncBuiltinESMExports } from "node:module";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -29,14 +31,49 @@ const args = argv.join(" ");
 fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ args, apiKey: process.env.MESHY_API_KEY ?? null, host: process.env.DSH_MESHY_CREDENTIAL ?? null, stateDir: process.env.DSH_MESHY_STATE_DIR ?? null }) + "\\n");
 const out = (o) => process.stdout.write(JSON.stringify({ schema_version: "meshy.cli/v2", ...o }));
 const apiKey = fs.existsSync(${JSON.stringify(join(dir, "api-key-login"))});
+// Which sign-in the credentials file holds: account A (the default), "out", "unreadable" (A, but
+// auth status fails), or one of these others.
+const who = fs.existsSync(${JSON.stringify(join(dir, "account"))}) ? fs.readFileSync(${JSON.stringify(join(dir, "account"))}, "utf8") : "a";
+const other = {
+  b: { kind: "oauth", token: "eyJhbGci.account-b.sig", subject: "user-b", site: "cn" },
+  "a-global": { kind: "oauth", token: "eyJhbGci.host-session.sig", subject: "user-9", site: "ai" },
+  "key-1": { kind: "api_key", token: "msy_key_one", subject: null, site: "cn" },
+  "key-2": { kind: "api_key", token: "msy_key_two", subject: null, site: "cn" },
+}[who];
+// Each other sign-in lists one task of its own and cannot read A's.
+const own = "0190" + who.replace("-", "") + "00001";
 const task = (id, status, extra) => ({ id, type: "text-to-3d-preview", status, progress: status === "SUCCEEDED" ? 100 : 40, created_at: 1795660001000, finished_at: status === "SUCCEEDED" ? 1795660045000 : null, expires_at: null, consumed_credits: status === "SUCCEEDED" ? 20 : null, task_error: null, input: { prompt: "Treasure chest" }, output: null, ...extra });
 if (args.startsWith("auth status --show-token") && fs.existsSync(${JSON.stringify(join(dir, "slow-status"))})) {
   // A slow reply; it is logged only if the process lives to send it.
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 800);
   fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ args: "status-replied" }) + "\\n");
 }
+// A read of the sign-in, a task or the library, once it has taken who is signed in, waits while its
+// hold exists (a task hold naming a task holds that task only).
+const heldBy = args.startsWith("auth status --show-token") ? ${JSON.stringify(join(dir, "status-hold"))}
+  : argv[0] === "tasks" ? { get: ${JSON.stringify(join(dir, "task-hold"))}, list: ${JSON.stringify(join(dir, "list-hold"))} }[argv[1]] : null;
+const holding = () => { try { return [argv[2], ""].includes(fs.readFileSync(heldBy, "utf8")); } catch { return false; } };
+if (heldBy && holding()) fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ args: "held as " + who }) + "\\n");
+while (heldBy && holding()) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
 if (args === "--version") process.stdout.write("1.0.1\\n");
 else if (args === "schema --format json --no-update-check") process.stdout.write(${JSON.stringify(JSON.stringify(SCHEMA))});
+else if (who === "out" && (args.startsWith("auth status") || argv[0] === "tasks")) {
+  out({ ok: false, command: argv.slice(0, 2).join("."), result: args.startsWith("auth status") ? { authenticated: false, credentials_file: ${JSON.stringify(join(store, "credentials.v2.json"))}, profiles: [], active_profile: null } : null, error: { code: "auth", message: "No credentials found." } });
+  process.exitCode = 3;
+}
+else if (who === "unreadable" && args.startsWith("auth status")) {
+  // The store cannot be read for a moment; the CLI still runs other commands with A's sign-in.
+  out({ ok: false, command: "auth.status", result: null, error: { code: "internal", message: "the credentials store could not be read" } });
+  process.exitCode = 1;
+}
+else if (other && args.startsWith("auth status --show-token")) out({ ok: true, command: "auth.status", result: { authenticated: true, source: "file", kind: other.kind, profile: "default", credential: "…", token: other.token, subject: other.subject, expires_at: other.kind === "oauth" ? Date.now() + 3600000 : null, base_url: "https://api.meshy." + other.site + "/openapi/v2", credentials_file: ${JSON.stringify(join(store, "credentials.v2.json"))}, profiles: ["default"], active_profile: "default" } });
+else if (other && argv[0] === "tasks" && argv[1] === "get" && argv[2] !== own) {
+  out({ ok: false, command: "tasks.get", result: null, error: { code: "not_found", message: "GET /v2/tasks/" + argv[2] + " returned 404: Task not found", http_status: 404 } });
+  process.exitCode = 5;
+}
+else if (other && args.startsWith("tasks list --page-size 100")) {
+  out({ ok: true, command: "tasks.list", result: { data: [task(own, "SUCCEEDED", { created_at: Date.now() - 2000, finished_at: Date.now() - 1000, output: { model_urls: { glb: "https://assets.meshy.ai/" + who + ".glb" } } })], has_more: false } });
+}
 else if (args.startsWith("auth status --show-token")) out({ ok: true, command: "auth.status", result: { authenticated: true, source: "file", kind: "oauth", profile: "default", credential: "eyJhbGci….sig", token: fs.existsSync(${JSON.stringify(join(dir, "renewed"))}) ? "eyJhbGci.renewed.sig" : "eyJhbGci.host-session.sig", subject: "user-9", expires_at: fs.existsSync(${JSON.stringify(join(dir, "expires-at"))}) ? Number(fs.readFileSync(${JSON.stringify(join(dir, "expires-at"))}, "utf8")) : Date.now() + 3600000, base_url: "https://api.meshy.cn/openapi/v2", credentials_file: ${JSON.stringify(join(store, "credentials.v2.json"))}, profiles: ["default"], active_profile: "default" } });
 else if (args.startsWith("auth status")) out({ ok: true, command: "auth.status", result: apiKey
   ? { authenticated: true, source: "file", kind: "api_key", profile: "default", credential: "msy_Abcd…wxyz", account: null, expires_at: null, base_url: "https://api.meshy.ai/openapi/v2", profiles: ["default"] }
@@ -61,11 +98,15 @@ else if (argv[0] === "auth" && argv[1] === "login") {
     if (fs.existsSync(${JSON.stringify(join(dir, "login-expire"))})) {
       out({ ok: false, command: "auth.login", result: null, error: { code: "auth", message: "The login was not approved in time: its code expired." } });
       process.exitCode = 3;
-    } else out({ ok: true, command: "auth.login", result: { status: "logged_in", profile: "default", kind: "oauth", credential: "eyJhbGci….sig" } });
+    } else {
+      out({ ok: true, command: "auth.login", result: { status: "logged_in", profile: "default", kind: "oauth", credential: "eyJhbGci….sig" } });
+    }
   };
   setTimeout(poll, 50);
 }
-else if (args.startsWith("auth logout")) out({ ok: true, command: "auth.logout", result: { status: "removed", profile: "default", revoked: ["default"] } });
+else if (args.startsWith("auth logout")) {
+  out({ ok: true, command: "auth.logout", result: { status: "removed", profile: "default", revoked: ["default"] } });
+}
 else if (argv[0] === "tasks" && argv[1] === "get" && argv[2].includes("missing")) {
   out({ ok: false, command: "tasks.get", result: null, error: { code: "not_found", message: "GET /v2/tasks/" + argv[2] + " returned 404: Task not found", http_status: 404 } });
   process.exitCode = 5;
@@ -409,6 +450,207 @@ test("host: bad input is refused before the CLI runs", async () => {
 test("host: signing out runs `auth logout` and reads the session again", async () => {
   assert.deepEqual(await (await logout()).json(), { status: "logged_out" });
   assert.ok(ran("auth logout --format json --no-update-check"));
+});
+
+const libraryOf = (runtime) => async () => (await runtime.routes.find(([p]) => p === "/api/meshy.library")[2](new Request("http://host/api/meshy.library?limit=24"))).json();
+const count = (args) => calls().filter((c) => c.args.startsWith(args)).length;
+const account = join(dir, "account");
+/** Puts a sign-in in the credentials store (A when none is named) and lets the host read it. */
+const signedIn = async (who) => {
+  if (who) writeFileSync(account, who);
+  else rmSync(account, { force: true });
+  await refreshSession();
+};
+
+test("host: after a sign-out, or a sign-in to another account, site or API key, the library and task reads are that sign-in's", async () => {
+  const runtime = createHostRuntime({});
+  const library = libraryOf(runtime);
+  const task = () => runtime.taskStates.get("text-to-3d", "0190chest99999");
+  const node = process.execPath;
+  try {
+    // A reads; reading the same sign-in again (as after a renewal) keeps what it read.
+    await signedIn();
+    assert.equal((await library()).items.length, 3);
+    assert.equal((await task()).view.status, "SUCCEEDED");
+    const lists = count("tasks list");
+    await signedIn();
+    await library();
+    assert.equal(count("tasks list"), lists);
+
+    // The same account on the other site is another sign-in, and A coming back reads afresh.
+    await signedIn("a-global");
+    assert.deepEqual((await library()).items.map((i) => i.taskId), ["0190aglobal00001"]);
+    await signedIn();
+    await library();
+    assert.equal(count("tasks list"), lists + 2);
+
+    // While the host cannot read the sign-in (the CLI still reads as A) nothing is kept or shared,
+    // so the sign-out after it serves none of A's reads.
+    await signedIn("unreadable");
+    const gets = count("tasks get");
+    await Promise.all([task(), task()]);
+    assert.equal(count("tasks get"), gets + 2);
+    assert.equal((await library()).items.length, 3);
+    writeFileSync(account, "out");
+    assert.equal((await logout()).status, 200);
+    assert.deepEqual(await library(), { authenticated: false, items: [], retentionDays: 3 });
+    assert.equal((await task()).failed, "No credentials found.");
+
+    // Another account, then two API keys (which name no account): each gets its own reads.
+    for (const next of ["b", "key-1", "key-2"]) {
+      await signedIn(next);
+      assert.deepEqual((await library()).items.map((i) => i.taskId), [`0190${next.replace("-", "")}00001`], next);
+      assert.equal((await task()).notFound, true, next);
+    }
+
+    // A signs out, and the host's read of the sign-in cannot even start: the sign-in is unknown.
+    await signedIn();
+    assert.equal((await library()).items.length, 3);
+    writeFileSync(account, "out");
+    process.execPath = join(dir, "no-such-node");
+    await refreshSession();
+    process.execPath = node;
+    assert.deepEqual(await library(), { authenticated: false, items: [], retentionDays: 3 });
+  } finally {
+    process.execPath = node;
+    await signedIn();
+  }
+});
+
+test("host: what was being read while the sign-in changed is answered for the sign-in in place, and reads after it are the new sign-in's", async () => {
+  const statusHold = join(dir, "status-hold");
+  const taskHold = join(dir, "task-hold");
+  const listHold = join(dir, "list-hold");
+  const runtime = createHostRuntime({});
+  const library = libraryOf(runtime);
+  const task = (opts) => runtime.taskStates.get("text-to-3d", "0190chest66666", opts);
+  const waitFor = async (done) => {
+    for (let i = 0; !done(); i++) {
+      if (i > 500) throw new Error("the fake CLI never got there");
+      await new Promise((r) => setTimeout(r, 10));
+    }
+  };
+  // Starts a read (of the sign-in, a task, the library) and waits until the fake CLI has taken who is
+  // signed in and is held by `hold` (for a task, `only` that one if named). The returned function
+  // lets it answer.
+  const held = async (hold, start, only = "") => {
+    const before = count("held as ");
+    writeFileSync(hold, only);
+    const read = start();
+    await waitFor(() => count("held as ") > before);
+    return () => {
+      rmSync(hold);
+      return read;
+    };
+  };
+  // Resolves once the host's next CLI child running `args` has closed and the host has gone on as
+  // far as it can without another process (only promises run between that and the read it awaits).
+  const spawn = childProcess.spawn;
+  let waiter = null;
+  childProcess.spawn = (cmd, argv, opts) => {
+    const child = spawn(cmd, argv, opts);
+    if (waiter && argv.join(" ").includes(waiter.args)) child.on("close", setImmediate.bind(null, waiter.resolve));
+    return child;
+  };
+  syncBuiltinESMExports();
+  const closed = (args) => new Promise((resolve) => { waiter = { args, resolve }; });
+  try {
+    // A signs out while a read of the sign-in that started as A still runs.
+    await signedIn();
+    assert.equal((await library()).items.length, 3);
+    let release = await held(statusHold, refreshSession);
+    writeFileSync(account, "out");
+    let ended = closed("auth logout");
+    const signingOut = logout();
+    await ended;
+    await release();
+    assert.equal((await signingOut).status, 200);
+    assert.deepEqual(await library(), { authenticated: false, items: [], retentionDays: 3 });
+
+    // B signs in the same way.
+    await signedIn();
+    assert.equal((await library()).items.length, 3);
+    release = await held(statusHold, refreshSession);
+    writeFileSync(account, "b");
+    ended = closed("auth login");
+    const { flow_id } = await (await loginStart(post({ region: "global" }))).json();
+    await ended;
+    await release();
+    assert.equal((await loginFinish(post({ flow_id }))).status, 200);
+    assert.deepEqual((await library()).items.map((i) => i.taskId), ["0190b00001"]);
+
+    // A task read asked for under A runs once the store is signed out and ends after the host has
+    // seen the sign-out: it is read again, signed out, and does not fall back on A's view.
+    await signedIn();
+    assert.equal((await task()).view.status, "SUCCEEDED");
+    writeFileSync(account, "out");
+    release = await held(taskHold, () => task({ fresh: true }));
+    assert.equal((await logout()).status, 200);
+    assert.equal((await release()).view, undefined);
+
+    // A task read the CLI began as B, answering once A is back, is read again as A (A came back as
+    // a new turn of the sign-in) and kept for A.
+    await signedIn();
+    writeFileSync(account, "b");
+    release = await held(taskHold, () => task());
+    await signedIn("b");
+    await signedIn();
+    assert.equal((await release()).view.status, "SUCCEEDED");
+    assert.equal((await task()).view.status, "SUCCEEDED");
+
+    // The library page's request that was reading as A when B signed in answers with B's rows.
+    release = await held(listHold, () => library());
+    await signedIn("b");
+    assert.deepEqual((await release()).items.map((i) => i.taskId), ["0190b00001"]);
+
+    // A task read while the sign-in could not be read (the CLI still reads as A), ending after A
+    // was seen and signed out, is read again: signed out.
+    await signedIn("unreadable");
+    release = await held(taskHold, () => task());
+    await signedIn();
+    writeFileSync(account, "out");
+    assert.equal((await logout()).status, 200);
+    assert.equal((await release()).view, undefined);
+
+    // A library request made while the sign-in could not be read (the CLI still reads as A) answers
+    // signed out once the plugin has signed out, though the host never knew who was signed in.
+    await signedIn("unreadable");
+    release = await held(listHold, () => library());
+    writeFileSync(account, "out");
+    assert.equal((await logout()).status, 200);
+    assert.deepEqual(await release(), { authenticated: false, items: [], retentionDays: 3 });
+
+    // A sign-out after which the CLI reads with another profile of the same account and site is
+    // the same sign-in: what was kept for it stays.
+    await signedIn();
+    await library();
+    const lists = count("tasks list");
+    assert.equal((await logout()).status, 200);
+    await library();
+    assert.equal(count("tasks list"), lists);
+
+    // Studio's rows of a chat on the cn site, read as A while A signs in on the other site: the
+    // whole batch is read again there, where those tasks are not read (nor the held one again).
+    const ws3 = join(dir, "workspace-switch");
+    mkdirSync(join(ws3, ".meshy", "operations"), { recursive: true });
+    for (const [i, taskId] of ["0190chest11111", "0190chest22222"].entries()) {
+      writeFileSync(join(ws3, ".meshy", "operations", `op-${i}.json`), JSON.stringify({ schema_version: 1, operation_id: `op-${i}`, resource: "text-to-3d", state: "accepted", task_id: taskId, started_at: new Date(Date.now() - i * 1000).toISOString(), api_origin: "https://api.meshy.cn" }));
+    }
+    const studio = createHostRuntime({ sessions: new Map([["sess-3", { header: { id: "sess-3", cwd: ws3, createdAt: 0 } }]]) }).routes.find(([p]) => p === "/api/meshy.tasks")[2];
+    await signedIn();
+    const gets = count("tasks get 0190chest");
+    release = await held(taskHold, async () => (await studio(new Request("http://host/api/meshy.tasks?session=sess-3"))).json(), "0190chest22222");
+    await signedIn("a-global");
+    assert.deepEqual((await release()).tasks.map((t) => [t.id, t.status, t.stale]), [["op-0", null, true], ["op-1", null, true]]);
+    assert.equal(count("tasks get 0190chest"), gets + 2);
+  } finally {
+    childProcess.spawn = spawn;
+    syncBuiltinESMExports();
+    rmSync(statusHold, { force: true });
+    rmSync(taskHold, { force: true });
+    rmSync(listHold, { force: true });
+    await signedIn();
+  }
 });
 
 test("host: the routes serve this chat's tasks, the library, local models, image input, env.hdr, and filtered SSE", async () => {

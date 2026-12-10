@@ -260,6 +260,43 @@ test("tasks: createTaskStates caches live/terminal states and enforces concurren
   assert.equal(calls, 4);
 });
 
+test("tasks: each reader drops what it kept when the sign-in changes, and keeps nothing read across a change", async () => {
+  let who = "a";
+  const NOW = 1_800_000_000_000;
+  const started = { get: 0, list: 0 }, held = [];
+  let hold = false;
+  const cli = async (args) => {
+    const as = who; // the CLI reads with the sign-in in place when it starts
+    started[args[1]]++;
+    if (hold) await new Promise((r) => held.push(r));
+    return args[1] === "get"
+      ? { ok: true, result: { task: { id: args[2], type: "text-to-3d", status: "SUCCEEDED", progress: 100, input: { prompt: as }, output: null } } }
+      : { ok: true, result: { data: [{ id: `0190${as}000001`, type: "text-to-3d-preview", status: "SUCCEEDED", progress: 100, input: {}, output: { model_urls: { glb: "https://assets.meshy.ai/x.glb" } }, created_at: NOW - 1000 }], has_more: false } };
+  };
+  const states = createTaskStates({ cli, catalog: createCatalog({ cli: async () => SCHEMA }), account: () => who });
+  const reader = createLibraryReader({ cli, now: () => NOW, account: () => who });
+  const read = async () => [(await states.get("text-to-3d", "0190chest12345")).view.prompt, (await reader.list()).items[0].taskId];
+
+  // The host's sign-in turns never come back; here one does, to see that the change dropped it.
+  assert.deepEqual(await read(), ["a", "0190a000001"]);
+  who = "b";
+  await read();
+  who = "a";
+  assert.deepEqual(await read(), ["a", "0190a000001"]);
+  assert.deepEqual(started, { get: 3, list: 3 });
+
+  // Reads asked for as A that end after B has read and kept its own are not kept: B still gets B's.
+  hold = true;
+  const asA = Promise.all([states.get("text-to-3d", "0190chest12345", { fresh: true }), reader.list({ refresh: true })]);
+  for (let i = 0; held.length < 2; i++) if (i > 1000) throw new Error("a read never reached the CLI"); else await new Promise((r) => setImmediate(r));
+  hold = false;
+  who = "b";
+  assert.deepEqual(await read(), ["b", "0190b000001"]);
+  held.forEach((r) => r());
+  await asA;
+  assert.deepEqual(await read(), ["b", "0190b000001"]);
+});
+
 test("tasks: createLibraryReader reads one page of tasks, keeps the library's rows, sorts and caches", async () => {
   let cliCalls = 0;
   let lastArgs = null;
