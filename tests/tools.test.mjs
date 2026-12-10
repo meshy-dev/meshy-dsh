@@ -1,8 +1,8 @@
 // Unit tests for the native Cordis tools in lib/tools.js: the `meshy` tool's argument passthrough
 // (what it refuses, what it owns), which commands ask for approval and what the dialog says, the
 // background-job path and its inline fallback, the CLI envelope becoming the card and the Studio's
-// rows and files, and `meshy_sign_in` / `meshy_preview_model`. The CLI is a stand-in; no network,
-// no credits.
+// rows and files, and `meshy_sign_in` / `meshy_preview_model`. The CLI is a stand-in answering as
+// Meshy CLI 1.x does (v2 tasks, `meshy.cli/v2` envelopes); no network, no credits.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -13,7 +13,7 @@ import { createCatalog } from "../lib/catalog.js";
 import { createEventBus } from "../lib/events.js";
 import { readAssetIndex, sessionStateDir } from "../lib/tasks.js";
 import { collectFiles, collectTasks, createTools, displayOf, prepareArgs } from "../lib/tools.js";
-import { withResources } from "./fixtures/resources.mjs";
+import { withSchema } from "./fixtures/schema.mjs";
 
 const dir = mkdtempSync(join(tmpdir(), "meshy-dsh-tools-"));
 const ws = join(dir, "workspace");
@@ -23,29 +23,31 @@ writeFileSync(join(ws, "mesh.glb"), Buffer.from("glTF-mesh"));
 test.after(() => rmSync(dir, { recursive: true, force: true }));
 
 const TASK = "0190aaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+/** A v2 image-to-3d task, as `tasks get` prints it; `output` is null until it succeeds. */
 const taskView = (status, progress, extra = {}) => ({
-  task_id: TASK,
-  resource: "image-to-3d",
-  name: "Red fox",
+  id: TASK,
+  type: "image-to-3d",
   status,
   progress,
+  created_at: 1795660001000,
   consumed_credits: status === "SUCCEEDED" ? 30 : null,
-  thumbnail_url: "https://assets.meshy.ai/fox.png",
-  model_urls: status === "SUCCEEDED" ? { glb: "https://assets.meshy.ai/fox.glb" } : {},
-  image_urls: [],
   task_error: null,
+  input: { image_url: "data:image/png;base64,iVBORw0KGgo=", texture_prompt: "Red fox" },
+  output: status === "SUCCEEDED"
+    ? { model_urls: { glb: "https://assets.meshy.ai/fox.glb" }, thumbnail_url: "https://assets.meshy.ai/fox.png", thumbnail_urls: null, texture_urls: [] }
+    : null,
   ...extra,
 });
 
-/** The tools over a stand-in CLI. `outcome(argv, opts)` answers every command but `resources`/`balance`. */
+/** The tools over a stand-in CLI. `outcome(argv, opts)` answers every command but `schema`/`balance get`. */
 function harness({ approvalOutcome = "allowed-once", hasApproval = true, jobs = null, outcome } = {}) {
   const events = createEventBus();
   const emitted = [];
   events.subscribe((e) => emitted.push(e));
   const approvals = [];
   const runs = [];
-  const cli = withResources(async (argv, opts) => {
-    if (argv[0] === "balance") return { ok: true, result: { balance: 420 } };
+  const cli = withSchema(async (argv, opts) => {
+    if (argv[0] === "balance" && argv[1] === "get") return { ok: true, result: { balance: 420, monthly_credits: 0, permanent_credits: 420, monthly_resets_at: null } };
     runs.push({ argv, opts });
     if (outcome) return outcome(argv, opts);
     return { ok: true, command: argv.slice(0, 2).join(" "), result: { echoed: argv } };
@@ -83,11 +85,9 @@ function fakeJobs({ fail = false } = {}) {
   };
 }
 
-/** An image-to-3d run as the CLI streams it: two task events, then the envelope with the saved files. */
+/** `image-to-3d create --wait -o meshy_output/fox/` as the CLI reports it: the task it followed and the saved files. */
 function imageTo3d({ write = true } = {}) {
-  return async (_argv, opts) => {
-    opts.onEvent?.({ ok: true, event: "task", result: { task: taskView("PENDING", 0) } });
-    opts.onEvent?.({ ok: true, event: "task", result: { task: taskView("IN_PROGRESS", 45) } });
+  return async () => {
     const out = join(ws, "meshy_output", "fox");
     if (write) {
       mkdirSync(out, { recursive: true });
@@ -95,12 +95,14 @@ function imageTo3d({ write = true } = {}) {
       writeFileSync(join(out, "preview.png"), Buffer.from([137, 80, 78, 71]));
     }
     return {
+      schema_version: "meshy.cli/v2",
       ok: true,
-      command: "image-to-3d create",
+      command: "image-to-3d.create",
       result: {
-        task: taskView("SUCCEEDED", 100),
-        submission: { state: "accepted" },
         task_id: TASK,
+        task: taskView("SUCCEEDED", 100),
+        submission: { state: "accepted", operation_id: "op-1", task_id: TASK },
+        wait: { timed_out: false, elapsed_seconds: 42, polls: 9 },
         downloads: {
           state: "completed",
           files: [
@@ -116,6 +118,15 @@ function imageTo3d({ write = true } = {}) {
   };
 }
 
+/** `tasks stream ID` as the CLI streams it: a line per task event, then the outcome. */
+function stream() {
+  return async (_argv, opts) => {
+    opts.onEvent?.({ ok: true, command: "tasks.stream", event: "task", sequence: 1, result: { task: taskView("PENDING", 0) } });
+    opts.onEvent?.({ ok: true, command: "tasks.stream", event: "task", sequence: 2, result: { task: taskView("IN_PROGRESS", 45) } });
+    return { ok: true, command: "tasks.stream", result: { task_id: TASK, task: taskView("SUCCEEDED", 100), stream: { events: 3, ended: "terminal" } } };
+  };
+}
+
 const card = (tool, args, value) => {
   const meta = tool.output.presentationMeta(args, value);
   for (const [k, v] of Object.entries(meta)) assert.ok(v !== null && v !== undefined, `${tool.name} meta.${k} is null`);
@@ -128,8 +139,8 @@ const card = (tool, args, value) => {
 
 test("tools: the agent's arguments pass through, minus the options the plugin owns", () => {
   assert.deepEqual(prepareArgs(["image-to-3d", "create", "--image-url", "meshy_input/fox.png", "-o", "meshy_output/"]), ["image-to-3d", "create", "--image-url", "meshy_input/fox.png", "-o", "meshy_output/"]);
-  assert.deepEqual(prepareArgs(["meshy", "balance"]), ["balance"]);
-  assert.deepEqual(prepareArgs(["balance", "--format", "pretty", "--json", "--no-update-check", "--workspace", "/elsewhere", "--format=ndjson", "--workspace=/x"]), ["balance"]);
+  assert.deepEqual(prepareArgs(["meshy", "balance", "get"]), ["balance", "get"]);
+  assert.deepEqual(prepareArgs(["balance", "get", "--format", "pretty", "--json", "--no-update-check", "--workspace", "/elsewhere", "--format=ndjson", "--workspace=/x"]), ["balance", "get"]);
   // After `--` everything is the agent's, as given.
   assert.deepEqual(prepareArgs(["make", "--", "--format", "a red fox"]), ["make", "--", "--format", "a red fox"]);
   assert.deepEqual(prepareArgs(["auth", "status"]), ["auth", "status"]);
@@ -145,6 +156,7 @@ test("tools: arguments that start with an option, replace or print the sign-in, 
   assert.throws(() => prepareArgs(["balance", "--api-key", "msy_x"]), /--api-key is not allowed/);
   assert.throws(() => prepareArgs(["balance", "--api-key-file=.env"]), /--api-key-file is not allowed/);
   assert.throws(() => prepareArgs(["balance", "--base-url-v1", "https://example.com"]), /--base-url-v1 is not allowed/);
+  assert.throws(() => prepareArgs(["balance", "get", "--base-url-v2=https://example.com/openapi/v2"]), /--base-url-v2 is not allowed/);
   assert.throws(() => prepareArgs(["auth", "status", "--show-token"]), /--show-token is not allowed/);
   assert.throws(() => prepareArgs(["balance", 3]), /args\[1\] must be a string/);
   assert.throws(() => prepareArgs(["balance", "a\0b"]), /args\[1\]/);
@@ -158,30 +170,31 @@ test("tools: arguments that start with an option, replace or print the sign-in, 
 
 test("tools: a free command runs at once in the workspace, with this chat's state dir, and returns the envelope", async () => {
   const { meshy, approvals, runs, exec } = harness();
-  const value = await meshy.execute({ args: ["image-to-3d", "get", TASK] }, exec());
+  const value = await meshy.execute({ args: ["tasks", "get", TASK] }, exec());
   assert.equal(approvals.length, 0);
-  assert.deepEqual(runs[0].argv, ["image-to-3d", "get", TASK]);
+  assert.deepEqual(runs[0].argv, ["tasks", "get", TASK]);
   assert.equal(runs[0].opts.cwd, ws);
   assert.equal(runs[0].opts.workspace, ws);
   assert.equal(runs[0].opts.stream, false);
   assert.deepEqual(runs[0].opts.extraEnv, { DSH_MESHY_STATE_DIR: sessionStateDir(ws, "sess-1") });
   assert.equal(value.status, "ok");
   const text = meshy.output.render({}, value)[0].text;
-  assert.deepEqual(JSON.parse(text), { ok: true, command: "image-to-3d get", result: { echoed: ["image-to-3d", "get", TASK] } });
-  assert.deepEqual(card(meshy, {}, value), { tool: "meshy", status: "ok", command: `meshy image-to-3d get ${TASK}`, tasks: [], files: [] });
+  assert.deepEqual(JSON.parse(text), { ok: true, command: "tasks get", result: { echoed: ["tasks", "get", TASK] } });
+  assert.deepEqual(card(meshy, {}, value), { tool: "meshy", status: "ok", command: `meshy tasks get ${TASK}`, tasks: [], files: [] });
 });
 
 test("tools: a failed free command comes back as the CLI's own error envelope", async () => {
-  const { meshy, exec } = harness({ outcome: () => ({ ok: false, command: "image-to-3d get", error: { code: "not_found", message: "meshy api 404" } }) });
-  const value = await meshy.execute({ args: ["image-to-3d", "get", TASK] }, exec());
+  const message = `GET /v2/tasks/${TASK} returned 404: Task not found`;
+  const { meshy, exec } = harness({ outcome: () => ({ ok: false, command: "tasks.get", result: null, error: { code: "not_found", message, http_status: 404 } }) });
+  const value = await meshy.execute({ args: ["tasks", "get", TASK] }, exec());
   assert.equal(value.status, "failed");
-  assert.equal(value.error, "meshy api 404");
+  assert.equal(value.error, message);
   assert.match(meshy.output.render({}, value)[0].text, /"code":"not_found"/);
 });
 
 test("tools: the meshy tool needs a session workspace", async () => {
   const { meshy } = harness();
-  await assert.rejects(() => meshy.execute({ args: ["balance"] }, { agent: { session: { header: { id: "s" } } } }), /session workspace/);
+  await assert.rejects(() => meshy.execute({ args: ["balance", "get"] }, { agent: { session: { header: { id: "s" } } } }), /session workspace/);
 });
 
 // ---------------------------------------------------------------------------
@@ -199,7 +212,8 @@ test("tools: a paid command asks first, with the agent's estimate, its source an
   assert.equal(req.displayReason.zh, "运行 meshy image-to-3d create --image-url meshy_input/fox.png。预计约 30 积分（Meshy pricing page）。当前余额 420 积分。");
   assert.equal(req.reason, req.displayReason.en);
   assert.equal(runs.length, 1);
-  assert.equal(runs[0].opts.stream, true);
+  // A create returns once the task is accepted: it runs inside the call.
+  assert.equal(runs[0].opts.stream, false);
 });
 
 test("tools: without an estimate the dialog says the price is unknown and the actual charge applies", async () => {
@@ -211,17 +225,18 @@ test("tools: without an estimate the dialog says the price is unknown and the ac
 
 test("tools: make --dry-run, help, a GET api call and other verbs run without asking", async () => {
   const { meshy, approvals, runs, exec } = harness();
-  for (const args of [["make", "a red fox", "--dry-run"], ["make", "--help"], ["api", "GET", "/balance"], ["image-to-3d", "list"], ["download", TASK], ["doctor"]]) {
+  for (const args of [["make", "a red fox", "--dry-run"], ["make", "--help"], ["image-to-3d", "create", "--image-url", "a.png", "--dry-run"], ["api", "GET", "/v2/balance"], ["tasks", "list"], ["download", TASK], ["doctor"], ["print", "analyze", "create", "--model-url", "a.glb"]]) {
     await meshy.execute({ args }, exec());
   }
   assert.equal(approvals.length, 0);
-  assert.equal(runs.length, 6);
+  assert.equal(runs.length, 8);
   const { approvals: asked } = await (async () => {
     const h = harness();
-    await h.meshy.execute({ args: ["api", "POST", "/text-to-3d", "--data", "{}"] }, h.exec());
+    await h.meshy.execute({ args: ["api", "POST", "/v2/text-to-3d", "--data", "{}"] }, h.exec());
+    await h.meshy.execute({ args: ["creative-lab", "figure", "prototype", "create", "--image-url", "a.png"] }, h.exec());
     return h;
   })();
-  assert.equal(asked.length, 1);
+  assert.equal(asked.length, 2);
 });
 
 test("tools: a declined, cancelled or unavailable approval runs nothing (fail closed)", async () => {
@@ -241,12 +256,12 @@ test("tools: a declined, cancelled or unavailable approval runs nothing (fail cl
 // Background jobs
 // ---------------------------------------------------------------------------
 
-test("tools: a paid command becomes a background job; its events drive the card and Studio, its files open", async () => {
+test("tools: a paid command that waits becomes a background job; its result drives the card and Studio, its files open", async () => {
   rmSync(join(ws, ".meshy", "dsh-assets.json"), { force: true });
   const jobs = fakeJobs();
   const { meshy, emitted, exec } = harness({ jobs, outcome: imageTo3d() });
-  const value = await meshy.execute({ args: ["image-to-3d", "create", "--image-url", "meshy_input/fox.png", "-o", "meshy_output/fox/"], title: "red fox", estimated_credits: 30, estimate_source: "make --dry-run" }, exec({ rootCallId: "root-1" }));
-  assert.deepEqual(value, { status: "started", command: "meshy image-to-3d create --image-url meshy_input/fox.png -o meshy_output/fox/", jobId: "job-1", title: "red fox", paid: true, estimate: 30 });
+  const value = await meshy.execute({ args: ["image-to-3d", "create", "--image-url", "meshy_input/fox.png", "--wait", "-o", "meshy_output/fox/"], title: "red fox", estimated_credits: 30, estimate_source: "make --dry-run" }, exec({ rootCallId: "root-1" }));
+  assert.deepEqual(value, { status: "started", command: "meshy image-to-3d create --image-url meshy_input/fox.png --wait -o meshy_output/fox/", jobId: "job-1", title: "red fox", paid: true, estimate: 30 });
   assert.match(meshy.output.render({}, value)[0].text, /background job job-1/);
   assert.deepEqual(card(meshy, {}, value), { tool: "meshy", status: "started", command: value.command, title: "red fox", jobId: "job-1", paid: true, estimate: 30 });
 
@@ -257,11 +272,12 @@ test("tools: a paid command becomes a background job; its events drive the card 
   assert.match(spec.label, /^red fox · meshy image-to-3d create/);
   const done = await hooks.done;
   assert.equal(done.status, "completed");
-  assert.equal(JSON.parse(done.result).command, "image-to-3d create");
-  assert.deepEqual(progress, ["PENDING 0%", "IN_PROGRESS 45%"]);
+  assert.equal(JSON.parse(done.result).command, "image-to-3d.create");
+  // A wait reports no progress lines, only its outcome.
+  assert.deepEqual(progress, []);
 
   const tasks = emitted.filter((e) => e.type === "task");
-  assert.deepEqual(tasks.map((e) => [e.status, e.progress]), [["PENDING", 0], ["IN_PROGRESS", 45], ["SUCCEEDED", 100]]);
+  assert.deepEqual(tasks.map((e) => [e.status, e.progress]), [["SUCCEEDED", 100]]);
   for (const e of tasks) {
     assert.equal(e.callId, "call-42");
     assert.equal(e.jobId, "job-1");
@@ -289,12 +305,12 @@ test("tools: a wait on a task keeps the name its create gave it, in the index, t
   rmSync(join(ws, ".meshy", "dsh-assets.json"), { force: true });
   const jobs = fakeJobs();
   const { meshy, emitted, exec } = harness({ jobs, outcome: imageTo3d() });
-  await meshy.execute({ args: ["image-to-3d", "create", "--image-url", "meshy_input/fox.png"], title: "red fox" }, exec());
+  await meshy.execute({ args: ["image-to-3d", "create", "--image-url", "meshy_input/fox.png", "--wait"], title: "red fox" }, exec());
   await jobs.started[0].hooks.done;
   emitted.length = 0;
-  const value = await meshy.execute({ args: ["image-to-3d", "wait", TASK], title: "waiting for the fox" }, exec({ callId: "call-43" }));
+  const value = await meshy.execute({ args: ["tasks", "wait", TASK], title: "waiting for the fox" }, exec({ callId: "call-43" }));
   assert.equal(value.title, "red fox");
-  assert.match(jobs.started[1].spec.label, /^red fox · meshy image-to-3d wait/);
+  assert.match(jobs.started[1].spec.label, /^red fox · meshy tasks wait/);
   await jobs.started[1].hooks.done;
   assert.ok(emitted.filter((e) => e.type === "task").every((e) => e.title === "red fox"));
   const index = await readAssetIndex(ws);
@@ -309,54 +325,61 @@ test("tools: a wait on a task this workspace never named shows the task's own na
   rmSync(join(ws, ".meshy", "dsh-assets.json"), { force: true });
   const jobs = fakeJobs();
   const { meshy, emitted, exec } = harness({ jobs, outcome: imageTo3d() });
-  const value = await meshy.execute({ args: ["image-to-3d", "wait", `--task-id=${TASK}`], title: "waiting for the fox" }, exec({ callId: "call-50" }));
+  const value = await meshy.execute({ args: ["tasks", "wait", TASK], title: "waiting for the fox" }, exec({ callId: "call-50" }));
   assert.equal(value.title, null);
-  assert.match(jobs.started[0].spec.label, /^meshy image-to-3d wait/);
+  assert.match(jobs.started[0].spec.label, /^meshy tasks wait/);
   await jobs.started[0].hooks.done;
+  // A v2 task has no name: its row shows what it was asked for.
   assert.ok(emitted.filter((e) => e.type === "task").every((e) => e.title === "Red fox"));
   const index = await readAssetIndex(ws);
   assert.equal(index[TASK].title, null);
   assert.equal(index[TASK].callId, undefined);
 });
 
-test("tools: an --async create names its task and gives it the command's resource", async () => {
+test("tools: a create returns once accepted, names its task and gives it the command's resource", async () => {
   rmSync(join(ws, ".meshy", "dsh-assets.json"), { force: true });
   const jobs = fakeJobs();
   const { meshy, emitted, exec } = harness({
     jobs,
     outcome: async () => ({
       ok: true,
-      command: "image-to-3d create",
-      result: { task: null, submission: { state: "accepted", operation_id: "op-1", task_id: TASK, request_id: "req-1" }, saved_json: null, task_id: TASK, next: { wait: `meshy image-to-3d wait ${TASK}` } },
+      command: "rigging.create",
+      result: { task: { ...taskView("PENDING", 0), type: "rig", input: { input_task_id: "0190model00001" } }, submission: { state: "accepted", operation_id: "op-1", task_id: TASK } },
     }),
   });
-  await meshy.execute({ args: ["image-to-3d", "create", "--async", "--image-url", "meshy_input/fox.png"], title: "red fox" }, exec());
-  await jobs.started[0].hooks.done;
+  const value = await meshy.execute({ args: ["rigging", "create", "--input-task-id", "0190model00001"], title: "red fox" }, exec());
+  assert.equal(jobs.started.length, 0);
+  assert.equal(value.status, "ok");
+  assert.deepEqual(value.tasks.map((t) => [t.taskId, t.resource, t.status]), [[TASK, "rig", "PENDING"]]);
   const [event] = emitted.filter((e) => e.type === "task");
   assert.equal(event.taskId, TASK);
-  assert.equal(event.resource, "image-to-3d");
+  assert.equal(event.resource, "rig");
   assert.equal(event.status, "PENDING");
   assert.equal(event.title, "red fox");
+  assert.equal(event.parentTaskId, "0190model00001");
   const index = await readAssetIndex(ws);
-  assert.equal(index[TASK].resource, "image-to-3d");
+  assert.equal(index[TASK].resource, "rig");
   assert.equal(index[TASK].title, "red fox");
   assert.equal(index[TASK].callId, "call-42");
 });
 
 test("tools: a job whose CLI wait timed out fails with the CLI's envelope, which names the wait command", async () => {
   const jobs = fakeJobs();
-  const { meshy, exec } = harness({
+  const { meshy, emitted, exec } = harness({
     jobs,
-    outcome: async (_argv, opts) => {
-      opts.onEvent?.({ ok: true, event: "task", result: { task: taskView("IN_PROGRESS", 60) } });
-      return { ok: false, command: "image-to-3d create", error: { code: "timed_out", message: "stream deadline of 600s reached (last status: IN_PROGRESS); the server keeps running the task", recovery: { action: "wait", command: `meshy image-to-3d wait ${TASK}` } }, result: { task: taskView("IN_PROGRESS", 60), task_id: TASK } };
-    },
+    outcome: async () => ({
+      ok: false,
+      command: "tasks.wait",
+      result: { task_id: TASK, task: taskView("IN_PROGRESS", 60), wait: { timed_out: true, elapsed_seconds: 600, polls: 60 }, next: { wait: `meshy tasks wait ${TASK}` } },
+      error: { code: "timed_out", message: `task ${TASK} did not reach a final status within 600s (last status IN_PROGRESS); the server keeps running it`, recovery: { action: "wait", automatic: false, command: `meshy tasks wait ${TASK}` } },
+    }),
   });
-  await meshy.execute({ args: ["image-to-3d", "create", "--image-url", "meshy_input/fox.png"] }, exec());
+  await meshy.execute({ args: ["tasks", "wait", TASK] }, exec());
   const done = await jobs.started[0].hooks.done;
   assert.equal(done.status, "failed");
   assert.match(done.detail, /"code":"timed_out"/);
-  assert.match(done.detail, new RegExp(`meshy image-to-3d wait ${TASK}`));
+  assert.match(done.detail, new RegExp(`meshy tasks wait ${TASK}`));
+  assert.deepEqual(emitted.filter((e) => e.type === "task").map((e) => [e.status, e.progress]), [["IN_PROGRESS", 60]]);
 });
 
 test("tools: killing a job stops the CLI and says the task keeps running", async () => {
@@ -368,18 +391,18 @@ test("tools: killing a job stops the CLI and says the task keeps running", async
       opts.signal.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" })));
     }),
   });
-  await meshy.execute({ args: ["image-to-3d", "create", "--image-url", "meshy_input/fox.png"] }, exec());
+  await meshy.execute({ args: ["tasks", "stream", TASK] }, exec());
   const { hooks } = jobs.started[0];
   hooks.cancel();
   const done = await hooks.done;
   assert.equal(done.status, "killed");
-  assert.match(done.detail, new RegExp(`Task ${TASK} keeps running on Meshy`));
+  assert.match(done.detail, new RegExp(`Task ${TASK} keeps running on Meshy; follow it with \\\`tasks wait <id>\\\``));
 });
 
 test("tools: with no job registry, a failing start, or meshyWait, a paid command runs inside the call", async () => {
   for (const [jobs, extra] of [[null, {}], [fakeJobs({ fail: true }), {}], [fakeJobs(), { meshyWait: true }]]) {
     const { meshy, exec } = harness({ jobs, outcome: imageTo3d() });
-    const value = await meshy.execute({ args: ["image-to-3d", "create", "--image-url", "meshy_input/fox.png", "-o", "meshy_output/fox/"] }, exec(extra));
+    const value = await meshy.execute({ args: ["image-to-3d", "create", "--image-url", "meshy_input/fox.png", "--wait", "-o", "meshy_output/fox/"] }, exec(extra));
     assert.equal(value.status, "ok");
     assert.equal(value.credits, 30);
     assert.equal(value.file, "meshy_output/fox/model.glb");
@@ -390,39 +413,45 @@ test("tools: with no job registry, a failing start, or meshyWait, a paid command
   }
 });
 
-test("tools: wait and stream run as jobs too, without asking", async () => {
+test("tools: wait and stream run as jobs too, without asking; a stream's task lines drive the card and Studio as they come", async () => {
   const jobs = fakeJobs();
-  const { meshy, approvals, exec } = harness({ jobs, outcome: imageTo3d({ write: false }) });
-  const value = await meshy.execute({ args: ["image-to-3d", "wait", TASK] }, exec());
+  const { meshy, approvals, emitted, runs, exec } = harness({ jobs, outcome: stream() });
+  assert.equal((await meshy.execute({ args: ["tasks", "wait", TASK] }, exec())).status, "started");
+  await jobs.started[0].hooks.done;
+  emitted.length = 0;
+  const value = await meshy.execute({ args: ["tasks", "stream", TASK] }, exec());
   assert.equal(value.status, "started");
   assert.equal(approvals.length, 0);
+  await jobs.started[1].hooks.done;
+  assert.equal(runs[1].opts.stream, true);
+  assert.deepEqual(jobs.started[1].progress, ["PENDING 0%", "IN_PROGRESS 45%"]);
+  assert.deepEqual(emitted.filter((e) => e.type === "task").map((e) => [e.status, e.progress, e.resource]), [["PENDING", 0, "image-to-3d"], ["IN_PROGRESS", 45, "image-to-3d"], ["SUCCEEDED", 100, "image-to-3d"]]);
 });
 
 test("tools: the tasks a command ran come from where the CLI's envelope reports them", () => {
-  const P = "0190prev12345678";
-  const R = "0190refi12345678";
-  // make: its executed steps and the task it followed to the end.
+  const T = "0193aaaa-bbbb-7ccc-8ddd-eeeeffff0001";
+  // make: the task it created and followed, and the files it saved.
   const make = {
-    route: "text-to-3d",
-    executed: [
-      { step: "preview", resource: "text-to-3d", action: "create", task_id: P, status: "SUCCEEDED", operation_id: "op-1" },
-      { step: "refine", resource: "text-to-3d", action: "create", task_id: R, status: null, operation_id: "op-2" },
-    ],
-    task: { task_id: R, resource: "text-to-3d", status: "SUCCEEDED", consumed_credits: 10 },
-    submission: { state: "accepted", operation_id: "op-2", task_id: R },
-    downloads: { state: "completed", files: [{ path: "/w/a.glb", status: "written" }, { path: "/w/b.fbx", status: "failed" }] },
-    raw: { task_id: "0190rawx12345678", status: "SUCCEEDED" },
+    route: "image",
+    estimated_credits: 30,
+    task_id: T,
+    task: { id: T, type: "image-to-3d", status: "SUCCEEDED", progress: 100, consumed_credits: 30, input: {}, output: { model_urls: { glb: "https://assets.meshy.ai/m.glb" } } },
+    submission: { state: "accepted", operation_id: "op-1", task_id: T },
+    wait: { timed_out: false },
+    downloads: { state: "completed", files: [{ path: "/w/a.glb", status: "written" }, { path: "/w/b.fbx", status: "failed" }], metadata_path: "/w/meta.json" },
   };
   const made = collectTasks(make);
-  assert.deepEqual(made.map((t) => [t.task_id, t.resource, t.status]), [[P, "text-to-3d", "SUCCEEDED"], [R, "text-to-3d", "SUCCEEDED"]]);
-  assert.equal(made[1].consumed_credits, 10);
+  assert.deepEqual(made.map((t) => [t.task_id, t.type, t.status]), [[T, "image-to-3d", "SUCCEEDED"]]);
+  assert.equal(made[0].consumed_credits, 30);
   assert.deepEqual(collectFiles(make), ["/w/a.glb"]);
-  // make --async: the step it submitted.
-  assert.deepEqual(collectTasks({ submitted: { step: "preview", resource: "text-to-3d", action: "create", task_id: P }, submission: { state: "accepted", task_id: P }, task: null, executed: [] }).map((t) => [t.task_id, t.resource]), [[P, "text-to-3d"]]);
-  // create --async: a submission, with the command's resource.
-  assert.deepEqual(collectTasks({ task: null, submission: { state: "accepted", operation_id: "op-1", task_id: TASK }, task_id: TASK }, "image-to-3d").map((t) => [t.task_id, t.resource]), [[TASK, "image-to-3d"]]);
+  // A create, accepted: the submission and the task object, with the command's resource.
+  assert.deepEqual(collectTasks({ task: { id: T, type: "rig", status: "PENDING" }, submission: { state: "accepted", operation_id: "op-1", task_id: T } }, "rig").map((t) => [t.task_id, t.resource, t.status]), [[T, "rig", "PENDING"]]);
+  // A rejected create made no task.
+  assert.deepEqual(collectTasks({ submission: { state: "rejected", operation_id: "op-2", task_id: null } }, "rig"), []);
+  // download: the task's id, type and status beside the files, so its row never reads as pending.
+  assert.deepEqual(collectTasks({ task_id: T, type: "image-to-3d", status: "SUCCEEDED", downloads: { state: "completed", files: [] } }).map((t) => [t.task_id, t.type, t.status]), [[T, "image-to-3d", "SUCCEEDED"]]);
   // A list names other tasks: none of them ran here.
-  assert.deepEqual(collectTasks({ items: [{ task_id: P, resource: "text-to-3d", status: "SUCCEEDED" }] }, "text-to-3d"), []);
+  assert.deepEqual(collectTasks({ data: [{ id: T, type: "text-to-3d", status: "SUCCEEDED" }], has_more: false }), []);
   assert.deepEqual(collectTasks(null), []);
 });
 
@@ -439,7 +468,7 @@ test("tools: meshy_sign_in returns the link and code, with its card in presentat
   await assert.rejects(() => tool.execute({ region: "mars" }), /region/);
 });
 
-test("tools: meshy_preview_model opens a workspace file, or a task the CLI lists, in the Studio", async () => {
+test("tools: meshy_preview_model opens a workspace file, or a task by its type and id, in the Studio", async () => {
   const { byName, emitted, exec } = harness();
   const tool = byName.get("meshy_preview_model");
   const file = await tool.execute({ file: "mesh.glb" }, exec());
@@ -450,7 +479,8 @@ test("tools: meshy_preview_model opens a workspace file, or a task the CLI lists
   const task = await tool.execute({ resource: "image-to-3d", task_id: TASK }, exec());
   assert.equal(task.kind, "model");
   assert.deepEqual(emitted.filter((e) => e.type === "open").map((e) => e.target), [{ file: "mesh.glb" }, { file: "print.3mf" }, { resource: "image-to-3d", taskId: TASK }]);
-  await assert.rejects(() => tool.execute({ resource: "balance", task_id: TASK }, exec()), /not a Meshy task/);
+  await assert.rejects(() => tool.execute({ resource: "../x", task_id: TASK }, exec()), /not a Meshy task/);
+  await assert.rejects(() => tool.execute({ resource: "image-to-3d", task_id: "--help" }, exec()), /not a Meshy task/);
   await assert.rejects(() => tool.execute({ file: "../outside.glb" }, exec()));
   await assert.rejects(() => tool.execute({}, exec()), /provide either/);
 });

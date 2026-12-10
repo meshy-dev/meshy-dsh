@@ -1,7 +1,7 @@
-// Unit tests for lib/tasks.js and lib/catalog.js: the CLI's own command listing, journal parsing,
-// per-chat state directories, task cache/concurrency, account library aggregation, bounded
+// Unit tests for lib/tasks.js and lib/catalog.js: the CLI's own command listing (`meshy schema`),
+// journal parsing, per-chat state directories, task cache/concurrency, the account library, bounded
 // workspace GLB walk, asset URL filtering, size-capped model streaming, path traversal refusal,
-// and the asset index.
+// and the asset index. Task objects are v2 API tasks, as Meshy CLI 1.x prints them.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
@@ -21,74 +21,97 @@ import {
   readJournal,
   recordAsset,
   resolveWorkspaceFile,
+  resourceOf,
   serveWorkspaceModel,
   sessionStateDir,
   TASK_ID,
   viewOf,
 } from "../lib/tasks.js";
-import { classify, commandTokens, createCatalog, parseResources } from "../lib/catalog.js";
-import { RESOURCES, withResources } from "./fixtures/resources.mjs";
+import { classify, createCatalog, parseSchema, taskArgs } from "../lib/catalog.js";
+import { SCHEMA, withSchema } from "./fixtures/schema.mjs";
 
 const dir = mkdtempSync(join(tmpdir(), "meshy-dsh-tasks-"));
 test.after(() => rmSync(dir, { recursive: true, force: true }));
 
-test("catalog: task commands come from `meshy resources`, never from a name alone", async () => {
-  let reads = 0;
-  const catalog = createCatalog({ cli: withResources(() => { throw new Error("no other call"); }), now: () => 0 });
-  const counting = createCatalog({ cli: async (args) => { reads++; return RESOURCES; } });
-  assert.deepEqual(await catalog.taskArgs("text-to-3d", "get", "0190abcdef1234"), ["text-to-3d", "get", "0190abcdef1234"]);
-  assert.deepEqual(await catalog.taskArgs("creative-lab.figure.build", "get", "0190abcdef1234"), ["creative-lab", "figure", "build", "get", "0190abcdef1234"]);
-  assert.equal(await catalog.taskArgs("text-to-3d", "get", "-flag-injection"), undefined);
-  assert.equal(await catalog.taskArgs("text-to-3d", "get", "short"), undefined);
-  // Not a task resource (a query, a local command) or not listed at all: refused.
-  assert.equal(await catalog.taskArgs("balance", "get", "0190abcdef1234"), undefined);
-  assert.equal(await catalog.taskArgs("make", "get", "0190abcdef1234"), undefined);
-  assert.equal(await catalog.taskArgs("not-a-resource", "get", "0190abcdef1234"), undefined);
-  assert.equal(await catalog.taskArgs("../x", "get", "0190abcdef1234"), undefined);
+test("catalog: a task is read with `tasks get`, a Creative Lab stage with its own get; other names are refused", () => {
+  const id = "0193aaaa-bbbb-7ccc-8ddd-eeeeffff0001";
+  assert.deepEqual(taskArgs("image-to-3d", "get", id), ["tasks", "get", id]);
+  assert.deepEqual(taskArgs("rig", "get", id), ["tasks", "get", id]);
+  assert.deepEqual(taskArgs("creative-lab.figure.build", "get", id), ["creative-lab", "figure", "build", "get", id]);
+  assert.equal(taskArgs("image-to-3d", "get", "-flag-injection"), undefined);
+  assert.equal(taskArgs("image-to-3d", "get", "short"), undefined);
+  assert.equal(taskArgs("image-to-3d", "delete", id), undefined);
+  assert.equal(taskArgs("../x", "get", id), undefined);
+  assert.equal(taskArgs("a b", "get", id), undefined);
   assert.equal(TASK_ID.test("--help"), false);
   assert.equal(TASK_ID.test("0190abcd-1234"), true);
-  assert.deepEqual([...(await catalog.listable())].sort().slice(0, 3), ["animate", "creative-lab.figure.build", "image-to-3d"]);
-  // Read once, then kept.
-  await counting.taskCommand("remesh");
-  await counting.taskCommand("rigging");
-  assert.equal(reads, 1);
-  assert.deepEqual(commandTokens("meshy creative-lab figure build"), ["creative-lab", "figure", "build"]);
-  assert.deepEqual(commandTokens("meshy x; rm -rf /"), []);
-  assert.equal(parseResources({ ok: false }), null);
 });
 
-test("catalog: a failed listing is read again next time, and fails closed meanwhile", async () => {
+test("catalog: the listing is read once and kept; a failed read is retried and fails closed meanwhile", async () => {
+  let reads = 0;
   let up = false;
-  const catalog = createCatalog({ cli: async () => (up ? RESOURCES : { ok: false, error: { message: "broken" } }) });
-  assert.equal(await catalog.taskCommand("text-to-3d"), undefined);
-  assert.deepEqual(await catalog.classify(["remesh", "create", "--input-task-id", "x"]), { paid: true, long: true, resource: null, verb: null });
+  const catalog = createCatalog({ cli: async (args) => { reads++; assert.deepEqual(args, ["schema"]); return up ? SCHEMA : { ok: false, error: { message: "broken" } }; } });
+  // Without the listing any create asks; print analyze (billing "none") too.
+  assert.equal((await catalog.classify(["print", "analyze", "create", "--model-url", "a.glb"])).paid, true);
   up = true;
-  assert.deepEqual(await catalog.taskCommand("text-to-3d"), ["text-to-3d"]);
+  assert.equal((await catalog.classify(["print", "analyze", "create", "--model-url", "a.glb"])).paid, false);
+  await catalog.classify(["remesh", "create"]);
+  assert.equal(reads, 2);
+  assert.equal(parseSchema({ ok: false }), null);
+  assert.equal(parseSchema({ ok: true, result: { commands: [{ command: "x; rm -rf /" }] } }), null);
 });
 
 test("catalog: what needs approval follows the CLI's contract", () => {
-  const items = parseResources(RESOURCES);
+  const items = parseSchema(SCHEMA);
   const c = (argv) => classify(argv, items);
   // make spends, except a dry run; help never does.
-  assert.equal(c(["make", "a red fox"]).paid, true);
-  assert.equal(c(["make", "a red fox"]).long, true);
+  assert.deepEqual(c(["make", "a red fox"]), { paid: true, long: true, resource: null, verb: null });
   assert.equal(c(["make", "a red fox", "--dry-run"]).paid, false);
   assert.equal(c(["make", "--help"]).paid, false);
-  // create on a task resource spends and runs long; its other verbs do not spend.
-  assert.deepEqual(c(["image-to-3d", "create", "--image-url", "a.png"]), { paid: true, long: true, resource: "image-to-3d", verb: "create" });
-  assert.deepEqual(c(["creative-lab", "figure", "build", "create"]), { paid: true, long: true, resource: "creative-lab.figure.build", verb: "create" });
-  assert.deepEqual(c(["image-to-3d", "wait", "0190abcdef1234"]), { paid: false, long: true, resource: "image-to-3d", verb: "wait" });
-  assert.deepEqual(c(["image-to-3d", "get", "0190abcdef1234"]), { paid: false, long: false, resource: "image-to-3d", verb: "get" });
+  // An API create that may charge asks; it returns once accepted, unless it waits.
+  assert.deepEqual(c(["image-to-3d", "create", "--image-url", "a.png"]), { paid: true, long: false, resource: "image-to-3d", verb: "create" });
+  assert.deepEqual(c(["image-to-3d", "create", "--image-url", "a.png", "--wait", "-o", "out"]), { paid: true, long: true, resource: "image-to-3d", verb: "create" });
+  assert.equal(c(["image-to-3d", "create", "--image-url", "a.png", "--dry-run"]).paid, false);
   assert.equal(c(["image-to-3d", "create", "--help"]).paid, false);
-  // Not a task resource: nothing to approve.
-  assert.equal(c(["balance"]).paid, false);
+  // The row a create's task shows as is its v2 task type.
+  assert.equal(c(["rigging", "create", "--input-task-id", "x"]).resource, "rig");
+  assert.equal(c(["animations", "create", "--rig-task-id", "x"]).resource, "animate");
+  assert.equal(c(["print", "multi-color", "create", "--input-task-id", "x"]).resource, "print-multi-color");
+  // Billing "none" does not ask.
+  assert.equal(c(["print", "analyze", "create", "--model-url", "a.glb"]).paid, false);
+  // Creative Lab is not in the listing: its create asks, its wait runs long.
+  assert.deepEqual(c(["creative-lab", "figure", "build", "create", "--input-task-id", "x"]), { paid: true, long: false, resource: "creative-lab.figure.build", verb: "create" });
+  assert.deepEqual(c(["creative-lab", "figure", "prototype", "create", "--image-url", "a.png", "--wait"]).long, true);
+  assert.deepEqual(c(["creative-lab", "figure", "build", "wait", "0190abcdef1234"]), { paid: false, long: true, resource: "creative-lab.figure.build", verb: "wait" });
+  // Following a task runs long and is free; reading one is neither.
+  assert.deepEqual(c(["tasks", "wait", "0190abcdef1234"]), { paid: false, long: true, resource: null, verb: "wait" });
+  assert.deepEqual(c(["tasks", "stream", "0190abcdef1234"]), { paid: false, long: true, resource: null, verb: "stream" });
+  assert.deepEqual(c(["tasks", "get", "0190abcdef1234"]), { paid: false, long: false, resource: null, verb: "get" });
+  assert.equal(c(["tasks", "delete", "0190abcdef1234"]).paid, false);
+  assert.equal(c(["balance", "get"]).paid, false);
   assert.equal(c(["download", "0190abcdef1234"]).paid, false);
-  assert.equal(c(["delete", "0190abcdef1234"]).paid, false);
+  // A create the listing does not know asks (fail closed), and so does a POST it lists without billing.
+  assert.equal(c(["future-thing", "create"]).paid, true);
+  assert.equal(classify(["new-thing", "create"], [{ name: "new-thing.create", tokens: ["new-thing", "create"], method: "POST", billing: null }]).paid, true);
   // api: only GET runs without asking; an unclear method asks.
-  assert.equal(c(["api", "GET", "/balance"]).paid, false);
-  assert.equal(c(["api", "get", "/balance"]).paid, false);
-  assert.equal(c(["api", "POST", "/text-to-3d"]).paid, true);
-  assert.equal(c(["api", "--v2", "GET", "/x"]).paid, true);
+  assert.equal(c(["api", "GET", "/v2/balance"]).paid, false);
+  assert.equal(c(["api", "get", "/v2/balance"]).paid, false);
+  assert.equal(c(["api", "POST", "/v2/text-to-3d"]).paid, true);
+  assert.equal(c(["api", "--data", "{}", "GET", "/x"]).paid, true);
+});
+
+test("tasks: resourceOf names a row by its v2 task type, from a type or a create command", () => {
+  assert.equal(resourceOf("image-to-3d.create"), "image-to-3d");
+  assert.equal(resourceOf("rigging.create"), "rig");
+  assert.equal(resourceOf("rigging.check.create"), "rig-check");
+  assert.equal(resourceOf("animations"), "animate");
+  assert.equal(resourceOf("print.repair.create"), "print-repair");
+  assert.equal(resourceOf("text-to-3d-preview"), "text-to-3d");
+  assert.equal(resourceOf("text-to-3d-refine"), "text-to-3d");
+  assert.equal(resourceOf("creative-lab.figure.build.create"), "creative-lab.figure.build");
+  // What the 0.8 CLI recorded passes as it is.
+  assert.equal(resourceOf("multi-color-print"), "multi-color-print");
+  assert.equal(resourceOf(null), null);
 });
 
 test("tasks: each chat's CLI state lives in its own folder under .meshy/sessions", () => {
@@ -107,14 +130,17 @@ test("tasks: assetUrl allows only https on meshy.ai / meshy.cn hosts", () => {
   assert.equal(assetUrl("https://user:pass@assets.meshy.ai/a.glb"), null);
 });
 
-test("tasks: readJournal parses valid v1 records newest first and ignores malformed files", async () => {
+test("tasks: readJournal parses valid records newest first and ignores malformed files", async () => {
   const jdir = join(dir, "journal");
-  mkdirSync(jdir, { recursive: true });
+  mkdirSync(join(jdir, "locks"), { recursive: true });
   writeFileSync(join(jdir, "op-old.json"), JSON.stringify({
     schema_version: 1, operation_id: "op-old", resource: "text-to-3d", state: "accepted", task_id: "0190old12345", started_at: "2026-11-20T00:00:00Z",
   }));
+  // As Meshy CLI 1.x writes it: the create command, the endpoint, fingerprints.
   writeFileSync(join(jdir, "op-new.json"), JSON.stringify({
-    schema_version: 1, operation_id: "op-new", resource: "image-to-3d", state: "accepted", task_id: "0190new12345", started_at: "2026-11-26T00:00:00Z",
+    schema_version: 1, operation_id: "op-new", state: "accepted", resource: "rigging.create", endpoint: "/v2/rigging", api_origin: "https://api.meshy.ai",
+    credential_fingerprint: "ab", payload_fingerprint: "cd", started_at: "2026-11-26T00:00:00Z", updated_at: "2026-11-26T00:00:01Z",
+    task_id: "0190new12345", request_id: null, http_status: 202, error: null, pid: 1, cli_version: "1.0.1",
   }));
   writeFileSync(join(jdir, "broken.json"), "{not-json");
   writeFileSync(join(jdir, ".hidden.json"), JSON.stringify({
@@ -122,7 +148,8 @@ test("tasks: readJournal parses valid v1 records newest first and ignores malfor
   }));
 
   const all = await readJournal(jdir);
-  assert.deepEqual(all.map((r) => r.operationId), ["op-new", "op-old"]);
+  assert.deepEqual(all.map((r) => [r.operationId, r.resource]), [["op-new", "rig"], ["op-old", "text-to-3d"]]);
+  assert.equal(all[0].apiOrigin, "https://api.meshy.ai");
   const filtered = await readJournal(jdir, { since: Date.parse("2026-11-25T00:00:00Z") });
   assert.deepEqual(filtered.map((r) => r.operationId), ["op-new"]);
 });
@@ -133,7 +160,7 @@ test("tasks: createTaskStates caches live/terminal states and enforces concurren
   let maxInFlight = 0;
   let calls = 0;
   const states = createTaskStates({
-    catalog: createCatalog({ cli: async () => RESOURCES }),
+    catalog: createCatalog({ cli: async () => SCHEMA }),
     now: () => clock,
     liveMs: 4000,
     doneMs: 60_000,
@@ -144,15 +171,18 @@ test("tasks: createTaskStates caches live/terminal states and enforces concurren
       maxInFlight = Math.max(maxInFlight, inFlight);
       await new Promise((r) => setTimeout(r, 15));
       inFlight--;
+      assert.deepEqual(args.slice(0, 2), ["tasks", "get"]);
       const id = args[2];
       return {
         ok: true,
         result: {
           task: {
-            task_id: id,
+            id,
+            type: "text-to-3d",
             status: id.includes("done") ? "SUCCEEDED" : "IN_PROGRESS",
             progress: id.includes("done") ? 100 : 50,
-            model_urls: id.includes("done") ? { glb: "https://assets.meshy.ai/ok.glb" } : {},
+            input: {},
+            output: id.includes("done") ? { model_urls: { glb: "https://assets.meshy.ai/ok.glb" } } : null,
           },
         },
       };
@@ -183,32 +213,36 @@ test("tasks: createTaskStates caches live/terminal states and enforces concurren
   assert.equal(calls, 4);
 });
 
-test("tasks: createLibraryReader aggregates, sorts newest first, caches, and handles unauthenticated", async () => {
+test("tasks: createLibraryReader reads one page of tasks, keeps the library's rows, sorts and caches", async () => {
   let cliCalls = 0;
   let signedIn = true;
   const NOW = 1_800_000_000_000;
   const DAY = 24 * 3600_000;
-  const pages = [];
+  const TYPES = ["retexture", "rig", "animate", "multi-image-to-3d", "image-to-3d", "text-to-3d-preview", "text-to-image", "image-to-image"];
+  const output = (type) => type.endsWith("image") ? { image_urls: ["https://assets.meshy.ai/x.png"] }
+    : type === "rig" ? { rigged_character_glb_url: "https://assets.meshy.ai/r.glb", rigged_character_fbx_url: null, basic_animations: null }
+      : type === "animate" ? { animation_glb_url: "https://assets.meshy.ai/a.glb" }
+        : { model_urls: { glb: "https://assets.meshy.ai/x.glb" }, thumbnail_url: "https://assets.meshy.ai/t.png" };
+  const task = (id, type, extra) => ({ id, type, status: "SUCCEEDED", progress: 100, input: { prompt: `${type} prompt` }, output: output(type), created_at: NOW - 3600_000, finished_at: null, expires_at: null, consumed_credits: 5, task_error: null, ...extra });
   const reader = createLibraryReader({
-    catalog: createCatalog({ cli: async () => RESOURCES }),
     now: () => NOW,
     cli: async (args) => {
       cliCalls++;
-      pages.push(args[args.indexOf("--page-size") + 1]);
-      if (!signedIn) return { ok: false, error: { code: "auth", message: "not signed in" } };
-      const res = args[0];
-      const age = ["retexture", "rigging", "animate", "multi-image-to-3d", "image-to-3d", "text-to-3d", "text-to-image", "image-to-image"].indexOf(res) + 1;
-      const output = res.endsWith("image") ? { image_urls: ["https://assets.meshy.ai/x.png"] } : { model_urls: { glb: "https://assets.meshy.ai/x.glb" } };
+      assert.deepEqual(args, ["tasks", "list", "--page-size", "100"]);
+      if (!signedIn) return { ok: false, error: { code: "auth", message: "No credentials found." } };
       return {
         ok: true,
         result: {
-          items: [
-            { task_id: `0190${res.replace(/-/g, "")}1`, status: "SUCCEEDED", name: `${res}-a`, created_at: NOW - age * 3600_000, ...output },
+          data: [
+            ...TYPES.map((type, i) => task(`0190lib${String(i).padStart(7, "0")}`, type, { created_at: NOW - (i + 1) * 3600_000 })),
             // Past the API's 3-day retention (no expires_at: counted from finished_at).
-            { task_id: `0190${res.replace(/-/g, "")}2`, status: "SUCCEEDED", name: "old", created_at: NOW - 4 * DAY, finished_at: NOW - 3 * DAY - 1, ...output },
+            task("0190old0000001", "image-to-3d", { created_at: NOW - 4 * DAY, finished_at: NOW - 3 * DAY - 1 }),
             // expires_at already passed, though created recently.
-            { task_id: `0190${res.replace(/-/g, "")}3`, status: "SUCCEEDED", name: "gone", created_at: NOW - 3600_000, expires_at: new Date(NOW - 1000).toISOString(), ...output },
+            task("0190gone000001", "image-to-3d", { expires_at: NOW - 1000 }),
+            // Not a library row: a remesh, and a print check that made nothing to show.
+            task("0190remesh0001", "remesh"),
           ],
+          has_more: true,
         },
       };
     },
@@ -218,15 +252,19 @@ test("tasks: createLibraryReader aggregates, sorts newest first, caches, and han
   assert.equal(first.authenticated, true);
   assert.equal(first.retentionDays, 3);
   // Models and images both, newest first; each item says which it is. Expired ones are gone.
-  assert.deepEqual(first.items.map((i) => i.resource), ["retexture", "rigging", "animate", "multi-image-to-3d", "image-to-3d", "text-to-3d", "text-to-image", "image-to-image"]);
+  assert.deepEqual(first.items.map((i) => i.resource), ["retexture", "rig", "animate", "multi-image-to-3d", "image-to-3d", "text-to-3d", "text-to-image", "image-to-image"]);
   assert.deepEqual(first.items.map((i) => i.kind), ["model", "model", "model", "model", "model", "model", "image", "image"]);
+  assert.equal(first.items[5].type, "text-to-3d-preview");
+  assert.equal(first.items[4].prompt, "image-to-3d prompt");
+  assert.equal(first.items[4].thumbnail, "https://assets.meshy.ai/t.png");
   assert.equal(first.items[0].expiresAt, NOW - 3600_000 + 3 * DAY);
-  assert.deepEqual([...new Set(pages)], ["30"]);
-  assert.equal(cliCalls, 8);
+  assert.equal(cliCalls, 1);
 
-  // Cached hit
+  // Cached hit; one resource is a filter over the same page.
   await reader.list();
-  assert.equal(cliCalls, 8);
+  assert.equal(cliCalls, 1);
+  const rigs = await reader.list({ resource: "rig" });
+  assert.deepEqual(rigs.items.map((i) => i.taskId), ["0190lib0000001"]);
 
   // Refresh bypasses cache; auth error reports authenticated: false
   signedIn = false;
@@ -234,27 +272,6 @@ test("tasks: createLibraryReader aggregates, sorts newest first, caches, and han
   assert.deepEqual(unauth, { authenticated: false, items: [], retentionDays: 3 });
 
   await assert.rejects(() => reader.list({ resource: "bad-resource" }), /unsupported library resource/);
-});
-
-test("tasks: createLibraryReader lists a task once, under the resource its type names", async () => {
-  const NOW = 1_800_000_000_000;
-  const t2i = { task_id: "0190t2ishared1", type: "text-to-image", status: "SUCCEEDED", created_at: NOW - 60_000, image_urls: ["https://assets.meshy.ai/a.png"] };
-  const i2i = { task_id: "0190i2iown0001", type: "image-to-image", status: "SUCCEEDED", created_at: NOW - 120_000, image_urls: ["https://assets.meshy.ai/b.png"] };
-  const reader = createLibraryReader({
-    catalog: createCatalog({ cli: async () => RESOURCES }),
-    now: () => NOW,
-    cli: async (args) => {
-      const res = args[0];
-      // The API's image-to-image list also returns text-to-image tasks.
-      if (res === "image-to-image") return { ok: true, result: { items: [t2i, i2i] } };
-      if (res === "text-to-image") return { ok: true, result: { items: [t2i] } };
-      return { ok: true, result: { items: [] } };
-    },
-  });
-  const all = await reader.list();
-  assert.deepEqual(all.items.map((i) => [i.resource, i.taskId]), [["text-to-image", "0190t2ishared1"], ["image-to-image", "0190i2iown0001"]]);
-  const onlyEdits = await reader.list({ resource: "image-to-image" });
-  assert.deepEqual(onlyEdits.items.map((i) => i.taskId), ["0190i2iown0001"]);
 });
 
 test("tasks: listModels walks workspace boundedly, includes .meshy/models, skips node_modules and symlinks", async () => {
@@ -358,16 +375,17 @@ test("tasks: the asset index records tasks atomically and keeps concurrent write
 });
 
 test("tasks: outputKind reads what a task produced; kindOfResource only guesses for a running one", () => {
-  assert.equal(outputKind(viewOf({ task_id: "0190abc12345", status: "SUCCEEDED", model_urls: { "3mf": "https://assets.meshy.ai/m.3mf" } })), "model");
-  assert.equal(outputKind(viewOf({ task_id: "0190abc12345", status: "SUCCEEDED", result: { rigged_character_glb_url: "https://assets.meshy.ai/r.glb" } })), "model");
-  assert.equal(outputKind(viewOf({ task_id: "0190abc12345", status: "SUCCEEDED", image_urls: ["https://assets.meshy.ai/a.png"] })), "image");
+  const task = (output, status = "SUCCEEDED") => ({ id: "0190abc12345", type: "x", status, input: {}, output });
+  assert.equal(outputKind(viewOf(task({ model_urls: { "3mf": "https://assets.meshy.ai/m.3mf" } }))), "model");
+  assert.equal(outputKind(viewOf(task({ rigged_character_glb_url: "https://assets.meshy.ai/r.glb" }))), "model");
+  assert.equal(outputKind(viewOf(task({ image_urls: ["https://assets.meshy.ai/a.png"] }))), "image");
   // A printability report: finished, nothing to show.
-  assert.equal(outputKind(viewOf({ task_id: "0190abc12345", status: "SUCCEEDED", printability: { ok: true } })), "none");
-  assert.equal(outputKind(viewOf({ task_id: "0190abc12345", status: "IN_PROGRESS" })), null);
+  assert.equal(outputKind(viewOf(task({ printability: { status: "ok" }, metrics: {} }))), "none");
+  assert.equal(outputKind(viewOf(task(null, "IN_PROGRESS"))), null);
   assert.equal(outputKind(null), null);
   // A URL the plugin will not fetch still says what the task made.
-  assert.equal(outputKind(viewOf({ task_id: "0190abc12345", status: "SUCCEEDED", model_urls: { glb: "http://example.com/m.glb" } })), "model");
-  assert.equal(outputKind(viewOf({ task_id: "0190abc12345", status: "SUCCEEDED", image_urls: ["http://example.com/a.png"] })), "image");
+  assert.equal(outputKind(viewOf(task({ model_urls: { glb: "http://example.com/m.glb" } }))), "model");
+  assert.equal(outputKind(viewOf(task({ image_urls: ["http://example.com/a.png"] }))), "image");
   assert.equal(kindOfResource("text-to-image"), "image");
   assert.equal(kindOfResource("image-to-image"), "image");
   assert.equal(kindOfResource("multi-image-to-3d"), "model");
@@ -375,38 +393,58 @@ test("tasks: outputKind reads what a task produced; kindOfResource only guesses 
 });
 
 test("tasks: a task with only a print file keeps its 3MF host-side as the model to show", () => {
-  const v = viewOf({ task_id: "0190abc12345", status: "SUCCEEDED", model_urls: { "3mf": "https://assets.meshy.ai/p.3mf" } });
+  const v = viewOf({ id: "0190abc12345", type: "print-multi-color", status: "SUCCEEDED", input: {}, output: { model_urls: { "3mf": "https://assets.meshy.ai/p.3mf" } } });
   assert.equal(v.glb, null);
   assert.equal(v.printFile, "https://assets.meshy.ai/p.3mf");
   assert.deepEqual(v.formats, ["3mf"]);
   assert.equal(outputKind(v), "model");
 });
 
-test("tasks: viewOf extracts formats, thumbnail fallback from image_urls, and parentTaskId", () => {
+test("tasks: viewOf reads a v2 task: id, input and output, formats, thumbnail fallback and parentTaskId", () => {
   const v = viewOf({
-    task_id: "0190abc12345",
+    id: "0190abc12345",
+    type: "retexture",
     status: "SUCCEEDED",
     progress: 100,
-    preview_task_id: "0190prev1234",
-    image_urls: ["https://assets.meshy.ai/out.png"],
-    model_urls: { glb: "https://assets.meshy.ai/m.glb", obj: "https://assets.meshy.ai/m.obj", fbx: "https://evil.com/x.fbx" },
+    created_at: 1795660001000,
+    finished_at: 1795660045000,
+    expires_at: 1795919245000,
+    consumed_credits: 10,
+    task_error: null,
+    input: { input_task_id: "0190prev1234", texture_prompt: "weathered oak" },
+    output: {
+      image_urls: ["https://assets.meshy.ai/out.png"],
+      thumbnail_url: null,
+      model_urls: { glb: "https://assets.meshy.ai/m.glb", obj: "https://assets.meshy.ai/m.obj", fbx: "https://evil.com/x.fbx", pre_remeshed_glb: "https://assets.meshy.ai/pre.glb" },
+    },
   });
+  assert.equal(v.taskId, "0190abc12345");
+  assert.equal(v.type, "retexture");
+  assert.equal(v.prompt, "weathered oak");
   assert.equal(v.thumbnail, "https://assets.meshy.ai/out.png");
   assert.deepEqual(v.formats, ["glb", "obj"]);
   assert.equal(v.parentTaskId, "0190prev1234");
+  assert.deepEqual([v.createdAt, v.finishedAt, v.expiresAt, v.credits], [1795660001000, 1795660045000, 1795919245000, 10]);
+  const failed = viewOf({ id: "0190abc12345", type: "image-to-3d", status: "FAILED", input: { image_url: "x" }, output: null, task_error: { type: "invalid_input", code: "image_too_complex", message: "The image is too complex.", doc_url: null } });
+  assert.equal(failed.error, "The image is too complex.");
+  assert.equal(failed.prompt, null);
 });
 
 test("tasks: glbsOf and viewOf expose a rigging task's GLB variants, preferring an animated one", () => {
   const rigging = {
-    task_id: "0190rig0000001",
+    id: "0190rig0000001",
+    type: "rig",
     status: "SUCCEEDED",
-    result: {
+    input: { input_task_id: "0190model00001" },
+    output: {
       rigged_character_glb_url: "https://assets.meshy.ai/rigged.glb",
       rigged_character_fbx_url: "https://assets.meshy.ai/rigged.fbx",
       basic_animations: {
         walking_glb_url: "https://assets.meshy.ai/walking.glb",
         walking_armature_glb_url: "https://assets.meshy.ai/walking-armature.glb",
         running_glb_url: "https://assets.meshy.ai/running.glb",
+        running_fbx_url: null,
+        running_armature_glb_url: null,
       },
     },
   };
@@ -419,11 +457,15 @@ test("tasks: glbsOf and viewOf expose a rigging task's GLB variants, preferring 
   assert.equal(view.glb, "https://assets.meshy.ai/walking.glb");
   assert.deepEqual(view.variants, ["rigged", "walking", "running"]);
 
-  const animation = { task_id: "0190anim000001", status: "SUCCEEDED", result: { animation_glb_url: "https://assets.meshy.ai/anim.glb", animation_fbx_url: "https://assets.meshy.ai/anim.fbx" } };
+  assert.equal(view.parentTaskId, "0190model00001");
+
+  const animation = { id: "0190anim000001", type: "animate", status: "SUCCEEDED", input: { rig_task_id: "0190rig0000001" }, output: { animation_glb_url: "https://assets.meshy.ai/anim.glb", animation_fbx_url: "https://assets.meshy.ai/anim.fbx" } };
   assert.equal(viewOf(animation).glb, "https://assets.meshy.ai/anim.glb");
   assert.deepEqual(viewOf(animation).variants, ["animation"]);
 
-  const model = { task_id: "0190model00001", status: "SUCCEEDED", model_urls: { glb: "https://assets.meshy.ai/m.glb", fbx: "https://assets.meshy.ai/m.fbx" } };
+  assert.equal(viewOf(animation).parentTaskId, "0190rig0000001");
+
+  const model = { id: "0190model00001", type: "image-to-3d", status: "SUCCEEDED", input: {}, output: { model_urls: { glb: "https://assets.meshy.ai/m.glb", fbx: "https://assets.meshy.ai/m.fbx" } } };
   assert.deepEqual(viewOf(model).variants, ["model"]);
-  assert.deepEqual(viewOf({ task_id: "0190none000001", status: "SUCCEEDED", result: { rigged_character_glb_url: "http://insecure.example/x.glb" } }).variants, []);
+  assert.deepEqual(viewOf({ id: "0190none000001", type: "rig", status: "SUCCEEDED", input: {}, output: { rigged_character_glb_url: "http://insecure.example/x.glb" } }).variants, []);
 });

@@ -22,11 +22,11 @@ dsh plugin --profile web add github:meshy-dev/meshy-dsh
 
 ### 原生工具
 
-- **`meshy`**：以你的登录身份运行内置 Meshy CLI，参数就是 agent 传入的那些——skill 里写的命令，原样执行。它在当前对话的 workspace 里运行，也只写这个目录。会花积分的命令（`make`、任务的 `create`、非 GET 的 `api` 调用）会先请你确认：显示 agent 给出的预估及其来源（`make --dry-run` 或公开价格表）和你的余额，没有预估时显示"价格未知，以实际扣费为准"；拒绝不花任何积分。生成作为 dsh 后台任务运行：可以同时跑多个，你可以继续聊天，每个结束时 agent 都会收到通知。CLI 等待超时后任务仍在 Meshy 上继续，agent 会用 `wait` 接着等，不会重新提交。
+- **`meshy`**：以你的登录身份运行内置 Meshy CLI，参数就是 agent 传入的那些——skill 里写的命令，原样执行。它在当前对话的 workspace 里运行，也只写这个目录。会花积分的命令（`make`、API 的 `create`、非 GET 的 `api` 调用）会先请你确认：显示 agent 给出的预估及其来源（`make --dry-run` 或公开价格表）和你的余额，没有预估时显示"价格未知，以实际扣费为准"；拒绝不花任何积分。`create` 在 Meshy 受理任务后立即返回；`make` 和跟进任务的命令（`tasks wait`、`tasks stream`、带等待的 `create`）作为 dsh 后台任务运行：可以同时跑多个，你可以继续聊天，每个结束时 agent 都会收到通知。等待超时后任务仍在 Meshy 上继续，agent 会用 `tasks wait` 接着等，不会重新提交。
 - **`meshy_sign_in`**：在聊天里登录。
 - **`meshy_preview_model`**：在 Studio 中打开某个模型或图片。
 
-哪些命令是任务、因此会花积分，由 CLI 自己说了算（`meshy resources`），所以 CLI 新增命令后插件不用改就能用。每次运行的聊天卡片会显示命令、实时进度、缩略图和实际扣除的积分，点**查看**可在 Studio 中打开结果。
+哪些命令可能花积分，由 CLI 自己说了算（`meshy schema`），所以 CLI 新增 API 命令后插件不用改就能用。每次运行的聊天卡片会显示命令、实时进度、缩略图和实际扣除的积分，点**查看**可在 Studio 中打开结果。
 
 ### 发起请求
 
@@ -109,13 +109,12 @@ export function apply(ctx) {
       description: 'Save the FBX of a finished Meshy task into exports/fbx/.',
       parameters: {
         type: 'object',
-        properties: { resource: { type: 'string' }, task_id: { type: 'string' } },
-        required: ['resource', 'task_id'],
+        properties: { task_id: { type: 'string' } },
+        required: ['task_id'],
       },
       execute: (args, { agent, callId, signal }) => ctx.meshy.run({
         agent, callId, signal, requester: 'FBX export',
-        args: ['download', '--resource', args.resource, '--task-id', args.task_id,
-          '--model-format', 'fbx', '--output-dir', 'exports/fbx'],
+        args: ['download', args.task_id, '--asset', 'model_urls.fbx', '-o', 'exports/fbx'],
       }),
     })
   })
@@ -140,7 +139,7 @@ dsh 不会自动更新已安装的插件，重新安装之前一直是你当初�
 
 [`cordis.patch.yml`](cordis.patch.yml) 挂载一个 dsh 内置的文件系统 skill provider 扫描本包的 `skills/` 目录，并加载本包自身：
 
-- **宿主端（`lib/index.js` 及配套模块）**：维护并刷新登录态，为每次 shell 调用注入内置 CLI（`DSH_MESHY_NODE`、`DSH_MESHY_CLI`）、访问凭证（`DSH_MESHY_CREDENTIAL`、`DSH_MESHY_REGION`、`DSH_MESHY_SUBJECT`，从不包含 refresh token）和当前对话自己的操作日志目录（`DSH_MESHY_STATE_DIR`，即 workspace 下的 `.meshy/sessions/<对话>`）；注册 `meshy`、`meshy_sign_in`、`meshy_preview_model` 三个工具并提供 `meshy` Cordis 服务；提供带鉴权的 `/api/meshy.*` 接口（状态、登录/退出、更新检查、会话任务、账号模型库、模型流式读取、把选中的图片存入 `meshy_input/`、实时事件与内置 HDR 环境贴图）。有哪些命令从 `meshy resources` 读取，插件自己不维护命令列表、模型名或价格。
+- **宿主端（`lib/index.js` 及配套模块）**：维护并刷新登录态，为每次 shell 调用注入内置 CLI（`DSH_MESHY_NODE`、`DSH_MESHY_CLI`）、访问凭证（`DSH_MESHY_CREDENTIAL`、`DSH_MESHY_REGION`、`DSH_MESHY_SUBJECT`，从不包含 refresh token）和当前对话自己的操作日志目录（`DSH_MESHY_STATE_DIR`，即 workspace 下的 `.meshy/sessions/<对话>`）；注册 `meshy`、`meshy_sign_in`、`meshy_preview_model` 三个工具并提供 `meshy` Cordis 服务；提供带鉴权的 `/api/meshy.*` 接口（状态、登录/退出、更新检查、会话任务、账号模型库、模型流式读取、把选中的图片存入 `meshy_input/`、实时事件与内置 HDR 环境贴图）。哪些 API 命令可能花积分从 `meshy schema` 读取，插件自己不维护命令列表、模型名或价格。
 - **浏览器端（`lib/client.js`，由 `src/client/` 构建）**：提供 `meshyUi` Cordis 服务、右侧栏 Meshy Studio 标签页、`/meshy` 命令、三个工具的聊天卡片、带最近生成的左侧栏 Meshy 页面、**设置 → Meshy** 以及 3D 模型预览（`.glb`、`.fbx`、`.obj`、`.stl`、`.3mf`）；three.js 单独拆在首次使用时才加载的 `lib/client.viewer.js` 中。
 - **Skill 与元数据**：项目里 `.dsh/skills` 或 `.agents/skills` 下的同名 skill 优先。`locale/` 和 `icon.svg` 是 dsh 插件管理页显示的名称、简介和图标。
 

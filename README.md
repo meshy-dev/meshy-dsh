@@ -45,17 +45,19 @@ shell, and the plugin does not pass it on either.
 
 - **`meshy`** runs the bundled Meshy CLI, signed in as you, with the arguments the agent passes —
   the commands the skills document, unchanged. It runs in the chat's workspace and writes nowhere
-  else. A command that spends credits (`make`, `create` on a task, a non-GET `api` call) first asks
+  else. A command that spends credits (`make`, an API `create`, a non-GET `api` call) first asks
   for your approval, showing the agent's estimate and where it comes from (`make --dry-run` or the
   published price list) next to your balance, or "price unknown" when there is none; declining
-  costs nothing. Generations run as dsh background jobs: several can run at once, you keep
-  chatting, and the agent hears when each ends. If the CLI stops waiting, the task keeps running on
-  Meshy and the agent picks it up again with `wait`, without starting a new one.
+  costs nothing. A `create` returns as soon as Meshy accepts the task; `make` and following a task
+  (`tasks wait`, `tasks stream`, a create that waits) run as dsh background jobs: several can run
+  at once, you keep chatting, and the agent hears when each ends. If a wait gives up, the task
+  keeps running on Meshy and the agent picks it up again with `tasks wait`, without starting a new
+  one.
 - **`meshy_sign_in`** signs you in from the chat.
 - **`meshy_preview_model`** opens a model or image in the Studio.
 
-Which commands are tasks, and so which ones spend credits, comes from the CLI itself
-(`meshy resources`), so a CLI release with new commands works without a plugin change. Each run's
+Which commands may spend credits comes from the CLI itself (`meshy schema`), so a CLI release with
+new API commands works without a plugin change. Each run's
 chat card shows the command, live progress, thumbnails and the credits actually charged, with
 **View** to open the result in the Studio.
 
@@ -186,13 +188,12 @@ export function apply(ctx) {
       description: 'Save the FBX of a finished Meshy task into exports/fbx/.',
       parameters: {
         type: 'object',
-        properties: { resource: { type: 'string' }, task_id: { type: 'string' } },
-        required: ['resource', 'task_id'],
+        properties: { task_id: { type: 'string' } },
+        required: ['task_id'],
       },
       execute: (args, { agent, callId, signal }) => ctx.meshy.run({
         agent, callId, signal, requester: 'FBX export',
-        args: ['download', '--resource', args.resource, '--task-id', args.task_id,
-          '--model-format', 'fbx', '--output-dir', 'exports/fbx'],
+        args: ['download', args.task_id, '--asset', 'model_urls.fbx', '-o', 'exports/fbx'],
       }),
     })
   })
@@ -233,8 +234,8 @@ and loads the package itself:
   registers the `meshy`, `meshy_sign_in` and `meshy_preview_model` tools, provides the `meshy`
   Cordis service, and serves the authenticated `/api/meshy.*` routes (status, login/logout,
   update check, session tasks, account library, model streaming, saving picked images into
-  `meshy_input/`, live events and the bundled studio HDR map). It reads which commands exist from
-  `meshy resources` and holds no command list, model name or price of its own.
+  `meshy_input/`, live events and the bundled studio HDR map). It reads which API commands may
+  spend credits from `meshy schema` and holds no command list, model name or price of its own.
 - **Browser (`lib/client.js`, built from `src/client/`)** — provides the `meshyUi` Cordis service,
   the right-sidebar Meshy Studio tab, the `/meshy` command, chat cards for the three tools, the
   left-sidebar Meshy page with recent generations, **Settings → Meshy**, and the 3D model

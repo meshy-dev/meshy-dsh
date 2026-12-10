@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.5.0] - 2026-12-10
+
+### Changed
+
+- Meshy CLI 1.0.1 (was 0.8.9), the native CLI for Meshy's v2 API. It ships as a binary for macOS,
+  Linux and Windows on x64 and arm64, so the plugin installs on those. `"$DSH_MESHY_NODE"
+  "$DSH_MESHY_CLI"` runs it in the agent's shell as before. You stay signed in: 1.x reads the
+  sign-in that 0.8 saved.
+- The skills come from meshy-3d-agent 1.0.0 and teach the 1.x commands. A `create` returns as soon
+  as Meshy accepts the task, `tasks wait` follows it and `download` saves its files. Command lines
+  written for 0.8 no longer run.
+- A `create` now runs inside the tool call. `make`, `tasks wait`, `tasks stream` and a command run
+  with `--wait` run as background jobs.
+- Which commands ask for approval comes from the CLI's own listing (`meshy schema`). A
+  `--dry-run` never asks, and neither does a print check, which costs nothing.
+- Signing in runs `auth login` on the host, which shows the link and code and waits for your
+  approval. What you see does not change.
+- The sign-in handed to shell calls is renewed when its token expires, since 1.x refreshes a
+  sign-in only then. A command still holding the old token retries once with the renewed one.
+- The Meshy page reads your recent generations of every kind in one request, and Studio rows name
+  1.x task types (rigging, print repair, print split and others).
+
 ## [0.4.3] - 2026-11-30
 
 ### Changed

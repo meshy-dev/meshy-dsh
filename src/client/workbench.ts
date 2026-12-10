@@ -156,11 +156,22 @@ const RESOURCE_LABELS: Record<string, [string, string]> = {
   'uv-unwrap': ['UV unwrap', 'UV 展开'],
   convert: ['Format conversion', '格式转换'],
   resize: ['Resize', '调整尺寸'],
+  'model-edit': ['Model edit', '模型编辑'],
+  'print-multi-color': ['Multi-color print', '多色打印'],
+  'print-repair': ['Print repair', '打印修复'],
+  'print-analyze': ['Print check', '打印检查'],
+  'print-split': ['Split into parts', '拆分部件'],
+  relief: ['Relief', '浮雕'],
+  rig: ['Rigging', '骨骼绑定'],
+  'rig-check': ['Rigging check', '绑定检查'],
+  animate: ['Animation', '动画'],
+  'text-to-motion': ['Text to motion', '文生动作'],
+  'video-to-motion': ['Video to motion', '视频生动作'],
+  // Names the 0.8 CLI recorded.
   'multi-color-print': ['Multi-color print', '多色打印'],
   'repair-printability': ['Print repair', '打印修复'],
   'auto-split': ['Split into parts', '拆分部件'],
   rigging: ['Rigging', '骨骼绑定'],
-  animate: ['Animation', '动画'],
   animation: ['Animation', '动画'],
 }
 
@@ -451,7 +462,7 @@ export function findAsset(
 }
 
 /** Resources whose output is a rigged or animated character. */
-const ANIMATED_RESOURCES = new Set(['rigging', 'animate', 'animation'])
+const ANIMATED_RESOURCES = new Set(['rig', 'animate', 'rigging', 'animation'])
 /** GLB variants that carry an animation clip. */
 const ANIMATED_VARIANTS = new Set(['animation', 'walking', 'running'])
 /** Workspace files that by their name hold a rig or an animation. */
