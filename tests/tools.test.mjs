@@ -282,6 +282,8 @@ test("tools: a Creative Lab create under a profile named like a verb returns its
     const index = await readAssetIndex(ws);
     assert.equal(index[TASK]?.title, "fox figure", profile);
     assert.equal(index[TASK]?.callId, "call-42", profile);
+    // The Studio reads the task with the profile it was submitted with: its name, never a credential.
+    assert.equal(index[TASK]?.profile, profile);
   }
 });
 
@@ -367,6 +369,7 @@ test("tools: a paid command that waits becomes a background job; its result driv
   assert.equal(index[TASK].jobId, "job-1");
   assert.equal(index[TASK].title, "red fox");
   assert.equal(index[TASK].file, "meshy_output/fox/model.glb");
+  assert.equal(index[TASK].profile, undefined, "a create without a profile names none");
 });
 
 test("tools: a wait on a task keeps the name its create gave it, in the index, the card, the job and the Studio", async () => {
