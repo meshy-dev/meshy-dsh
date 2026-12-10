@@ -69,8 +69,8 @@ test("catalog: what needs approval follows the CLI's contract", () => {
   assert.equal(c(["make", "a red fox", "--dry-run"]).paid, false);
   assert.equal(c(["make", "--help"]).paid, false);
   // An API create that may charge asks; it returns once accepted, unless it waits.
-  assert.deepEqual(c(["image-to-3d", "create", "--image-url", "a.png"]), { command: "image-to-3d.create", paid: true, long: false, resource: "image-to-3d", verb: "create" });
-  assert.deepEqual(c(["image-to-3d", "create", "--image-url", "a.png", "--wait", "-o", "out"]), { command: "image-to-3d.create", paid: true, long: true, resource: "image-to-3d", verb: "create" });
+  assert.deepEqual(c(["image-to-3d", "create", "--image-url", "a.png"]), { paid: true, long: false, resource: "image-to-3d", verb: "create" });
+  assert.deepEqual(c(["image-to-3d", "create", "--image-url", "a.png", "--wait", "-o", "out"]), { paid: true, long: true, resource: "image-to-3d", verb: "create" });
   assert.equal(c(["image-to-3d", "create", "--image-url", "a.png", "--dry-run"]).paid, false);
   assert.equal(c(["image-to-3d", "create", "--help"]).paid, false);
   // The row a create's task shows as is its v2 task type.
@@ -100,7 +100,7 @@ test("catalog: what needs approval follows the CLI's contract", () => {
   // Following a task runs long and is free; reading one is neither.
   assert.deepEqual(c(["tasks", "wait", "0190abcdef1234"]), { paid: false, long: true, resource: null, verb: "wait" });
   assert.deepEqual(c(["tasks", "stream", "0190abcdef1234"]), { paid: false, long: true, resource: null, verb: "stream" });
-  assert.deepEqual(c(["tasks", "get", "0190abcdef1234"]), { command: "tasks.get", paid: false, long: false, resource: null, verb: "get" });
+  assert.deepEqual(c(["tasks", "get", "0190abcdef1234"]), { paid: false, long: false, resource: null, verb: "get" });
   assert.equal(c(["tasks", "delete", "0190abcdef1234"]).paid, false);
   assert.equal(c(["balance", "get"]).paid, false);
   assert.equal(c(["download", "0190abcdef1234"]).paid, false);

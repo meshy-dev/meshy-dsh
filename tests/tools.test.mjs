@@ -327,22 +327,16 @@ test("tools: the task make reports is bound to make's profile", async () => {
   assert.deepEqual(bound, [[TASK, "work"]]);
 });
 
-test("tools: a profile after a command's own boolean option is the one the CLI uses", async () => {
+test("tools: a profile the plugin cannot read for certain binds nothing; one right after the command words binds", async () => {
   const accepted = { ok: true, command: "image-to-3d.create", result: { task: { ...taskView("PENDING", 0), type: "image-to-3d" }, submission: { state: "accepted", operation_id: "op-1", task_id: TASK } } };
-  const flags = { ok: true, command: "schema", result: { command: "image-to-3d.create", flags: [{ name: "--image-url", schema: { type: "string" } }, { name: "--enable-pbr", schema: { default: false, type: "boolean" } }] } };
-  const args = ["image-to-3d", "create", "--image-url", "meshy_input/fox.png", "--enable-pbr", "--profile", "work"];
-  const { meshy, exec, bound, approvals } = harness({ outcome: (argv) => (argv[0] === "schema" ? flags : accepted) });
-  await meshy.execute({ args }, exec());
-  assert.deepEqual(bound, [[TASK, "work"]]);
-  assert.equal(approvals.length, 1);
-  // An option that takes a value still takes the word after it: that profile is unclear.
-  const valued = harness({ outcome: (argv) => (argv[0] === "schema" ? flags : accepted) });
-  await valued.meshy.execute({ args: ["image-to-3d", "create", "--enable-pbr", "--image-url", "--profile", "work"] }, valued.exec());
-  assert.deepEqual(valued.bound, []);
-  // Without the command's schema the option may take it as its value: no profile is bound.
-  const blind = harness({ outcome: (argv) => (argv[0] === "schema" ? { ok: false, error: { code: "usage", message: "no API command" } } : accepted) });
-  await blind.meshy.execute({ args }, blind.exec());
-  assert.deepEqual(blind.bound, []);
+  // An option before it may take it as its value (the plugin does not know which options are switches).
+  const unclear = harness({ outcome: () => accepted });
+  await unclear.meshy.execute({ args: ["image-to-3d", "create", "--image-url", "meshy_input/fox.png", "--enable-pbr", "--profile", "work"] }, unclear.exec());
+  assert.deepEqual(unclear.bound, []);
+  const first = harness({ outcome: () => accepted });
+  await first.meshy.execute({ args: ["image-to-3d", "create", "--profile", "work", "--image-url", "meshy_input/fox.png", "--enable-pbr"] }, first.exec());
+  assert.deepEqual(first.bound, [[TASK, "work"]]);
+  assert.match(first.meshy.description, /--profile <name>` right after the command words/);
 });
 
 test("tools: a command's schema reaches the agent whole, other results are cut at 16,000 characters", async () => {
