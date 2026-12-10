@@ -83,6 +83,12 @@ test("catalog: what needs approval follows the CLI's contract", () => {
   assert.deepEqual(c(["creative-lab", "figure", "build", "create", "--input-task-id", "x"]), { paid: true, long: false, resource: "creative-lab.figure.build", verb: "create" });
   assert.deepEqual(c(["creative-lab", "figure", "prototype", "create", "--image-url", "a.png", "--wait"]).long, true);
   assert.deepEqual(c(["creative-lab", "figure", "build", "wait", "0190abcdef1234"]), { paid: false, long: true, resource: "creative-lab.figure.build", verb: "wait" });
+  // An option before the verb hides which word is the verb (a profile named "get"): any create asks.
+  assert.equal(c(["creative-lab", "--profile", "get", "figure", "build", "create", "--input-task-id", "x"]).paid, true);
+  assert.equal(c(["creative-lab", "--profile", "work", "figure", "build", "wait", "0190abcdef1234"]).paid, false);
+  // `schema` only reads the CLI's listing, even about a create.
+  assert.equal(c(["schema", "image-to-3d", "create"]).paid, false);
+  assert.equal(c(["schema", "print", "analyze", "create"]).paid, false);
   // Following a task runs long and is free; reading one is neither.
   assert.deepEqual(c(["tasks", "wait", "0190abcdef1234"]), { paid: false, long: true, resource: null, verb: "wait" });
   assert.deepEqual(c(["tasks", "stream", "0190abcdef1234"]), { paid: false, long: true, resource: null, verb: "stream" });

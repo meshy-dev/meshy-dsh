@@ -237,11 +237,11 @@ test("tools: without an estimate the dialog says the price is unknown and the ac
 
 test("tools: make --dry-run, help, a GET api call and other verbs run without asking", async () => {
   const { meshy, approvals, runs, exec } = harness();
-  for (const args of [["make", "a red fox", "--dry-run"], ["make", "--help"], ["image-to-3d", "create", "--image-url", "a.png", "--dry-run"], ["api", "GET", "/v2/balance"], ["tasks", "list"], ["download", TASK], ["doctor"], ["print", "analyze", "create", "--model-url", "a.glb"]]) {
+  for (const args of [["make", "a red fox", "--dry-run"], ["make", "--help"], ["image-to-3d", "create", "--image-url", "a.png", "--dry-run"], ["api", "GET", "/v2/balance"], ["tasks", "list"], ["download", TASK], ["doctor"], ["print", "analyze", "create", "--model-url", "a.glb"], ["schema", "image-to-3d", "create"]]) {
     await meshy.execute({ args }, exec());
   }
   assert.equal(approvals.length, 0);
-  assert.equal(runs.length, 8);
+  assert.equal(runs.length, 9);
   const { approvals: asked } = await (async () => {
     const h = harness();
     await h.meshy.execute({ args: ["api", "POST", "/v2/text-to-3d", "--data", "{}"] }, h.exec());
@@ -253,7 +253,7 @@ test("tools: make --dry-run, help, a GET api call and other verbs run without as
 
 test("tools: a --dry-run or help in any other form asks, and a declined one runs nothing", async () => {
   const { meshy, approvals, runs, exec } = harness({ approvalOutcome: "rejected" });
-  const forms = [["make", "a red fox", "--dry-run", "--dry-run=false"], ["make", "a red fox", "--dry-run", "--wait"], ["image-to-3d", "create", "--image-url", "--dry-run"], ["make", "--", "--help"], ["make", "--help", "-h=false"]];
+  const forms = [["make", "a red fox", "--dry-run", "--dry-run=false"], ["make", "a red fox", "--dry-run", "--wait"], ["image-to-3d", "create", "--image-url", "--dry-run"], ["make", "--", "--help"], ["make", "--help", "-h=false"], ["creative-lab", "--profile", "get", "figure", "build", "create", "--input-task-id", "x"]];
   for (const args of forms) await assert.rejects(meshy.execute({ args }, exec()), /The user declined/);
   assert.equal(approvals.length, forms.length);
   assert.equal(runs.length, 0);
