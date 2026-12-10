@@ -49,6 +49,7 @@ if (args.startsWith("auth status --show-token") && fs.existsSync(${JSON.stringif
 // A read of the sign-in or of a task, once it has taken who is signed in, waits while its hold exists.
 const heldBy = args.startsWith("auth status --show-token") ? ${JSON.stringify(join(dir, "status-hold"))}
   : argv[0] === "tasks" && argv[1] === "get" ? ${JSON.stringify(join(dir, "task-hold"))} : null;
+if (heldBy && fs.existsSync(heldBy)) fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ args: "held as " + who }) + "\\n");
 while (heldBy && fs.existsSync(heldBy)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
 if (args === "--version") process.stdout.write("1.0.1\\n");
 else if (args === "schema --format json --no-update-check") process.stdout.write(${JSON.stringify(JSON.stringify(SCHEMA))});
@@ -514,7 +515,7 @@ test("host: after a sign-out, or a sign-in to another account, site or API key, 
   }
 });
 
-test("host: a sign-out or sign-in that ends while an earlier read runs serves nothing of the earlier sign-in", async () => {
+test("host: after a sign-out or sign-in that ends while an earlier read runs, later reads are the new sign-in's and a failed one keeps no view of the earlier", async () => {
   const statusHold = join(dir, "status-hold");
   const taskHold = join(dir, "task-hold");
   const runtime = createHostRuntime({});
@@ -527,42 +528,47 @@ test("host: a sign-out or sign-in that ends while an earlier read runs serves no
       await sleep(10);
     }
   };
-  // Starts a read (of the sign-in, or of a task), held by `hold` once it has taken who is signed
-  // in. The returned function lets it answer once the sign-in or sign-out `reply` has ended and the
-  // host has had time to go on.
-  const held = async (hold, start, calls) => {
-    const before = count(calls);
+  // Starts a read (of the sign-in, or of a task) and waits until the fake CLI has taken who is
+  // signed in and is held by `hold`. The returned function lets it answer.
+  const held = async (hold, start) => {
+    const before = count("held as ");
     writeFileSync(hold, "");
     const read = start();
-    await waitFor(() => count(calls) > before);
-    await sleep(50);
-    return async (reply, replies) => {
-      await waitFor(() => count(reply) > replies);
-      await sleep(200);
+    await waitFor(() => count("held as ") > before);
+    return () => {
       rmSync(hold);
       return read;
     };
+  };
+  // A sign-in or sign-out has no step the test can see between its CLI exiting and the host reading
+  // the sign-in again, so the held read is let go once its process has exited and the host has had
+  // time to go on.
+  const ended = async (reply, replies) => {
+    await waitFor(() => count(reply) > replies);
+    await sleep(200);
   };
   try {
     // A signs out while a read of the sign-in that started as A still runs.
     await signedIn();
     assert.equal((await library()).items.length, 3);
-    let release = await held(statusHold, refreshSession, "auth status --show-token");
+    let release = await held(statusHold, refreshSession);
     writeFileSync(account, "out");
     let replies = count("logout-replied");
     const signingOut = logout();
-    await release("logout-replied", replies);
+    await ended("logout-replied", replies);
+    await release();
     assert.equal((await signingOut).status, 200);
     assert.deepEqual(await library(), { authenticated: false, items: [], retentionDays: 3 });
 
     // B signs in the same way.
     await signedIn();
     assert.equal((await library()).items.length, 3);
-    release = await held(statusHold, refreshSession, "auth status --show-token");
+    release = await held(statusHold, refreshSession);
     writeFileSync(account, "b");
     replies = count("login-replied");
     const { flow_id } = await (await loginStart(post({ region: "global" }))).json();
-    await release("login-replied", replies);
+    await ended("login-replied", replies);
+    await release();
     assert.equal((await loginFinish(post({ flow_id }))).status, 200);
     assert.deepEqual((await library()).items.map((i) => i.taskId), ["0190b00001"]);
 
@@ -571,10 +577,9 @@ test("host: a sign-out or sign-in that ends while an earlier read runs serves no
     await signedIn();
     assert.equal((await task()).view.status, "SUCCEEDED");
     writeFileSync(account, "out");
-    release = await held(taskHold, () => task({ fresh: true }), "tasks get");
-    replies = count("logout-replied");
-    const reading = (async () => { await logout(); return release("logout-replied", replies); })();
-    assert.equal((await reading).view, undefined);
+    release = await held(taskHold, () => task({ fresh: true }));
+    assert.equal((await logout()).status, 200);
+    assert.equal((await release()).view, undefined);
   } finally {
     rmSync(statusHold, { force: true });
     rmSync(taskHold, { force: true });
