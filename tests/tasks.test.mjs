@@ -317,6 +317,10 @@ test("tasks: createLibraryReader reads one page of tasks, keeps the library's ro
   assert.deepEqual(unauth, { authenticated: false, items: [], retentionDays: 3 });
 
   await assert.rejects(() => reader.list({ resource: "bad-resource" }), /unsupported library resource/);
+  // Only row names and `rigging` filter: a task type or a command name is not a row.
+  for (const resource of ["text-to-3d-preview", "text-to-3d-refine", "animations", "remesh"]) {
+    await assert.rejects(() => reader.list({ resource }), (err) => err.statusCode === 400, resource);
+  }
 });
 
 test("tasks: listModels walks workspace boundedly, includes .meshy/models, skips node_modules and symlinks", async () => {
