@@ -472,6 +472,8 @@ test("tools: killing a job stops the CLI and says the task keeps running", async
   });
   for (const [args, follow] of [
     [["tasks", "wait", TASK], `tasks stream ${TASK}`],
+    // A stream stopped before its first frame still names its task.
+    [["tasks", "stream", TASK], `tasks stream ${TASK}`],
     [["creative-lab", "figure", "build", "wait", TASK], `creative-lab figure build wait ${TASK}`],
   ]) {
     const lab = fakeJobs();
