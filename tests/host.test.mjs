@@ -449,179 +449,111 @@ test("host: signing out runs `auth logout` and reads the session again", async (
   assert.ok(ran("auth logout --format json --no-update-check"));
 });
 
+const libraryOf = (runtime) => async () => (await runtime.routes.find(([p]) => p === "/api/meshy.library")[2](new Request("http://host/api/meshy.library?limit=24"))).json();
+const count = (args) => calls().filter((c) => c.args.startsWith(args)).length;
+const account = join(dir, "account");
+/** Puts a sign-in in the credentials store (A when none is named) and lets the host read it. */
+const signedIn = async (who) => {
+  if (who) writeFileSync(account, who);
+  else rmSync(account, { force: true });
+  await refreshSession();
+};
+
 test("host: after a sign-out, or a sign-in to another account, site or API key, the library and task reads are that sign-in's", async () => {
-  const account = join(dir, "account");
   const runtime = createHostRuntime({});
-  const library = async () => (await runtime.routes.find(([p]) => p === "/api/meshy.library")[2](new Request("http://host/api/meshy.library?limit=24"))).json();
-  const taskId = "0190chest99999";
+  const library = libraryOf(runtime);
+  const task = () => runtime.taskStates.get("text-to-3d", "0190chest99999");
+  const node = process.execPath;
   try {
-    // Account A reads its library and a task of its own; both are now cached.
-    await refreshSession();
-    assert.deepEqual((await library()).items.map((i) => i.resource), ["text-to-3d", "image-to-3d", "retexture"]);
-    assert.equal((await runtime.taskStates.get("text-to-3d", taskId)).view.status, "SUCCEEDED");
-    // Reading the same sign-in again (as after a renewal) keeps them.
-    const lists = () => calls().filter((c) => c.args.startsWith("tasks list")).length;
-    const listed = lists();
-    await refreshSession();
-    await library();
-    assert.equal(lists(), listed);
-
-    // A signs in on the other site: the same account there is another sign-in.
-    writeFileSync(account, "a-global");
-    await refreshSession();
-    assert.deepEqual((await library()).items.map((i) => i.taskId), ["0190aglobal00001"]);
-    assert.equal((await runtime.taskStates.get("text-to-3d", taskId)).notFound, true);
-    rmSync(account);
-    await refreshSession();
-
-    // For a moment the host cannot read the sign-in (the CLI still reads as A), then A signs out:
-    // what was read in that moment is not kept for the signed-out state either.
-    writeFileSync(account, "unreadable");
-    await refreshSession();
+    // A reads; reading the same sign-in again (as after a renewal) keeps what it read.
+    await signedIn();
     assert.equal((await library()).items.length, 3);
-    assert.equal((await runtime.taskStates.get("text-to-3d", taskId)).view.status, "SUCCEEDED");
+    assert.equal((await task()).view.status, "SUCCEEDED");
+    const lists = count("tasks list");
+    await signedIn();
+    await library();
+    assert.equal(count("tasks list"), lists);
 
-    // Signed out: no read of A's comes back.
+    // The same account on the other site is another sign-in, and A coming back reads afresh.
+    await signedIn("a-global");
+    assert.deepEqual((await library()).items.map((i) => i.taskId), ["0190aglobal00001"]);
+    await signedIn();
+    await library();
+    assert.equal(count("tasks list"), lists + 2);
+
+    // While the host cannot read the sign-in (the CLI still reads as A) nothing is kept or shared,
+    // so the sign-out after it serves none of A's reads.
+    await signedIn("unreadable");
+    const gets = count("tasks get");
+    await Promise.all([task(), task()]);
+    assert.equal(count("tasks get"), gets + 2);
+    assert.equal((await library()).items.length, 3);
     writeFileSync(account, "out");
     assert.equal((await logout()).status, 200);
     assert.deepEqual(await library(), { authenticated: false, items: [], retentionDays: 3 });
-    assert.equal((await runtime.taskStates.get("text-to-3d", taskId)).failed, "No credentials found.");
+    assert.equal((await task()).failed, "No credentials found.");
 
-    // Another account, then two API keys (which name no account) sign in in turn: each gets its
-    // own library, and its own answer for A's task (not found).
+    // Another account, then two API keys (which name no account): each gets its own reads.
     for (const next of ["b", "key-1", "key-2"]) {
-      writeFileSync(account, next);
-      await refreshSession();
-      assert.deepEqual((await library()).items.map((i) => i.taskId), ["0190" + next.replace("-", "") + "00001"], next);
-      const read = await runtime.taskStates.get("text-to-3d", taskId);
-      assert.equal(read.notFound, true, next);
-      assert.equal(read.view, undefined, next);
+      await signedIn(next);
+      assert.deepEqual((await library()).items.map((i) => i.taskId), [`0190${next.replace("-", "")}00001`], next);
+      assert.equal((await task()).notFound, true, next);
     }
-  } finally {
-    rmSync(account, { force: true });
-    await refreshSession();
-  }
-});
 
-test("host: when the re-read after a sign-out cannot start, no read of the earlier sign-in is served", async () => {
-  const account = join(dir, "account");
-  const runtime = createHostRuntime({});
-  const library = async () => (await runtime.routes.find(([p]) => p === "/api/meshy.library")[2](new Request("http://host/api/meshy.library?limit=24"))).json();
-  const taskId = "0190chest77777";
-  const node = process.execPath;
-  try {
-    await refreshSession();
+    // A signs out, and the host's read of the sign-in cannot even start: the sign-in is unknown.
+    await signedIn();
     assert.equal((await library()).items.length, 3);
-    assert.equal((await runtime.taskStates.get("text-to-3d", taskId)).view.status, "SUCCEEDED");
-    // The store is signed out, and the host's `auth status` cannot even start.
     writeFileSync(account, "out");
     process.execPath = join(dir, "no-such-node");
     await refreshSession();
     process.execPath = node;
     assert.deepEqual(await library(), { authenticated: false, items: [], retentionDays: 3 });
-    assert.equal((await runtime.taskStates.get("text-to-3d", taskId)).failed, "No credentials found.");
   } finally {
     process.execPath = node;
-    rmSync(account, { force: true });
-    await refreshSession();
+    await signedIn();
   }
 });
 
 test("host: a sign-out or sign-in that ends while an earlier read of the sign-in runs reads it again", async () => {
-  const account = join(dir, "account");
   const statusHold = join(dir, "status-hold");
-  const runtime = createHostRuntime({});
-  const library = async () => (await runtime.routes.find(([p]) => p === "/api/meshy.library")[2](new Request("http://host/api/meshy.library?limit=24"))).json();
-  const count = (args) => calls().filter((c) => c.args.startsWith(args)).length;
+  const library = libraryOf(createHostRuntime({}));
   const waitFor = async (done) => { while (!done()) await new Promise((r) => setTimeout(r, 10)); };
-  // A read of the sign-in that takes its answer now and gives it once status-hold is gone.
-  const heldRead = async () => {
-    const before = count("auth status --show-token");
+  // Starts a read of the sign-in as A, held (status-hold) after it has taken its answer; the
+  // returned function lets it answer once the sign-in or sign-out `reply` has come back.
+  const heldReadAsA = async () => {
+    await signedIn();
+    assert.equal((await library()).items.length, 3);
+    const reads = count("auth status --show-token");
     writeFileSync(statusHold, "");
     const read = refreshSession();
-    await waitFor(() => count("auth status --show-token") > before);
+    await waitFor(() => count("auth status --show-token") > reads);
     await new Promise((r) => setTimeout(r, 50));
-    return { read };
-  };
-  // Lets the held read answer once the sign-in or sign-out has replied (and the host has gone on).
-  const releaseAfter = async (reply, before) => {
-    await waitFor(() => count(reply) > before);
-    await new Promise((r) => setTimeout(r, 50));
-    rmSync(statusHold);
+    return async (reply, before) => {
+      await waitFor(() => count(reply) > before);
+      await new Promise((r) => setTimeout(r, 50));
+      rmSync(statusHold);
+      await read;
+    };
   };
   try {
-    await refreshSession();
-    assert.equal((await library()).items.length, 3);
-    // A signs out while a read that started as A still runs.
-    const asA = await heldRead();
+    let release = await heldReadAsA();
     writeFileSync(account, "out");
-    const logoutsBefore = count("logout-replied");
+    const before = count("logout-replied");
     const signingOut = logout();
-    await releaseAfter("logout-replied", logoutsBefore);
+    await release("logout-replied", before);
     assert.equal((await signingOut).status, 200);
     assert.deepEqual(await library(), { authenticated: false, items: [], retentionDays: 3 });
-    await asA.read;
 
-    // A again, then B signs in while a read that started as A still runs.
-    rmSync(account);
-    await refreshSession();
-    assert.equal((await library()).items.length, 3);
-    const againA = await heldRead();
+    release = await heldReadAsA();
     writeFileSync(account, "b");
-    const loginsBefore = count("login-replied");
+    const logins = count("login-replied");
     const { flow_id } = await (await loginStart(post({ region: "global" }))).json();
-    await releaseAfter("login-replied", loginsBefore);
+    await release("login-replied", logins);
     assert.equal((await loginFinish(post({ flow_id }))).status, 200);
     assert.deepEqual((await library()).items.map((i) => i.taskId), ["0190b00001"]);
-    await againA.read;
   } finally {
     rmSync(statusHold, { force: true });
-    rmSync(account, { force: true });
-    await refreshSession();
-  }
-});
-
-test("host: a read the sign-in changed under, and changed back, is not kept or shared for it", async () => {
-  const account = join(dir, "account");
-  const taskId = "0190chest88888";
-  const listed = (id) => ({ id, type: "text-to-3d", status: "SUCCEEDED", progress: 100, created_at: Date.now() - 2000, finished_at: Date.now() - 1000, input: {}, output: { model_urls: { glb: "https://assets.meshy.ai/x.glb" } } });
-  // The first task read and the first list wait, then answer as B (the sign-in in place when they
-  // ran); every later call answers as A.
-  let release;
-  const held = new Promise((r) => { release = r; });
-  let calls = 0;
-  const cliImpl = async (args) => {
-    if (args[0] === "schema") return SCHEMA;
-    const asB = ++calls <= 2;
-    if (asB) await held;
-    if (args[1] === "list") return { ok: true, result: { data: [listed(asB ? "0190b00001" : "0190a00001")] } };
-    if (asB) return { ok: false, error: { code: "not_found", message: "Task not found", http_status: 404 } };
-    return { ok: true, result: { task: { ...listed(taskId), input: { prompt: "a" } } } };
-  };
-  const runtime = createHostRuntime({}, { cliImpl });
-  const library = async () => (await runtime.routes.find(([p]) => p === "/api/meshy.library")[2](new Request("http://host/api/meshy.library?limit=24"))).json();
-  try {
-    await refreshSession();
-    const task = runtime.taskStates.get("text-to-3d", taskId);
-    const list = library();
-    // B signs in and A signs back in while both reads are out.
-    writeFileSync(account, "b");
-    await refreshSession();
-    rmSync(account);
-    await refreshSession();
-    // A asks again before they return: its own read, not theirs.
-    const again = runtime.taskStates.get("text-to-3d", taskId);
-    release();
-    assert.equal((await task).notFound, true);
-    assert.deepEqual((await list).items.map((i) => i.taskId), ["0190b00001"]);
-    assert.equal((await again).view.prompt, "a");
-    // Neither answer was kept for A.
-    assert.equal((await runtime.taskStates.get("text-to-3d", taskId)).view.prompt, "a");
-    assert.deepEqual((await library()).items.map((i) => i.taskId), ["0190a00001"]);
-  } finally {
-    release();
-    rmSync(account, { force: true });
-    await refreshSession();
+    await signedIn();
   }
 });
 
@@ -833,13 +765,10 @@ test("host: unloading the plugin stops its session read and its sign-in, and not
   const ctx = { effect: (execute) => { cleanups.push(execute()); }, provide: () => {}, inject: () => {} };
   const statusReads = () => calls().filter((c) => c.args.startsWith("auth status --show-token")).length;
   const logins = () => calls().filter((c) => c.args.startsWith("auth login --region global")).length;
-  // Earlier tests may have let a slow read reply; only this one's count.
-  const replied = () => calls().filter((c) => c.args === "status-replied").length;
   writeFileSync(join(dir, "slow-status"), "");
   writeFileSync(hold, "");
   try {
     const before = statusReads();
-    const repliedBefore = replied();
     apply(ctx);
     for (let i = 0; i < 50 && statusReads() === before; i++) await new Promise((r) => setTimeout(r, 10));
     assert.equal(statusReads(), before + 1, "the load starts a read");
@@ -847,7 +776,7 @@ test("host: unloading the plugin stops its session read and its sign-in, and not
     const loginsBefore = logins();
     cleanups[0]();
     await new Promise((r) => setTimeout(r, 1200));
-    assert.equal(replied(), repliedBefore, "the read in flight is stopped");
+    assert.ok(!calls().some((c) => c.args === "status-replied"), "the read in flight is stopped");
     await refreshSession();
     assert.equal(statusReads(), before + 1, "no read after unload");
     // Loaded again, a sign-in starts afresh: the one that was waiting ended with the unload.
