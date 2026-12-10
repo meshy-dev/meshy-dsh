@@ -46,6 +46,10 @@ if (args.startsWith("auth status --show-token") && fs.existsSync(${JSON.stringif
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 800);
   fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ args: "status-replied" }) + "\\n");
 }
+// A read of the sign-in that has taken its answer waits while status-hold exists.
+if (args.startsWith("auth status --show-token")) {
+  while (fs.existsSync(${JSON.stringify(join(dir, "status-hold"))})) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+}
 if (args === "--version") process.stdout.write("1.0.1\\n");
 else if (args === "schema --format json --no-update-check") process.stdout.write(${JSON.stringify(JSON.stringify(SCHEMA))});
 else if (who === "out" && (args.startsWith("auth status") || argv[0] === "tasks")) {
@@ -89,11 +93,17 @@ else if (argv[0] === "auth" && argv[1] === "login") {
     if (fs.existsSync(${JSON.stringify(join(dir, "login-expire"))})) {
       out({ ok: false, command: "auth.login", result: null, error: { code: "auth", message: "The login was not approved in time: its code expired." } });
       process.exitCode = 3;
-    } else out({ ok: true, command: "auth.login", result: { status: "logged_in", profile: "default", kind: "oauth", credential: "eyJhbGci….sig" } });
+    } else {
+      out({ ok: true, command: "auth.login", result: { status: "logged_in", profile: "default", kind: "oauth", credential: "eyJhbGci….sig" } });
+      fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ args: "login-replied" }) + "\\n");
+    }
   };
   setTimeout(poll, 50);
 }
-else if (args.startsWith("auth logout")) out({ ok: true, command: "auth.logout", result: { status: "removed", profile: "default", revoked: ["default"] } });
+else if (args.startsWith("auth logout")) {
+  out({ ok: true, command: "auth.logout", result: { status: "removed", profile: "default", revoked: ["default"] } });
+  fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ args: "logout-replied" }) + "\\n");
+}
 else if (argv[0] === "tasks" && argv[1] === "get" && argv[2].includes("missing")) {
   out({ ok: false, command: "tasks.get", result: null, error: { code: "not_found", message: "GET /v2/tasks/" + argv[2] + " returned 404: Task not found", http_status: 404 } });
   process.exitCode = 5;
@@ -517,6 +527,60 @@ test("host: when the re-read after a sign-out cannot start, no read of the earli
   }
 });
 
+test("host: a sign-out or sign-in that ends while an earlier read of the sign-in runs reads it again", async () => {
+  const account = join(dir, "account");
+  const statusHold = join(dir, "status-hold");
+  const runtime = createHostRuntime({});
+  const library = async () => (await runtime.routes.find(([p]) => p === "/api/meshy.library")[2](new Request("http://host/api/meshy.library?limit=24"))).json();
+  const count = (args) => calls().filter((c) => c.args.startsWith(args)).length;
+  const waitFor = async (done) => { while (!done()) await new Promise((r) => setTimeout(r, 10)); };
+  // A read of the sign-in that takes its answer now and gives it once status-hold is gone.
+  const heldRead = async () => {
+    const before = count("auth status --show-token");
+    writeFileSync(statusHold, "");
+    const read = refreshSession();
+    await waitFor(() => count("auth status --show-token") > before);
+    await new Promise((r) => setTimeout(r, 50));
+    return { read };
+  };
+  // Lets the held read answer once the sign-in or sign-out has replied (and the host has gone on).
+  const releaseAfter = async (reply, before) => {
+    await waitFor(() => count(reply) > before);
+    await new Promise((r) => setTimeout(r, 50));
+    rmSync(statusHold);
+  };
+  try {
+    await refreshSession();
+    assert.equal((await library()).items.length, 3);
+    // A signs out while a read that started as A still runs.
+    const asA = await heldRead();
+    writeFileSync(account, "out");
+    const logoutsBefore = count("logout-replied");
+    const signingOut = logout();
+    await releaseAfter("logout-replied", logoutsBefore);
+    assert.equal((await signingOut).status, 200);
+    assert.deepEqual(await library(), { authenticated: false, items: [], retentionDays: 3 });
+    await asA.read;
+
+    // A again, then B signs in while a read that started as A still runs.
+    rmSync(account);
+    await refreshSession();
+    assert.equal((await library()).items.length, 3);
+    const againA = await heldRead();
+    writeFileSync(account, "b");
+    const loginsBefore = count("login-replied");
+    const { flow_id } = await (await loginStart(post({ region: "global" }))).json();
+    await releaseAfter("login-replied", loginsBefore);
+    assert.equal((await loginFinish(post({ flow_id }))).status, 200);
+    assert.deepEqual((await library()).items.map((i) => i.taskId), ["0190b00001"]);
+    await againA.read;
+  } finally {
+    rmSync(statusHold, { force: true });
+    rmSync(account, { force: true });
+    await refreshSession();
+  }
+});
+
 test("host: a read the sign-in changed under, and changed back, is not kept or shared for it", async () => {
   const account = join(dir, "account");
   const taskId = "0190chest88888";
@@ -769,10 +833,13 @@ test("host: unloading the plugin stops its session read and its sign-in, and not
   const ctx = { effect: (execute) => { cleanups.push(execute()); }, provide: () => {}, inject: () => {} };
   const statusReads = () => calls().filter((c) => c.args.startsWith("auth status --show-token")).length;
   const logins = () => calls().filter((c) => c.args.startsWith("auth login --region global")).length;
+  // Earlier tests may have let a slow read reply; only this one's count.
+  const replied = () => calls().filter((c) => c.args === "status-replied").length;
   writeFileSync(join(dir, "slow-status"), "");
   writeFileSync(hold, "");
   try {
     const before = statusReads();
+    const repliedBefore = replied();
     apply(ctx);
     for (let i = 0; i < 50 && statusReads() === before; i++) await new Promise((r) => setTimeout(r, 10));
     assert.equal(statusReads(), before + 1, "the load starts a read");
@@ -780,7 +847,7 @@ test("host: unloading the plugin stops its session read and its sign-in, and not
     const loginsBefore = logins();
     cleanups[0]();
     await new Promise((r) => setTimeout(r, 1200));
-    assert.ok(!calls().some((c) => c.args === "status-replied"), "the read in flight is stopped");
+    assert.equal(replied(), repliedBefore, "the read in flight is stopped");
     await refreshSession();
     assert.equal(statusReads(), before + 1, "no read after unload");
     // Loaded again, a sign-in starts afresh: the one that was waiting ended with the unload.
