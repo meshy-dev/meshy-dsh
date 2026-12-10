@@ -221,10 +221,11 @@ test("tools: a paid command asks first, with the agent's estimate, its source an
 
 test("tools: the approval shows the balance of the account the command runs as, or none when that is unclear", async () => {
   const { meshy, approvals, runs, exec } = harness({ approvalOutcome: "rejected" });
-  for (const args of [["make", "a red fox", "--profile", "other"], ["make", "a red fox", "--profile=other"], ["make", "a red fox"], ["make", "a red fox", "--profile", "a", "--profile=b"], ["make", "a red fox", "--title", "--profile", "other"]]) {
+  for (const args of [["make", "a red fox", "--profile", "other"], ["make", "a red fox", "--profile=other"], ["make", "a red fox"], ["make", "a red fox", "--profile", "a", "--profile=b"], ["make", "a red fox", "--title", "--profile", "other"], ["make", "a red fox", "-oout", "--profile", "other"]]) {
     await assert.rejects(meshy.execute({ args }, exec()), /The user declined/);
   }
-  assert.deepEqual(approvals.map((a) => a.displayReason.en.match(/Balance: (\d+) credits/)?.[1] ?? null), ["17", "17", "420", null, null]);
+  // An attached `-o<dir>` carries its own value, so the profile after it is clear.
+  assert.deepEqual(approvals.map((a) => a.displayReason.en.match(/Balance: (\d+) credits/)?.[1] ?? null), ["17", "17", "420", null, null, "17"]);
   assert.equal(runs.length, 0);
 });
 
