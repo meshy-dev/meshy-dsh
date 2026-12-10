@@ -51,15 +51,21 @@ if (args.startsWith("auth status --show-token") && fs.existsSync(${JSON.stringif
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 800);
   fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ args: "status-replied" }) + "\\n");
 }
-// A read of the sign-in, a task or the library, once it has taken who is signed in, waits while its
-// hold exists (a task hold naming a task holds that task only).
+// A read of the sign-in, a task, the library or the balance (a renewal), once it has taken who is
+// signed in, waits while its hold exists (a task hold naming a task holds that task only).
 const heldBy = args.startsWith("auth status --show-token") ? ${JSON.stringify(join(dir, "status-hold"))}
+  : argv[0] === "balance" ? ${JSON.stringify(join(dir, "balance-hold"))}
   : argv[0] === "tasks" ? { get: ${JSON.stringify(join(dir, "task-hold"))}, list: ${JSON.stringify(join(dir, "list-hold"))} }[argv[1]] : null;
 const holding = () => { try { return [argv[2], ""].includes(fs.readFileSync(heldBy, "utf8")); } catch { return false; } };
 if (heldBy && holding()) fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ args: "held as " + who }) + "\\n");
 while (heldBy && holding()) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
 if (args === "--version") process.stdout.write("1.0.1\\n");
 else if (args === "schema --format json --no-update-check") process.stdout.write(${JSON.stringify(JSON.stringify(SCHEMA))});
+// The API refuses the token named in token-refused (as it may an old one a renewal replaced).
+else if (argv[0] === "tasks" && fs.existsSync(${JSON.stringify(join(dir, "token-refused"))}) && fs.readFileSync(${JSON.stringify(join(dir, "token-refused"))}, "utf8") === process.env.DSH_MESHY_CREDENTIAL) {
+  out({ ok: false, command: argv.slice(0, 2).join("."), result: null, error: { code: "auth", message: "The API refused the credential.", http_status: 401 } });
+  process.exitCode = 3;
+}
 else if (who === "out" && (args.startsWith("auth status") || argv[0] === "tasks")) {
   out({ ok: false, command: argv.slice(0, 2).join("."), result: args.startsWith("auth status") ? { authenticated: false, credentials_file: ${JSON.stringify(join(store, "credentials.v2.json"))}, profiles: [], active_profile: null } : null, error: { code: "auth", message: "No credentials found." } });
   process.exitCode = 3;
@@ -267,6 +273,69 @@ test("host: a token that expired unrenewed is handed over to neither a shell nor
   } finally {
     rmSync(join(dir, "expires-at"), { force: true });
     rmSync(join(dir, "renewed"), { force: true });
+    await refreshSession();
+  }
+});
+
+test("host: a read refused for the token a renewal is replacing is read again with the new one; a refusal is not kept", async () => {
+  const refused = join(dir, "token-refused");
+  const balanceHold = join(dir, "balance-hold");
+  const runtime = createHostRuntime({});
+  const waitFor = async (done) => {
+    for (let i = 0; !done(); i++) {
+      if (i > 500) throw new Error("the fake CLI never got there");
+      await new Promise((r) => setTimeout(r, 10));
+    }
+  };
+  // Resolves once the host's next `tasks list` child has closed and the host has gone on as far as
+  // it can without another process.
+  const spawn = childProcess.spawn;
+  let listed = null;
+  let statusReads = 0;
+  childProcess.spawn = (cmd, argv, opts) => {
+    const child = spawn(cmd, argv, opts);
+    if (argv.join(" ").includes("auth status --show-token")) statusReads++;
+    if (listed && argv.join(" ").includes("tasks list")) child.on("close", setImmediate.bind(null, listed));
+    return child;
+  };
+  syncBuiltinESMExports();
+  await refreshSession();
+  try {
+    // Due in five minutes and 200ms: the renewal starts 200ms on (whenever the last one was), and
+    // is held before it stores the new token while the API already refuses the old one.
+    writeFileSync(join(dir, "expires-at"), String(Date.now() + 5 * 60_000 + 200));
+    writeFileSync(balanceHold, "");
+    const renewals = count("balance get");
+    await refreshSession();
+    await waitFor(() => count("balance get") > renewals);
+    writeFileSync(refused, "eyJhbGci.host-session.sig");
+    const closed = new Promise((resolve) => { listed = resolve; });
+    const reading = runtime.library.list({ refresh: true });
+    const reads = statusReads;
+    await closed;
+    listed = null;
+    assert.equal(statusReads, reads, "the session is read again only once the renewal is done");
+    rmSync(balanceHold);
+    assert.equal((await reading).items.length, 3);
+
+    // Another process renewed the stored login and no renewal runs here: the session is read again.
+    rmSync(join(dir, "renewed"));
+    await refreshSession();
+    writeFileSync(join(dir, "renewed"), "");
+    writeFileSync(refused, "eyJhbGci.host-session.sig");
+    assert.equal((await runtime.library.list({ limit: 7, refresh: true })).items.length, 3);
+
+    // Refused with no renewal to wait for: signed out this once, and the next read is A's again.
+    writeFileSync(refused, "eyJhbGci.renewed.sig");
+    const tried = count("tasks list");
+    assert.equal((await runtime.library.list({ limit: 5, refresh: true })).authenticated, false);
+    assert.equal(count("tasks list"), tried + 1, "the same token is not tried again");
+    rmSync(refused);
+    assert.equal((await runtime.library.list({ limit: 5 })).items.length, 3);
+  } finally {
+    childProcess.spawn = spawn;
+    syncBuiltinESMExports();
+    for (const f of [refused, balanceHold, join(dir, "expires-at"), join(dir, "renewed")]) rmSync(f, { force: true });
     await refreshSession();
   }
 });
@@ -515,7 +584,10 @@ test("host: after a sign-out, or a sign-in to another account, site or API key, 
     assert.equal((await library()).items.length, 3);
     writeFileSync(account, "out");
     assert.equal((await logout()).status, 200);
+    // Signed out, a read refused goes out with no token, so the session is not read again for it.
+    const statuses = count("auth status --show-token");
     assert.deepEqual(await library(), { authenticated: false, items: [], retentionDays: 3 });
+    assert.equal(count("auth status --show-token"), statuses);
     assert.equal((await task()).failed, "No credentials found.");
 
     // Another account, then two API keys (which name no account): each gets its own reads.
