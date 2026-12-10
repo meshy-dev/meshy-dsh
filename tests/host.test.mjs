@@ -31,9 +31,12 @@ const args = argv.join(" ");
 fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ args, apiKey: process.env.MESHY_API_KEY ?? null, host: process.env.DSH_MESHY_CREDENTIAL ?? null, stateDir: process.env.DSH_MESHY_STATE_DIR ?? null }) + "\\n");
 const out = (o) => process.stdout.write(JSON.stringify({ schema_version: "meshy.cli/v2", ...o }));
 const apiKey = fs.existsSync(${JSON.stringify(join(dir, "api-key-login"))});
-// Which sign-in the credentials file holds: account A (the default), "out", "unreadable" (A, but
-// auth status fails), or one of these others.
-const who = fs.existsSync(${JSON.stringify(join(dir, "account"))}) ? fs.readFileSync(${JSON.stringify(join(dir, "account"))}, "utf8") : "a";
+// Which sign-in this call reads with: one a host handed over (DSH_MESHY_CREDENTIAL, on its site),
+// as the CLI takes it before the credentials file; else the one the file holds: account A (the
+// default), "out", "unreadable" (A, but auth status fails), or one of these others.
+const handed = { "eyJhbGci.host-session.sig": "a", "eyJhbGci.renewed.sig": "a", "eyJhbGci.account-b.sig": "b", msy_key_one: "key-1", msy_key_two: "key-2" }[process.env.DSH_MESHY_CREDENTIAL];
+const who = handed === "a" && process.env.DSH_MESHY_REGION === "global" ? "a-global"
+  : handed ?? (fs.existsSync(${JSON.stringify(join(dir, "account"))}) ? fs.readFileSync(${JSON.stringify(join(dir, "account"))}, "utf8") : "a");
 const other = {
   b: { kind: "oauth", token: "eyJhbGci.account-b.sig", subject: "user-b", site: "cn" },
   "a-global": { kind: "oauth", token: "eyJhbGci.host-session.sig", subject: "user-9", site: "ai" },
@@ -246,6 +249,21 @@ test("host: a stored sign-in is renewed with the free balance read before its to
     assert.equal(renewals(), before + 1);
     for (let i = 0; i < 50 && shellFacts(execution).DSH_MESHY_CREDENTIAL !== "eyJhbGci.renewed.sig"; i++) await new Promise((r) => setTimeout(r, 20));
     assert.equal(shellFacts(execution).DSH_MESHY_CREDENTIAL, "eyJhbGci.renewed.sig");
+  } finally {
+    rmSync(join(dir, "expires-at"), { force: true });
+    rmSync(join(dir, "renewed"), { force: true });
+    await refreshSession();
+  }
+});
+
+test("host: a token that expired unrenewed is handed over to neither a shell nor the host's own reads", async () => {
+  writeFileSync(join(dir, "expires-at"), String(Date.now() - 1000));
+  try {
+    await refreshSession();
+    // Each asks for a renewal and goes out without the token; the CLI reads the stored login.
+    assert.equal(shellFacts(execution).DSH_MESHY_CREDENTIAL, undefined);
+    await createHostRuntime({}).library.list({ refresh: true });
+    assert.equal(calls().filter((c) => c.args.startsWith("tasks list")).at(-1).host, null);
   } finally {
     rmSync(join(dir, "expires-at"), { force: true });
     rmSync(join(dir, "renewed"), { force: true });
@@ -583,8 +601,8 @@ test("host: what was being read while the sign-in changed is answered for the si
     assert.equal((await loginFinish(post({ flow_id }))).status, 200);
     assert.deepEqual((await library()).items.map((i) => i.taskId), ["0190b00001"]);
 
-    // A task read asked for under A runs once the store is signed out and ends after the host has
-    // seen the sign-out: it is read again, signed out, and does not fall back on A's view.
+    // A task read asked for under A that ends after the host has seen a sign-out is read again,
+    // signed out, and does not fall back on A's view.
     await signedIn();
     assert.equal((await task()).view.status, "SUCCEEDED");
     writeFileSync(account, "out");
@@ -592,15 +610,35 @@ test("host: what was being read while the sign-in changed is answered for the si
     assert.equal((await logout()).status, 200);
     assert.equal((await release()).view, undefined);
 
-    // A task read the CLI began as B, answering once A is back, is read again as A (A came back as
-    // a new turn of the sign-in) and kept for A.
+    // The credentials file holds B while the host has not read it (nothing watches it here): the
+    // host's reads still go out as A, the sign-in it read, so what is kept for A is A's.
     await signedIn();
     writeFileSync(account, "b");
-    release = await held(taskHold, () => task());
-    await signedIn("b");
+    assert.equal((await runtime.library.list({ refresh: true })).items.length, 3);
+    assert.equal((await task({ fresh: true })).view.status, "SUCCEEDED");
     await signedIn();
-    assert.equal((await release()).view.status, "SUCCEEDED");
-    assert.equal((await task()).view.status, "SUCCEEDED");
+    assert.equal((await library()).items.length, 3);
+
+    // Studio's batch of three tasks, two CLI calls at a time: the third waits for its turn while
+    // the host moves from A to B and back to A, goes out as B, and answers once A is back. A came
+    // back as a new turn, so the batch, read again, reads it as A rather than keep B's 404.
+    const ws4 = join(dir, "workspace-queue");
+    mkdirSync(join(ws4, ".meshy", "operations"), { recursive: true });
+    const ids = ["0190chest88880", "0190chest88881", "0190chest88882"];
+    for (const [i, taskId] of ids.entries()) {
+      writeFileSync(join(ws4, ".meshy", "operations", `op-${i}.json`), JSON.stringify({ schema_version: 1, operation_id: `op-${i}`, resource: "text-to-3d", state: "accepted", task_id: taskId, started_at: new Date(Date.now() - i * 1000).toISOString(), api_origin: "https://api.meshy.cn" }));
+    }
+    const batch = createHostRuntime({ sessions: new Map([["sess-4", { header: { id: "sess-4", cwd: ws4, createdAt: 0 } }]]) }).routes.find(([p]) => p === "/api/meshy.tasks")[2];
+    await signedIn();
+    const heldAsA = count("held as a");
+    release = await held(taskHold, async () => (await batch(new Request("http://host/api/meshy.tasks?session=sess-4"))).json());
+    await waitFor(() => count("held as a") >= heldAsA + 2);
+    await signedIn("b");
+    const heldAsB = count("held as b");
+    writeFileSync(taskHold, ids[2]);
+    await waitFor(() => count("held as b") > heldAsB);
+    await signedIn();
+    assert.deepEqual((await release()).tasks.map((t) => t.status), ["SUCCEEDED", "SUCCEEDED", "SUCCEEDED"]);
 
     // The library page's request that was reading as A when B signed in answers with B's rows.
     release = await held(listHold, () => library());
