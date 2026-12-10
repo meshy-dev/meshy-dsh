@@ -33,7 +33,8 @@
   the active sign-in reads of it, if it can; if neither can, it no longer shows what the profile
   read before.
 - A task the Meshy API no longer knows leaves each GLB or 3MF it saved that is still in the
-  workspace in the Studio as a file it opens.
+  workspace in the Studio as a file it opens. A chat card whose own file was deleted no longer
+  opens; the task's other saved models stay in the grid.
 
 ## [0.5.1] - 2026-12-10
 
