@@ -47,7 +47,10 @@ function harness({ approvalOutcome = "allowed-once", hasApproval = true, jobs = 
   const approvals = [];
   const runs = [];
   const cli = withSchema(async (argv, opts) => {
-    if (argv[0] === "balance" && argv[1] === "get") return { ok: true, result: { balance: 420, monthly_credits: 0, permanent_credits: 420, monthly_resets_at: null } };
+    if (argv[0] === "balance" && argv[1] === "get") {
+      const balance = argv.includes("--profile") ? (argv[argv.indexOf("--profile") + 1] === "other" ? 17 : 0) : 420;
+      return { ok: true, result: { balance, monthly_credits: 0, permanent_credits: balance, monthly_resets_at: null } };
+    }
     runs.push({ argv, opts });
     if (outcome) return outcome(argv, opts);
     return { ok: true, command: argv.slice(0, 2).join(" "), result: { echoed: argv } };
@@ -214,6 +217,15 @@ test("tools: a paid command asks first, with the agent's estimate, its source an
   assert.equal(runs.length, 1);
   // A create returns once the task is accepted: it runs inside the call.
   assert.equal(runs[0].opts.stream, false);
+});
+
+test("tools: the approval shows the balance of the account the command runs as, or none when that is unclear", async () => {
+  const { meshy, approvals, runs, exec } = harness({ approvalOutcome: "rejected" });
+  for (const args of [["make", "a red fox", "--profile", "other"], ["make", "a red fox", "--profile=other"], ["make", "a red fox"], ["make", "a red fox", "--profile", "a", "--profile=b"], ["make", "a red fox", "--title", "--profile", "other"]]) {
+    await assert.rejects(meshy.execute({ args }, exec()), /The user declined/);
+  }
+  assert.deepEqual(approvals.map((a) => a.displayReason.en.match(/Balance: (\d+) credits/)?.[1] ?? null), ["17", "17", "420", null, null]);
+  assert.equal(runs.length, 0);
 });
 
 test("tools: without an estimate the dialog says the price is unknown and the actual charge applies", async () => {

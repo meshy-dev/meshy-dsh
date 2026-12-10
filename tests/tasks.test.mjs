@@ -305,7 +305,12 @@ test("tasks: createLibraryReader reads one page of tasks, keeps the library's ro
   assert.deepEqual(legacy.items.map((i) => [i.taskId, i.resource]), [["0190lib0000001", "rig"]]);
 
   // A list the CLI could not read is an error, not an empty account, and is not cached.
-  for (const out of [{ ok: false, error: { code: "server", message: "GET /v2/tasks returned 503" } }, { ok: true, result: {} }]) {
+  for (const out of [
+    { ok: false, error: { code: "server", message: "GET /v2/tasks returned 503" } },
+    { ok: true, result: {} },
+    // A sign-in without this route's permission is a failed read, not a signed-out account.
+    { ok: false, error: { code: "server", message: "GET /v2/tasks returned 403: the credential lacks task:task:read (scope_not_granted)", http_status: 403 } },
+  ]) {
     failing = out;
     await assert.rejects(() => reader.list({ limit: 5 }), (err) => err.statusCode === 502);
   }
