@@ -612,6 +612,23 @@ test("host: what was being read while the sign-in changed is answered for the si
     assert.equal((await logout()).status, 200);
     assert.equal((await release()).view, undefined);
 
+    // A library request made while the sign-in could not be read (the CLI still reads as A) answers
+    // signed out once the plugin has signed out, though the host never knew who was signed in.
+    await signedIn("unreadable");
+    release = await held(listHold, () => library());
+    writeFileSync(account, "out");
+    assert.equal((await logout()).status, 200);
+    assert.deepEqual(await release(), { authenticated: false, items: [], retentionDays: 3 });
+
+    // A sign-out after which the CLI reads with another profile of the same account and site is
+    // the same sign-in: what was kept for it stays.
+    await signedIn();
+    await library();
+    const lists = count("tasks list");
+    assert.equal((await logout()).status, 200);
+    await library();
+    assert.equal(count("tasks list"), lists);
+
     // Studio's rows of a chat on the cn site, read as A while A signs in on the other site: the
     // whole batch is read again there, where those tasks are not read (nor the held one again).
     const ws3 = join(dir, "workspace-switch");
