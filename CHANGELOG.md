@@ -5,9 +5,10 @@
 ### Fixed
 
 - After you sign out, or sign in to another account, the other site or with another API key, the
-  Meshy page's recent generations and the Studio's tasks no longer show what the previous sign-in
-  read. The plugin keeps those reads (for one minute and up to ten minutes) per sign-in, and does
-  not keep one that ran while the sign-in changed.
+  plugin no longer answers the Meshy page's recent generations or the Studio's task reads from what
+  it kept for the previous sign-in. It keeps those reads (for one minute and up to ten minutes) per
+  sign-in, keeps none while it cannot tell which sign-in is in place, and does not keep a read that
+  ran while the sign-in changed.
 
 ## [0.5.0] - 2026-12-10
 

@@ -420,6 +420,15 @@ test("tasks: library and task reads are kept per account, and a read the sign-in
   who = "a";
   assert.equal((await states.get("text-to-3d", "0190chest00003")).view.prompt, "a");
   assert.deepEqual((await reader.list({ limit: 5 })).items.map((i) => i.taskId), ["0190lista00001"]);
+
+  // No sign-in known: every ask reads, even two at once.
+  who = null;
+  const known = calls.length;
+  await Promise.all([states.get("text-to-3d", "0190chest00004"), states.get("text-to-3d", "0190chest00004")]);
+  await states.get("text-to-3d", "0190chest00004");
+  await reader.list();
+  await reader.list();
+  assert.equal(calls.length, known + 5);
 });
 
 test("tasks: listModels walks workspace boundedly, includes .meshy/models, skips node_modules and symlinks", async () => {

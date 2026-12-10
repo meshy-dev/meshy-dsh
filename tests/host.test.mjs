@@ -29,7 +29,8 @@ const args = argv.join(" ");
 fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ args, apiKey: process.env.MESHY_API_KEY ?? null, host: process.env.DSH_MESHY_CREDENTIAL ?? null, stateDir: process.env.DSH_MESHY_STATE_DIR ?? null }) + "\\n");
 const out = (o) => process.stdout.write(JSON.stringify({ schema_version: "meshy.cli/v2", ...o }));
 const apiKey = fs.existsSync(${JSON.stringify(join(dir, "api-key-login"))});
-// Which sign-in the credentials file holds: account A (the default), "out", or one of these others.
+// Which sign-in the credentials file holds: account A (the default), "out", "unreadable" (A, but
+// auth status fails), or one of these others.
 const who = fs.existsSync(${JSON.stringify(join(dir, "account"))}) ? fs.readFileSync(${JSON.stringify(join(dir, "account"))}, "utf8") : "a";
 const other = {
   b: { kind: "oauth", token: "eyJhbGci.account-b.sig", subject: "user-b", site: "cn" },
@@ -50,6 +51,11 @@ else if (args === "schema --format json --no-update-check") process.stdout.write
 else if (who === "out" && (args.startsWith("auth status") || argv[0] === "tasks")) {
   out({ ok: false, command: argv.slice(0, 2).join("."), result: args.startsWith("auth status") ? { authenticated: false, credentials_file: ${JSON.stringify(join(store, "credentials.v2.json"))}, profiles: [], active_profile: null } : null, error: { code: "auth", message: "No credentials found." } });
   process.exitCode = 3;
+}
+else if (who === "unreadable" && args.startsWith("auth status")) {
+  // The store cannot be read for a moment; the CLI still runs other commands with A's sign-in.
+  out({ ok: false, command: "auth.status", result: null, error: { code: "internal", message: "the credentials store could not be read" } });
+  process.exitCode = 1;
 }
 else if (other && args.startsWith("auth status --show-token")) out({ ok: true, command: "auth.status", result: { authenticated: true, source: "file", kind: other.kind, profile: "default", credential: "…", token: other.token, subject: other.subject, expires_at: other.kind === "oauth" ? Date.now() + 3600000 : null, base_url: "https://api.meshy." + other.site + "/openapi/v2", credentials_file: ${JSON.stringify(join(store, "credentials.v2.json"))}, profiles: ["default"], active_profile: "default" } });
 else if (other && argv[0] === "tasks" && argv[1] === "get" && argv[2] !== own) {
@@ -444,15 +450,30 @@ test("host: after a sign-out, or a sign-in to another account, site or API key, 
     assert.deepEqual((await library()).items.map((i) => i.resource), ["text-to-3d", "image-to-3d", "retexture"]);
     assert.equal((await runtime.taskStates.get("text-to-3d", taskId)).view.status, "SUCCEEDED");
 
+    // A signs in on the other site: the same account there is another sign-in.
+    writeFileSync(account, "a-global");
+    await refreshSession();
+    assert.deepEqual((await library()).items.map((i) => i.taskId), ["0190aglobal00001"]);
+    assert.equal((await runtime.taskStates.get("text-to-3d", taskId)).notFound, true);
+    rmSync(account);
+    await refreshSession();
+
+    // For a moment the host cannot read the sign-in (the CLI still reads as A), then A signs out:
+    // what was read in that moment is not kept for the signed-out state either.
+    writeFileSync(account, "unreadable");
+    await refreshSession();
+    assert.equal((await library()).items.length, 3);
+    assert.equal((await runtime.taskStates.get("text-to-3d", taskId)).view.status, "SUCCEEDED");
+
     // Signed out: no read of A's comes back.
     writeFileSync(account, "out");
     assert.equal((await logout()).status, 200);
     assert.deepEqual(await library(), { authenticated: false, items: [], retentionDays: 3 });
     assert.equal((await runtime.taskStates.get("text-to-3d", taskId)).failed, "No credentials found.");
 
-    // Another account, A on the other site, then two API keys (which name no account) sign in in
-    // turn: each gets its own library, and its own answer for A's task (not found).
-    for (const next of ["b", "a-global", "key-1", "key-2"]) {
+    // Another account, then two API keys (which name no account) sign in in turn: each gets its
+    // own library, and its own answer for A's task (not found).
+    for (const next of ["b", "key-1", "key-2"]) {
       writeFileSync(account, next);
       await refreshSession();
       assert.deepEqual((await library()).items.map((i) => i.taskId), ["0190" + next.replace("-", "") + "00001"], next);
@@ -461,6 +482,50 @@ test("host: after a sign-out, or a sign-in to another account, site or API key, 
       assert.equal(read.view, undefined, next);
     }
   } finally {
+    rmSync(account, { force: true });
+    await refreshSession();
+  }
+});
+
+test("host: a read the sign-in changed under, and changed back, is not kept or shared for it", async () => {
+  const account = join(dir, "account");
+  const taskId = "0190chest88888";
+  const listed = (id) => ({ id, type: "text-to-3d", status: "SUCCEEDED", progress: 100, created_at: Date.now() - 2000, finished_at: Date.now() - 1000, input: {}, output: { model_urls: { glb: "https://assets.meshy.ai/x.glb" } } });
+  // The first task read and the first list wait, then answer as B (the sign-in in place when they
+  // ran); every later call answers as A.
+  let release;
+  const held = new Promise((r) => { release = r; });
+  let calls = 0;
+  const cliImpl = async (args) => {
+    if (args[0] === "schema") return SCHEMA;
+    const asB = ++calls <= 2;
+    if (asB) await held;
+    if (args[1] === "list") return { ok: true, result: { data: [listed(asB ? "0190b00001" : "0190a00001")] } };
+    if (asB) return { ok: false, error: { code: "not_found", message: "Task not found", http_status: 404 } };
+    return { ok: true, result: { task: { ...listed(taskId), input: { prompt: "a" } } } };
+  };
+  const runtime = createHostRuntime({}, { cliImpl });
+  const library = async () => (await runtime.routes.find(([p]) => p === "/api/meshy.library")[2](new Request("http://host/api/meshy.library?limit=24"))).json();
+  try {
+    await refreshSession();
+    const task = runtime.taskStates.get("text-to-3d", taskId);
+    const list = library();
+    // B signs in and A signs back in while both reads are out.
+    writeFileSync(account, "b");
+    await refreshSession();
+    rmSync(account);
+    await refreshSession();
+    // A asks again before they return: its own read, not theirs.
+    const again = runtime.taskStates.get("text-to-3d", taskId);
+    release();
+    assert.equal((await task).notFound, true);
+    assert.deepEqual((await list).items.map((i) => i.taskId), ["0190b00001"]);
+    assert.equal((await again).view.prompt, "a");
+    // Neither answer was kept for A.
+    assert.equal((await runtime.taskStates.get("text-to-3d", taskId)).view.prompt, "a");
+    assert.deepEqual((await library()).items.map((i) => i.taskId), ["0190a00001"]);
+  } finally {
+    release();
     rmSync(account, { force: true });
     await refreshSession();
   }
