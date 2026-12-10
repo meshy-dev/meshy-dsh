@@ -54,7 +54,7 @@ shell, and the plugin does not pass it on either.
   `tasks stream`, so its card shows progress. If a wait gives up, the task keeps running on Meshy
   and the agent follows it again (a Creative Lab stage with its own wait), with the first
   command's account and save options, without starting a new one. Creative Lab takes an API key,
-  so it is not available with a browser sign-in yet.
+  so with a browser sign-in it runs only under a key profile you already stored and name.
 - **`meshy_sign_in`** signs you in from the chat.
 - **`meshy_preview_model`** opens a model or image in the Studio.
 
