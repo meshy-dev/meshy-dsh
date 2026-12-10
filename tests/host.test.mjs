@@ -46,10 +46,10 @@ if (args.startsWith("auth status --show-token") && fs.existsSync(${JSON.stringif
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 800);
   fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ args: "status-replied" }) + "\\n");
 }
-// A read of the sign-in that has taken its answer waits while status-hold exists.
-if (args.startsWith("auth status --show-token")) {
-  while (fs.existsSync(${JSON.stringify(join(dir, "status-hold"))})) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
-}
+// A read of the sign-in or of a task, once it has taken who is signed in, waits while its hold exists.
+const heldBy = args.startsWith("auth status --show-token") ? ${JSON.stringify(join(dir, "status-hold"))}
+  : argv[0] === "tasks" && argv[1] === "get" ? ${JSON.stringify(join(dir, "task-hold"))} : null;
+while (heldBy && fs.existsSync(heldBy)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
 if (args === "--version") process.stdout.write("1.0.1\\n");
 else if (args === "schema --format json --no-update-check") process.stdout.write(${JSON.stringify(JSON.stringify(SCHEMA))});
 else if (who === "out" && (args.startsWith("auth status") || argv[0] === "tasks")) {
@@ -95,14 +95,14 @@ else if (argv[0] === "auth" && argv[1] === "login") {
       process.exitCode = 3;
     } else {
       out({ ok: true, command: "auth.login", result: { status: "logged_in", profile: "default", kind: "oauth", credential: "eyJhbGci….sig" } });
-      fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ args: "login-replied" }) + "\\n");
+      process.on("exit", () => fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ args: "login-replied" }) + "\\n"));
     }
   };
   setTimeout(poll, 50);
 }
 else if (args.startsWith("auth logout")) {
   out({ ok: true, command: "auth.logout", result: { status: "removed", profile: "default", revoked: ["default"] } });
-  fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ args: "logout-replied" }) + "\\n");
+  process.on("exit", () => fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ args: "logout-replied" }) + "\\n"));
 }
 else if (argv[0] === "tasks" && argv[1] === "get" && argv[2].includes("missing")) {
   out({ ok: false, command: "tasks.get", result: null, error: { code: "not_found", message: "GET /v2/tasks/" + argv[2] + " returned 404: Task not found", http_status: 404 } });
@@ -514,45 +514,70 @@ test("host: after a sign-out, or a sign-in to another account, site or API key, 
   }
 });
 
-test("host: a sign-out or sign-in that ends while an earlier read of the sign-in runs reads it again", async () => {
+test("host: a sign-out or sign-in that ends while an earlier read runs serves nothing of the earlier sign-in", async () => {
   const statusHold = join(dir, "status-hold");
-  const library = libraryOf(createHostRuntime({}));
-  const waitFor = async (done) => { while (!done()) await new Promise((r) => setTimeout(r, 10)); };
-  // Starts a read of the sign-in as A, held (status-hold) after it has taken its answer; the
-  // returned function lets it answer once the sign-in or sign-out `reply` has come back.
-  const heldReadAsA = async () => {
-    await signedIn();
-    assert.equal((await library()).items.length, 3);
-    const reads = count("auth status --show-token");
-    writeFileSync(statusHold, "");
-    const read = refreshSession();
-    await waitFor(() => count("auth status --show-token") > reads);
-    await new Promise((r) => setTimeout(r, 50));
-    return async (reply, before) => {
-      await waitFor(() => count(reply) > before);
-      await new Promise((r) => setTimeout(r, 50));
-      rmSync(statusHold);
-      await read;
+  const taskHold = join(dir, "task-hold");
+  const runtime = createHostRuntime({});
+  const library = libraryOf(runtime);
+  const task = (opts) => runtime.taskStates.get("text-to-3d", "0190chest66666", opts);
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const waitFor = async (done) => {
+    for (let i = 0; !done(); i++) {
+      if (i > 500) throw new Error("the fake CLI never got there");
+      await sleep(10);
+    }
+  };
+  // Starts a read (of the sign-in, or of a task), held by `hold` once it has taken who is signed
+  // in. The returned function lets it answer once the sign-in or sign-out `reply` has ended and the
+  // host has had time to go on.
+  const held = async (hold, start, calls) => {
+    const before = count(calls);
+    writeFileSync(hold, "");
+    const read = start();
+    await waitFor(() => count(calls) > before);
+    await sleep(50);
+    return async (reply, replies) => {
+      await waitFor(() => count(reply) > replies);
+      await sleep(200);
+      rmSync(hold);
+      return read;
     };
   };
   try {
-    let release = await heldReadAsA();
+    // A signs out while a read of the sign-in that started as A still runs.
+    await signedIn();
+    assert.equal((await library()).items.length, 3);
+    let release = await held(statusHold, refreshSession, "auth status --show-token");
     writeFileSync(account, "out");
-    const before = count("logout-replied");
+    let replies = count("logout-replied");
     const signingOut = logout();
-    await release("logout-replied", before);
+    await release("logout-replied", replies);
     assert.equal((await signingOut).status, 200);
     assert.deepEqual(await library(), { authenticated: false, items: [], retentionDays: 3 });
 
-    release = await heldReadAsA();
+    // B signs in the same way.
+    await signedIn();
+    assert.equal((await library()).items.length, 3);
+    release = await held(statusHold, refreshSession, "auth status --show-token");
     writeFileSync(account, "b");
-    const logins = count("login-replied");
+    replies = count("login-replied");
     const { flow_id } = await (await loginStart(post({ region: "global" }))).json();
-    await release("login-replied", logins);
+    await release("login-replied", replies);
     assert.equal((await loginFinish(post({ flow_id }))).status, 200);
     assert.deepEqual((await library()).items.map((i) => i.taskId), ["0190b00001"]);
+
+    // A task read asked for under A runs once the store is signed out, and fails after the host
+    // has seen the sign-out: it does not fall back on A's view.
+    await signedIn();
+    assert.equal((await task()).view.status, "SUCCEEDED");
+    writeFileSync(account, "out");
+    release = await held(taskHold, () => task({ fresh: true }), "tasks get");
+    replies = count("logout-replied");
+    const reading = (async () => { await logout(); return release("logout-replied", replies); })();
+    assert.equal((await reading).view, undefined);
   } finally {
     rmSync(statusHold, { force: true });
+    rmSync(taskHold, { force: true });
     await signedIn();
   }
 });
