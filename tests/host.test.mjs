@@ -262,17 +262,41 @@ test("host: a stored sign-in is renewed with the free balance read before its to
   }
 });
 
-test("host: a token that expired unrenewed is handed over to neither a shell nor the host's own reads", async () => {
-  writeFileSync(join(dir, "expires-at"), String(Date.now() - 1000));
+test("host: with its token expired, a read waits for the renewal; with none it answers signed out and reads no credentials file", async () => {
+  const balanceHold = join(dir, "balance-hold");
+  const runtime = createHostRuntime({});
+  const waitFor = async (done) => {
+    for (let i = 0; !done(); i++) {
+      if (i > 500) throw new Error("the fake CLI never got there");
+      await new Promise((r) => setTimeout(r, 10));
+    }
+  };
+  await refreshSession();
   try {
+    // A renewal is running (held before it stores the new token) when the token expires: no shell
+    // gets the expired token, and a read waits for the renewal and goes out with the new one.
+    writeFileSync(join(dir, "expires-at"), String(Date.now() + 5 * 60_000 + 200));
+    writeFileSync(balanceHold, "");
+    const renewals = count("balance get");
     await refreshSession();
-    // Each asks for a renewal and goes out without the token; the CLI reads the stored login.
+    await waitFor(() => count("balance get") > renewals);
+    writeFileSync(join(dir, "expires-at"), String(Date.now() - 1000));
+    await refreshSession();
     assert.equal(shellFacts(execution).DSH_MESHY_CREDENTIAL, undefined);
-    await createHostRuntime({}).library.list({ refresh: true });
-    assert.equal(calls().filter((c) => c.args.startsWith("tasks list")).at(-1).host, null);
+    const reading = runtime.library.list({ refresh: true });
+    rmSync(balanceHold);
+    assert.equal((await reading).items.length, 3);
+    assert.equal(calls().filter((c) => c.args.startsWith("tasks list")).at(-1).host, "eyJhbGci.renewed.sig");
+
+    // Expired again, and the renewal is refused: the read answers signed out and runs no CLI.
+    writeFileSync(join(dir, "expires-at"), String(Date.now() - 1000));
+    writeFileSync(join(dir, "balance-refused"), "");
+    await refreshSession();
+    const lists = count("tasks list");
+    assert.equal((await runtime.library.list({ limit: 6, refresh: true })).authenticated, false);
+    assert.equal(count("tasks list"), lists);
   } finally {
-    rmSync(join(dir, "expires-at"), { force: true });
-    rmSync(join(dir, "renewed"), { force: true });
+    for (const f of [balanceHold, join(dir, "expires-at"), join(dir, "renewed"), join(dir, "balance-refused")]) rmSync(f, { force: true });
     await refreshSession();
   }
 });
@@ -332,10 +356,19 @@ test("host: a read refused for the token a renewal is replacing is read again wi
     assert.equal(count("tasks list"), tried + 1, "the same token is not tried again");
     rmSync(refused);
     assert.equal((await runtime.library.list({ limit: 5 })).items.length, 3);
+
+    // Refused, and read again the session holds a token that has expired, not to be renewed: signed
+    // out, with no second try from the credentials file.
+    writeFileSync(refused, "eyJhbGci.renewed.sig");
+    writeFileSync(join(dir, "expires-at"), String(Date.now() - 1000));
+    writeFileSync(join(dir, "balance-refused"), "");
+    const once = count("tasks list");
+    assert.equal((await runtime.library.list({ limit: 8, refresh: true })).authenticated, false);
+    assert.equal(count("tasks list"), once + 1);
   } finally {
     childProcess.spawn = spawn;
     syncBuiltinESMExports();
-    for (const f of [refused, balanceHold, join(dir, "expires-at"), join(dir, "renewed")]) rmSync(f, { force: true });
+    for (const f of [refused, balanceHold, join(dir, "expires-at"), join(dir, "renewed"), join(dir, "balance-refused")]) rmSync(f, { force: true });
     await refreshSession();
   }
 });
