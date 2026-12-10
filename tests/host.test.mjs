@@ -580,6 +580,15 @@ test("host: after a sign-out or sign-in that ends while an earlier read runs, la
     release = await held(taskHold, () => task({ fresh: true }));
     assert.equal((await logout()).status, 200);
     assert.equal((await release()).view, undefined);
+
+    // A task read the CLI began as B, answering once A is back, is not served to A's new turn.
+    await signedIn();
+    writeFileSync(account, "b");
+    release = await held(taskHold, () => task({ fresh: true }));
+    await signedIn("b");
+    await signedIn();
+    assert.equal((await release()).notFound, true);
+    assert.equal((await task()).view.status, "SUCCEEDED");
   } finally {
     rmSync(statusHold, { force: true });
     rmSync(taskHold, { force: true });
