@@ -201,6 +201,23 @@ test("tasks: readJournal parses valid records newest first and ignores malformed
   assert.deepEqual(filtered.map((r) => r.operationId), ["op-new"]);
 });
 
+test("tasks: a bound task whose profile and active sign-in both stop reading it does not show its old state", async () => {
+  let revoked = false;
+  const states = createTaskStates({
+    catalog: createCatalog({ cli: async () => SCHEMA }),
+    cli: async (args) => {
+      if (args.includes("--profile=team") && !revoked) return { ok: true, result: { task: { id: args[2], type: "text-to-3d", status: "SUCCEEDED", progress: 100 } } };
+      return { ok: false, error: { code: "auth", message: "not accepted", http_status: 401 } };
+    },
+  });
+  states.bind("0190bound00001", "team");
+  assert.equal((await states.get("text-to-3d", "0190bound00001")).view?.status, "SUCCEEDED");
+  revoked = true;
+  const after = await states.get("text-to-3d", "0190bound00001", { fresh: true });
+  assert.equal(after.view, undefined);
+  assert.match(after.failed, /not accepted/);
+});
+
 test("tasks: createTaskStates caches live/terminal states and enforces concurrency limit", async () => {
   let clock = 1000;
   let inFlight = 0;

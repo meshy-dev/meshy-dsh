@@ -513,9 +513,12 @@ export function assetsOf(
     const file = row.localFile ?? null
     if (row.stale && !file && phase !== 'done') continue
     if (!row.taskId && phase === 'active' && now - (row.startedAt ?? 0) > DEAD_SUBMIT_MS) continue
-    // The API no longer knows the task (expired or never created): nothing to show, unless its
-    // model is saved in the workspace.
-    if (!row.status && row.readError && /\b404\b|not found/i.test(row.readError) && !file) continue
+    // The API no longer knows the task (expired or never created): its row goes, and a model it
+    // saved in the workspace shows as a file the Studio can open.
+    if (!row.status && row.readError && /\b404\b|not found/i.test(row.readError)) {
+      if (file) since = Math.min(since, row.startedAt || row.createdAt || Infinity)
+      continue
+    }
     since = Math.min(since, row.startedAt || row.createdAt || Infinity)
     const files = [...new Set([file, ...(row.files ?? [])].filter((f): f is string => Boolean(f)).map((f) => displayPath(f)))]
     for (const f of files) claimed.add(f)
