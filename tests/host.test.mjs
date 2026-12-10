@@ -29,6 +29,16 @@ const args = argv.join(" ");
 fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ args, apiKey: process.env.MESHY_API_KEY ?? null, host: process.env.DSH_MESHY_CREDENTIAL ?? null, stateDir: process.env.DSH_MESHY_STATE_DIR ?? null }) + "\\n");
 const out = (o) => process.stdout.write(JSON.stringify({ schema_version: "meshy.cli/v2", ...o }));
 const apiKey = fs.existsSync(${JSON.stringify(join(dir, "api-key-login"))});
+// Which sign-in the credentials file holds: account A (the default), "out", or one of these others.
+const who = fs.existsSync(${JSON.stringify(join(dir, "account"))}) ? fs.readFileSync(${JSON.stringify(join(dir, "account"))}, "utf8") : "a";
+const other = {
+  b: { kind: "oauth", token: "eyJhbGci.account-b.sig", subject: "user-b", site: "cn" },
+  "a-global": { kind: "oauth", token: "eyJhbGci.host-session.sig", subject: "user-9", site: "ai" },
+  "key-1": { kind: "api_key", token: "msy_key_one", subject: null, site: "cn" },
+  "key-2": { kind: "api_key", token: "msy_key_two", subject: null, site: "cn" },
+}[who];
+// Each other sign-in lists one task of its own and cannot read A's.
+const own = "0190" + who.replace("-", "") + "00001";
 const task = (id, status, extra) => ({ id, type: "text-to-3d-preview", status, progress: status === "SUCCEEDED" ? 100 : 40, created_at: 1795660001000, finished_at: status === "SUCCEEDED" ? 1795660045000 : null, expires_at: null, consumed_credits: status === "SUCCEEDED" ? 20 : null, task_error: null, input: { prompt: "Treasure chest" }, output: null, ...extra });
 if (args.startsWith("auth status --show-token") && fs.existsSync(${JSON.stringify(join(dir, "slow-status"))})) {
   // A slow reply; it is logged only if the process lives to send it.
@@ -37,6 +47,18 @@ if (args.startsWith("auth status --show-token") && fs.existsSync(${JSON.stringif
 }
 if (args === "--version") process.stdout.write("1.0.1\\n");
 else if (args === "schema --format json --no-update-check") process.stdout.write(${JSON.stringify(JSON.stringify(SCHEMA))});
+else if (who === "out" && (args.startsWith("auth status") || argv[0] === "tasks")) {
+  out({ ok: false, command: argv.slice(0, 2).join("."), result: args.startsWith("auth status") ? { authenticated: false, credentials_file: ${JSON.stringify(join(store, "credentials.v2.json"))}, profiles: [], active_profile: null } : null, error: { code: "auth", message: "No credentials found." } });
+  process.exitCode = 3;
+}
+else if (other && args.startsWith("auth status --show-token")) out({ ok: true, command: "auth.status", result: { authenticated: true, source: "file", kind: other.kind, profile: "default", credential: "…", token: other.token, subject: other.subject, expires_at: other.kind === "oauth" ? Date.now() + 3600000 : null, base_url: "https://api.meshy." + other.site + "/openapi/v2", credentials_file: ${JSON.stringify(join(store, "credentials.v2.json"))}, profiles: ["default"], active_profile: "default" } });
+else if (other && argv[0] === "tasks" && argv[1] === "get" && argv[2] !== own) {
+  out({ ok: false, command: "tasks.get", result: null, error: { code: "not_found", message: "GET /v2/tasks/" + argv[2] + " returned 404: Task not found", http_status: 404 } });
+  process.exitCode = 5;
+}
+else if (other && args.startsWith("tasks list --page-size 100")) {
+  out({ ok: true, command: "tasks.list", result: { data: [task(own, "SUCCEEDED", { created_at: Date.now() - 2000, finished_at: Date.now() - 1000, output: { model_urls: { glb: "https://assets.meshy.ai/" + who + ".glb" } } })], has_more: false } });
+}
 else if (args.startsWith("auth status --show-token")) out({ ok: true, command: "auth.status", result: { authenticated: true, source: "file", kind: "oauth", profile: "default", credential: "eyJhbGci….sig", token: fs.existsSync(${JSON.stringify(join(dir, "renewed"))}) ? "eyJhbGci.renewed.sig" : "eyJhbGci.host-session.sig", subject: "user-9", expires_at: fs.existsSync(${JSON.stringify(join(dir, "expires-at"))}) ? Number(fs.readFileSync(${JSON.stringify(join(dir, "expires-at"))}, "utf8")) : Date.now() + 3600000, base_url: "https://api.meshy.cn/openapi/v2", credentials_file: ${JSON.stringify(join(store, "credentials.v2.json"))}, profiles: ["default"], active_profile: "default" } });
 else if (args.startsWith("auth status")) out({ ok: true, command: "auth.status", result: apiKey
   ? { authenticated: true, source: "file", kind: "api_key", profile: "default", credential: "msy_Abcd…wxyz", account: null, expires_at: null, base_url: "https://api.meshy.ai/openapi/v2", profiles: ["default"] }
@@ -409,6 +431,39 @@ test("host: bad input is refused before the CLI runs", async () => {
 test("host: signing out runs `auth logout` and reads the session again", async () => {
   assert.deepEqual(await (await logout()).json(), { status: "logged_out" });
   assert.ok(ran("auth logout --format json --no-update-check"));
+});
+
+test("host: after a sign-out, or a sign-in to another account, site or API key, the library and task reads are that sign-in's", async () => {
+  const account = join(dir, "account");
+  const runtime = createHostRuntime({});
+  const library = async () => (await runtime.routes.find(([p]) => p === "/api/meshy.library")[2](new Request("http://host/api/meshy.library?limit=24"))).json();
+  const taskId = "0190chest99999";
+  try {
+    // Account A reads its library and a task of its own; both are now cached.
+    await refreshSession();
+    assert.deepEqual((await library()).items.map((i) => i.resource), ["text-to-3d", "image-to-3d", "retexture"]);
+    assert.equal((await runtime.taskStates.get("text-to-3d", taskId)).view.status, "SUCCEEDED");
+
+    // Signed out: no read of A's comes back.
+    writeFileSync(account, "out");
+    assert.equal((await logout()).status, 200);
+    assert.deepEqual(await library(), { authenticated: false, items: [], retentionDays: 3 });
+    assert.equal((await runtime.taskStates.get("text-to-3d", taskId)).failed, "No credentials found.");
+
+    // Another account, A on the other site, then two API keys (which name no account) sign in in
+    // turn: each gets its own library, and its own answer for A's task (not found).
+    for (const next of ["b", "a-global", "key-1", "key-2"]) {
+      writeFileSync(account, next);
+      await refreshSession();
+      assert.deepEqual((await library()).items.map((i) => i.taskId), ["0190" + next.replace("-", "") + "00001"], next);
+      const read = await runtime.taskStates.get("text-to-3d", taskId);
+      assert.equal(read.notFound, true, next);
+      assert.equal(read.view, undefined, next);
+    }
+  } finally {
+    rmSync(account, { force: true });
+    await refreshSession();
+  }
 });
 
 test("host: the routes serve this chat's tasks, the library, local models, image input, env.hdr, and filtered SSE", async () => {
