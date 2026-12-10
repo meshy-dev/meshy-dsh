@@ -498,6 +498,16 @@ test("tools: killing a job stops the CLI and says the task keeps running", async
     setTimeout(() => ac.abort(), 20);
     await assert.rejects(call, (err) => err.message.includes(follow));
   }
+  // `tasks` takes options before its subcommand too. Such a call runs inside the tool call, and
+  // an abort there is followed again the same way.
+  for (const args of [["tasks", "--profile", "work", "wait", TASK], ["tasks", "--profile", "work", "stream", TASK]]) {
+    const follow = `Task ${TASK} keeps running on Meshy; follow it again with the same arguments, \`${JSON.stringify(args)}\``;
+    const inCall = harness({ outcome: silent });
+    const ac = new AbortController();
+    const call = inCall.meshy.execute({ args }, inCall.exec({ signal: ac.signal }));
+    setTimeout(() => ac.abort(), 20);
+    await assert.rejects(call, (err) => err.message.includes(follow));
+  }
 });
 
 test("tools: with no job registry, a failing start, or meshyWait, a paid command runs inside the call", async () => {
