@@ -118,6 +118,18 @@ else if (argv[0] === "auth" && argv[1] === "login") {
 else if (args.startsWith("auth logout")) {
   out({ ok: true, command: "auth.logout", result: { status: "removed", profile: "default", revoked: ["default"] } });
 }
+else if (argv[0] === "creative-lab" && argv[3] === "create") {
+  out({ ok: true, command: "creative-lab.figure.build.create", result: { task: { id: "0190figure00001", type: "creative-lab.figure.build", status: "PENDING", progress: 0, created_at: 1795660001000, input: {}, output: null }, submission: { state: "accepted", operation_id: "op-figure", task_id: "0190figure00001" } } });
+}
+else if (argv[0] === "creative-lab" && argv[3] === "get") {
+  // Creative Lab reads its tasks only with the API-key profile they were submitted with.
+  if (argv.includes("--profile=print team")) out({ ok: true, command: "creative-lab.figure.build.get", result: { task: { id: argv[4], type: "creative-lab.figure.build", status: "SUCCEEDED", progress: 100, created_at: 1795660001000, finished_at: 1795660045000, input: {}, output: { thumbnail_url: "https://assets.meshy.ai/figure.png", model_urls: { glb: "https://assets.meshy.ai/figure.glb" } } } } });
+  else { out({ ok: false, command: "creative-lab.figure.build.get", result: null, error: { code: "forbidden", message: "Creative Lab takes an API key", http_status: 403 } }); process.exitCode = 3; }
+}
+else if (argv[0] === "tasks" && argv[1] === "get" && argv.includes("--profile=revoked")) {
+  out({ ok: false, command: "tasks.get", result: null, error: { code: "auth", message: "The API key stored as profile 'revoked' is no longer accepted", http_status: 401 } });
+  process.exitCode = 3;
+}
 else if (argv[0] === "tasks" && argv[1] === "get" && argv[2].includes("missing")) {
   out({ ok: false, command: "tasks.get", result: null, error: { code: "not_found", message: "GET /v2/tasks/" + argv[2] + " returned 404: Task not found", http_status: 404 } });
   process.exitCode = 5;
@@ -810,6 +822,95 @@ test("host: rows that cannot be read or never finished are stale, and a 404 is n
   assert.equal(missingReads, 1);
   await read();
   assert.equal(gets().filter((id) => id === "0190missing123").length, missingReads, "a 404 is cached like a finished task");
+});
+
+test("host: a task the native tool submitted with a stored profile is read with it, on its own site, in the Studio and its first model preview, under a browser sign-in", async () => {
+  const ws3 = join(dir, "workspace-profile");
+  mkdirSync(join(ws3, ".meshy", "operations"), { recursive: true });
+  const FIGURE = "0190figure00001";
+  const CHEST = "0190chest77777";
+  const CN = "0190cnsite0001";
+  const REVOKED = "0190revoked001";
+  const CN_REVOKED = "0190cnrevoke01";
+  const now = Date.now();
+  for (const [id, resource, taskId, age, origin] of [
+    ["op-figure", "creative-lab.figure.build.create", FIGURE, 20_000],
+    ["op-chest", "text-to-3d.create", CHEST, 30_000],
+    ["op-cn", "text-to-3d.create", CN, 40_000, "https://api.meshy.cn"],
+    ["op-revoked", "text-to-3d.create", REVOKED, 50_000, "https://api.meshy.ai"],
+    ["op-cn-revoked", "text-to-3d.create", CN_REVOKED, 60_000, "https://api.meshy.cn"],
+  ]) {
+    writeFileSync(join(ws3, ".meshy", "operations", `${id}.json`), JSON.stringify({ schema_version: 1, operation_id: id, resource, state: "accepted", task_id: taskId, started_at: new Date(now - age).toISOString(), ...(origin ? { api_origin: origin } : {}) }));
+  }
+  // A profile written into the workspace's task index chooses nothing: only the host's binding does.
+  writeFileSync(join(ws3, ".meshy", "dsh-assets.json"), JSON.stringify({ [CHEST]: { resource: "text-to-3d", kind: "model", title: "chest", files: [], createdAt: now, profile: "print team" } }));
+  const ctx = {
+    sessions: { get: (id) => (id === "sess-3" ? { header: { id, cwd: ws3, createdAt: 0 } } : undefined) },
+    approval: { request: async () => "allowed-once" },
+  };
+  // Signed in through the browser, so reads are kept.
+  await signedIn();
+  const runtime = createHostRuntime(ctx, { currentOrigin: () => "https://api.meshy.ai" });
+  // What the native tool binds when its create names a profile (see tools.test.mjs).
+  for (const [taskId, profile] of [[CN, "cn team"], [REVOKED, "revoked"], [CN_REVOKED, "revoked"]]) runtime.taskStates.bind(taskId, profile);
+  const handle = runtime.routes.find(([p]) => p === "/api/meshy.tasks")[2];
+  const read = async () => {
+    const data = await (await handle(new Request("http://host/api/meshy.tasks?session=sess-3"))).json();
+    return Object.fromEntries(data.tasks.map((t) => [t.id, t]));
+  };
+  const reads = (args) => calls().filter((c) => c.args === `${args} --format json --no-update-check`).length;
+  const named = `creative-lab figure build get ${FIGURE} --profile=print team`;
+
+  // Before the native tool submits the figure with its profile, the active (browser) sign-in
+  // cannot read it.
+  assert.equal((await read())["op-figure"].stale, true);
+  const meshyTool = runtime.tools.find((t) => t.name === "meshy");
+  const submitted = await meshyTool.execute({ args: ["creative-lab", "figure", "build", "create", "--input-task-id", "0190chest77777", "--profile", "print team"], title: "fox figure" }, { callId: "call-1", agent: { session: { header: { id: "sess-3", cwd: ws3 } } } });
+  assert.equal(submitted.envelope?.result?.submission?.task_id, FIGURE);
+  assert.equal(runtime.taskStates.profileOf(FIGURE), "print team");
+  const rows = await read();
+  assert.equal(rows["op-figure"].status, "SUCCEEDED", "a failed read without the profile is not answered for the one with it");
+  assert.equal(rows["op-figure"].stale, undefined);
+  assert.equal(rows["op-figure"].model, true);
+  assert.equal(rows["op-chest"].status, "SUCCEEDED");
+  assert.equal(reads(named), 1);
+  assert.equal(reads(`tasks get ${CHEST}`), 1, "a task submitted without a profile is read with the active one");
+  assert.equal(reads(`tasks get ${CHEST} --profile=print team`), 0, "the index's profile is not used");
+
+  // A profile on another site reads its task there; the active sign-in's site does not stop it.
+  assert.equal(rows["op-cn"].status, "SUCCEEDED");
+  assert.equal(reads(`tasks get ${CN} --profile=cn team`), 1);
+  // A profile that no longer reads its task (a revoked key) gives way to the active sign-in on its
+  // own site, never on another one.
+  assert.equal(rows["op-revoked"].status, "SUCCEEDED");
+  assert.equal(reads(`tasks get ${REVOKED}`), 1);
+  assert.equal(rows["op-cn-revoked"].stale, true);
+  assert.match(rows["op-cn-revoked"].readError, /no longer accepted/);
+  assert.equal(reads(`tasks get ${CN_REVOKED}`), 0);
+
+  // A later read without the profile, such as the model route's, reads the figure the same way.
+  const state = await runtime.taskStates.get("creative-lab.figure.build", FIGURE, { fresh: true });
+  assert.equal(state.view?.glb, "https://assets.meshy.ai/figure.glb");
+  assert.equal(reads(named), 2);
+  // So does a library preview of a task whose key was revoked: the active sign-in still reads it.
+  assert.equal((await runtime.taskStates.get("text-to-3d", REVOKED, { fresh: true })).view?.status, "SUCCEEDED");
+  assert.equal(reads(`tasks get ${REVOKED}`), 2);
+
+  // The model route of a fresh host reads a bound figure on its first preview, before any Studio read.
+  const fresh = createHostRuntime(ctx, { currentOrigin: () => "https://api.meshy.ai" });
+  fresh.taskStates.bind(FIGURE, "print team");
+  const model = fresh.routes.find(([p]) => p === "/api/meshy.model")[2];
+  const realFetch = globalThis.fetch;
+  const fetched = [];
+  globalThis.fetch = async (url) => { fetched.push(String(url)); return new Response(new Uint8Array([103, 108, 84, 70]), { headers: { "content-length": "4" } }); };
+  try {
+    const res = await model(new Request(`http://host/api/meshy.model?resource=creative-lab.figure.build&task=${FIGURE}`));
+    assert.equal(res.status, 200);
+    assert.deepEqual(fetched, ["https://assets.meshy.ai/figure.glb"]);
+    assert.equal(reads(named), 3);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });
 
 test("host: strict Cordis proxy throws on un-injected direct property access and host safely uses ctx.get()", async () => {
