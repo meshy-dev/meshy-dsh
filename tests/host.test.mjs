@@ -123,6 +123,10 @@ else if (argv[0] === "creative-lab" && argv[3] === "get") {
   if (argv.includes("--profile=print team")) out({ ok: true, command: "creative-lab.figure.build.get", result: { task: { id: argv[4], type: "creative-lab.figure.build", status: "SUCCEEDED", progress: 100, created_at: 1795660001000, finished_at: 1795660045000, input: {}, output: { thumbnail_url: "https://assets.meshy.ai/figure.png", model_urls: { glb: "https://assets.meshy.ai/figure.glb" } } } } });
   else { out({ ok: false, command: "creative-lab.figure.build.get", result: null, error: { code: "forbidden", message: "Creative Lab takes an API key", http_status: 403 } }); process.exitCode = 3; }
 }
+else if (argv[0] === "tasks" && argv[1] === "get" && argv.includes("--profile=revoked")) {
+  out({ ok: false, command: "tasks.get", result: null, error: { code: "auth", message: "The API key stored as profile 'revoked' is no longer accepted", http_status: 401 } });
+  process.exitCode = 3;
+}
 else if (argv[0] === "tasks" && argv[1] === "get" && argv[2].includes("missing")) {
   out({ ok: false, command: "tasks.get", result: null, error: { code: "not_found", message: "GET /v2/tasks/" + argv[2] + " returned 404: Task not found", http_status: 404 } });
   process.exitCode = 5;
@@ -818,19 +822,31 @@ test("host: rows that cannot be read or never finished are stale, and a 404 is n
   assert.equal(gets().filter((id) => id === "0190missing123").length, missingReads, "a 404 is cached like a finished task");
 });
 
-test("host: a task submitted with a stored profile is read with it, in the Studio and after it, under a browser sign-in", async () => {
+test("host: a task submitted with a stored profile is read with it, on its own site, in the Studio and after it, under a browser sign-in", async () => {
   const ws3 = join(dir, "workspace-profile");
   mkdirSync(join(ws3, ".meshy", "operations"), { recursive: true });
   const FIGURE = "0190figure00001";
   const CHEST = "0190chest77777";
+  const CN = "0190cnsite0001";
+  const REVOKED = "0190revoked001";
+  const CN_REVOKED = "0190cnrevoke01";
   const now = Date.now();
-  for (const [id, resource, taskId, age] of [["op-figure", "creative-lab.figure.build.create", FIGURE, 20_000], ["op-chest", "text-to-3d.create", CHEST, 30_000]]) {
-    writeFileSync(join(ws3, ".meshy", "operations", `${id}.json`), JSON.stringify({ schema_version: 1, operation_id: id, resource, state: "accepted", task_id: taskId, started_at: new Date(now - age).toISOString() }));
+  for (const [id, resource, taskId, age, origin] of [
+    ["op-figure", "creative-lab.figure.build.create", FIGURE, 20_000],
+    ["op-chest", "text-to-3d.create", CHEST, 30_000],
+    ["op-cn", "text-to-3d.create", CN, 40_000, "https://api.meshy.cn"],
+    ["op-revoked", "text-to-3d.create", REVOKED, 50_000, "https://api.meshy.ai"],
+    ["op-cn-revoked", "text-to-3d.create", CN_REVOKED, 60_000, "https://api.meshy.cn"],
+  ]) {
+    writeFileSync(join(ws3, ".meshy", "operations", `${id}.json`), JSON.stringify({ schema_version: 1, operation_id: id, resource, state: "accepted", task_id: taskId, started_at: new Date(now - age).toISOString(), ...(origin ? { api_origin: origin } : {}) }));
+  }
+  for (const [taskId, profile] of [[CN, "cn team"], [REVOKED, "revoked"], [CN_REVOKED, "revoked"]]) {
+    await recordAsset(ws3, taskId, { resource: "text-to-3d", title: "chest", profile });
   }
   const ctx = { sessions: { get: (id) => (id === "sess-3" ? { header: { id, cwd: ws3, createdAt: 0 } } : undefined) } };
   // Signed in through the browser, so reads are kept.
   await signedIn();
-  const runtime = createHostRuntime(ctx);
+  const runtime = createHostRuntime(ctx, { currentOrigin: () => "https://api.meshy.ai" });
   const handle = runtime.routes.find(([p]) => p === "/api/meshy.tasks")[2];
   const read = async () => {
     const data = await (await handle(new Request("http://host/api/meshy.tasks?session=sess-3"))).json();
@@ -850,10 +866,24 @@ test("host: a task submitted with a stored profile is read with it, in the Studi
   assert.equal(reads(named), 1);
   assert.equal(reads(`tasks get ${CHEST}`), 1, "a task submitted without a profile is read with the active one");
 
+  // A profile on another site reads its task there; the active sign-in's site does not stop it.
+  assert.equal(rows["op-cn"].status, "SUCCEEDED");
+  assert.equal(reads(`tasks get ${CN} --profile=cn team`), 1);
+  // A profile that no longer reads its task (a revoked key) gives way to the active sign-in on its
+  // own site, never on another one.
+  assert.equal(rows["op-revoked"].status, "SUCCEEDED");
+  assert.equal(reads(`tasks get ${REVOKED}`), 1);
+  assert.equal(rows["op-cn-revoked"].stale, true);
+  assert.match(rows["op-cn-revoked"].readError, /no longer accepted/);
+  assert.equal(reads(`tasks get ${CN_REVOKED}`), 0);
+
   // A later read without the profile, such as the model route's, reads the figure the same way.
   const state = await runtime.taskStates.get("creative-lab.figure.build", FIGURE, { fresh: true });
   assert.equal(state.view?.glb, "https://assets.meshy.ai/figure.glb");
   assert.equal(reads(named), 2);
+  // So does a library preview of a task whose key was revoked: the active sign-in still reads it.
+  assert.equal((await runtime.taskStates.get("text-to-3d", REVOKED, { fresh: true })).view?.status, "SUCCEEDED");
+  assert.equal(reads(`tasks get ${REVOKED}`), 2);
 });
 
 test("host: strict Cordis proxy throws on un-injected direct property access and host safely uses ctx.get()", async () => {
