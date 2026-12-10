@@ -1,6 +1,6 @@
 {
   "name": "meshy-dsh",
-  "version": "0.4.3",
+  "version": "0.5.0",
   "description": "Meshy for DeepSeek Harness: native 3D generation tools with inline chat cards and credit approval, a live right-sidebar 3D Studio and model library, a GLB, FBX, OBJ, STL and 3MF preview, Cordis services, and CLI skills for rigging, animation and 3D printing.",
   "keywords": [
     "dsh-plugin",
@@ -52,7 +52,7 @@
     "smoke": "node scripts/smoke.mjs"
   },
   "meshy": {
-    "skills": "meshy-dev/meshy-3d-agent#v0.9.8"
+    "skills": "meshy-dev/meshy-3d-agent#v1.0.0"
   },
   "dsh": {
     "bundle": {
@@ -68,6 +68,6 @@
     "tsdown": "^0.23.4"
   },
   "dependencies": {
-    "meshy-cli": "0.8.9"
+    "meshy-cli": "1.0.1"
   }
 }

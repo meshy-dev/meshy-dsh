@@ -15,7 +15,7 @@ import {
 } from './common.tsx'
 import { detectLocale, type T } from './locales.ts'
 import { StageViewer } from './stage.tsx'
-import { actionPrompt, agoText, kindOf, phaseOf, resourceLabel, titleOf, type LibraryItem } from './workbench.ts'
+import { actionPrompt, agoText, kindOf, libraryShows, phaseOf, resourceLabel, titleOf, type LibraryItem } from './workbench.ts'
 
 const EXAMPLES = ['chest', 'photo', 'character', 'print'] as const
 const LOW_CREDITS = 30
@@ -516,6 +516,7 @@ function LibrarySection({ t }: { t: T }) {
   }, [items, days])
   const counts = { model: live.filter((it) => kindOf(it) === 'model').length, image: live.filter((it) => kindOf(it) === 'image').length }
   const visible = filter === 'all' ? live : live.filter((it) => kindOf(it) === filter)
+  const shown = libraryShows({ loading, items: items.length, authenticated, error, visible: visible.length })
 
   const useInNewSession = async (item: LibraryItem) => {
     const prompt = kindOf(item) === 'image'
@@ -568,7 +569,7 @@ function LibrarySection({ t }: { t: T }) {
         </div>
       </div>
 
-      {loading && items.length === 0 ? (
+      {shown === 'loading' ? (
         <div className="meshy-lib-grid" aria-hidden="true">
           {[0, 1, 2, 3].map((i) => (
             <div key={i} className="meshy-lib-item">
@@ -577,13 +578,13 @@ function LibrarySection({ t }: { t: T }) {
             </div>
           ))}
         </div>
-      ) : !authenticated ? (
-        <div className="meshy-card meshy-muted meshy-small">{t('library.signedOut')}</div>
-      ) : error ? (
+      ) : shown === 'error' ? (
         <Alert action={<Button variant="outline" size="sm" onClick={() => { void loadLibrary(true) }}>{t('retry')}</Button>}>
           <span>{t('library.error')}</span>
         </Alert>
-      ) : visible.length === 0 ? (
+      ) : shown === 'signedOut' ? (
+        <div className="meshy-card meshy-muted meshy-small">{t('library.signedOut')}</div>
+      ) : shown === 'empty' ? (
         <div className="meshy-card meshy-muted meshy-small">{t('library.empty', { days })}</div>
       ) : (
         <div className="meshy-lib-grid">

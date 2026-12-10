@@ -1,5 +1,43 @@
 # Changelog
 
+## [0.5.0] - 2026-12-10
+
+### Changed
+
+- Meshy CLI 1.0.1 (was 0.8.9), the native CLI for Meshy's v2 API. It ships as a binary for macOS,
+  Linux and Windows on x64 and arm64, so the plugin installs on those. `"$DSH_MESHY_NODE"
+  "$DSH_MESHY_CLI"` runs it in the agent's shell as before. You stay signed in: 1.x reads the
+  sign-in that 0.8 saved.
+- The skills come from meshy-3d-agent 1.0.0 and teach the 1.x commands. A `create` returns as soon
+  as Meshy accepts the task, `tasks wait` follows it and `download` saves its files. Command lines
+  written for 0.8 no longer run.
+- A `create` now runs inside the tool call. `make`, `tasks wait`, `tasks stream` and a command run
+  with `--wait` run as background jobs.
+- Which commands ask for approval comes from the CLI's own listing (`meshy schema`): those that may
+  spend credits ask, and a print check, which costs nothing, does not. Such a command skips
+  approval only as `meshy help` or as help or a dry run written the way the skills write them:
+  `--dry-run`, `--help` or `-h` as the last argument, with no `--` before it and after an argument
+  that cannot take it as its value (a word, a switch, `--name=value` or `-o<dir>`). Written any
+  other way it asks, since the CLI may not read the option as on.
+- Signing in runs `auth login` on the host, which shows the link and code and waits for your
+  approval. What you see does not change.
+- On Windows the plugin runs the CLI's commands with its binary itself rather than through its
+  npm launcher, so stopping a job or a timeout ends the CLI. Shell calls still use the launcher.
+- The sign-in handed to shell calls is renewed five minutes before its token expires: the plugin
+  runs a free `balance get` then, which 1.x takes as its cue to refresh a sign-in that close to
+  expiry (`auth status` never refreshes). If the token did not change, it tries again just after
+  expiry. A command still holding the old token retries once with the renewed one.
+- The Meshy page reads your recent generations in one request: 3D models, retextures, rigs,
+  animations and images, as before. `tasks.library({ resource })` takes any task type the API
+  lists, `remesh` included, and asks the API for that type alone (`rig` now, `rigging` still
+  works). Studio rows name 1.x task types (rigging, print repair, print split and others).
+- The agent follows a task with `tasks stream`, which shows its progress on the card; `tasks wait`
+  shows none until it ends. Parameters come from `meshy schema`, which reaches the agent whole.
+- Creative Lab takes an API key, not a browser sign-in, so with a browser sign-in it is not
+  available yet: the agent says so instead of passing a key file or running it in the shell, where
+  no approval would be asked.
+- Unloading the plugin stops its sign-in, session reads and renewals.
+
 ## [0.4.3] - 2026-11-30
 
 ### Changed

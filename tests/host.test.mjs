@@ -1,18 +1,20 @@
-// The host half, run against a fake CLI (MESHY_DSH_CLI): fixed arguments, validated input,
-// session env, the three tools, all 11 /api/meshy.* routes (including SSE filtering, env.hdr and
-// the composer's image input), Cordis service registration, and adaptive compose prompt. No
-// network, no real CLI.
+// The host half, run against a fake Meshy CLI 1.x (MESHY_DSH_CLI): fixed arguments, validated input,
+// session env and its renewal, the device-code sign-in, the three tools, all 11 /api/meshy.* routes
+// (including SSE filtering, env.hdr and the composer's image input), Cordis service registration,
+// and adaptive compose prompt. No network, no real CLI.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { RESOURCES } from "./fixtures/resources.mjs";
+import { SCHEMA } from "./fixtures/schema.mjs";
 
 const dir = mkdtempSync(join(tmpdir(), "meshy-dsh-host-"));
 const log = join(dir, "calls.log");
 const store = join(dir, "store");
 const ws = join(dir, "workspace");
+// While this file exists the fake `auth login` keeps waiting for the approval.
+const hold = join(dir, "login-hold");
 mkdirSync(store);
 mkdirSync(join(ws, ".meshy", "operations"), { recursive: true });
 mkdirSync(join(ws, ".meshy", "sessions", "s1", "operations"), { recursive: true });
@@ -22,42 +24,61 @@ writeFileSync(join(ws, "meshy_output", "chest.glb"), Buffer.from("glTF-fake-bina
 const fake = join(dir, "meshy.js");
 writeFileSync(fake, `
 const fs = require("node:fs");
-const path = require("node:path");
 const argv = process.argv.slice(2);
 const args = argv.join(" ");
 fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ args, apiKey: process.env.MESHY_API_KEY ?? null, host: process.env.DSH_MESHY_CREDENTIAL ?? null, stateDir: process.env.DSH_MESHY_STATE_DIR ?? null }) + "\\n");
-const out = (o) => process.stdout.write(JSON.stringify(o));
-if (args === "--version") process.stdout.write("0.8.9\\n");
-else if (args === "resources --format json --no-update-check") out(${JSON.stringify(RESOURCES)});
-else if (args.startsWith("auth status --offline --show-token")) out({ ok: true, result: { authenticated: true, source: "file", token: "msy_at_host_session", subject: "user-9", expires_at: Date.now() + 3600000, base_url_v1: "https://api.meshy.cn/openapi/v1", credentials_file: ${JSON.stringify(join(store, "credentials.v2.json"))} } });
-else if (args.startsWith("auth status") && fs.existsSync(${JSON.stringify(join(dir, "api-key-login"))})) out({ ok: true, result: { authenticated: true, verified: true, source: "file", credential: "msy_Abcd…wxyz", account: null, expires_at: null, base_url_v1: "https://api.meshy.ai/openapi/v1", balance: { balance: 5 }, profiles: ["default"] } });
-else if (args.startsWith("auth status")) out({ ok: true, result: { authenticated: true, verified: true, source: "file", credential: "eyJhbGci…abcd", expires_at: Date.now() + 3600000, account: { name: "Ada Lovelace", email: "ada@example.com" }, base_url_v1: "https://api.meshy.cn/openapi/v1", balance: { balance: 1085, monthly_credits: 1000 }, profiles: ["default"] } });
-else if (args.startsWith("auth login --device --no-wait")) out({ ok: true, result: { status: "device_flow_started", verification_url: "https://www.meshy.ai/device?user_code=ABCD-1234", user_code: "ABCD-1234", flow_id: "AbCdEfGhIjKlMnOp", device_code: "SECRET-DEVICE-CODE", expires_in: 600 } });
-else if (args.startsWith("auth login --device-flow=")) out({ ok: true, result: { status: "logged_in" } });
-else if (args.startsWith("auth logout")) out({ ok: true, result: { status: "logged_out" } });
-else if (argv[0] === "text-to-3d" && argv[1] === "get" && argv[2].includes("missing")) {
-  out({ ok: false, error: { code: "not_found", message: "meshy api 404 on /text-to-3d/" + argv[2] + ": Task not found" } });
-  process.exitCode = 1;
+const out = (o) => process.stdout.write(JSON.stringify({ schema_version: "meshy.cli/v2", ...o }));
+const apiKey = fs.existsSync(${JSON.stringify(join(dir, "api-key-login"))});
+const task = (id, status, extra) => ({ id, type: "text-to-3d-preview", status, progress: status === "SUCCEEDED" ? 100 : 40, created_at: 1795660001000, finished_at: status === "SUCCEEDED" ? 1795660045000 : null, expires_at: null, consumed_credits: status === "SUCCEEDED" ? 20 : null, task_error: null, input: { prompt: "Treasure chest" }, output: null, ...extra });
+if (args.startsWith("auth status --show-token") && fs.existsSync(${JSON.stringify(join(dir, "slow-status"))})) {
+  // A slow reply; it is logged only if the process lives to send it.
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 800);
+  fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ args: "status-replied" }) + "\\n");
 }
-else if (argv[0] === "text-to-3d" && argv[1] === "get" && argv[2].includes("running")) {
-  out({ ok: true, result: { task: { task_id: argv[2], status: "IN_PROGRESS", progress: 40, name: "Slow tower", created_at: Date.now() - 30 * 3600000 } } });
+if (args === "--version") process.stdout.write("1.0.1\\n");
+else if (args === "schema --format json --no-update-check") process.stdout.write(${JSON.stringify(JSON.stringify(SCHEMA))});
+else if (args.startsWith("auth status --show-token")) out({ ok: true, command: "auth.status", result: { authenticated: true, source: "file", kind: "oauth", profile: "default", credential: "eyJhbGci….sig", token: fs.existsSync(${JSON.stringify(join(dir, "renewed"))}) ? "eyJhbGci.renewed.sig" : "eyJhbGci.host-session.sig", subject: "user-9", expires_at: fs.existsSync(${JSON.stringify(join(dir, "expires-at"))}) ? Number(fs.readFileSync(${JSON.stringify(join(dir, "expires-at"))}, "utf8")) : Date.now() + 3600000, base_url: "https://api.meshy.cn/openapi/v2", credentials_file: ${JSON.stringify(join(store, "credentials.v2.json"))}, profiles: ["default"], active_profile: "default" } });
+else if (args.startsWith("auth status")) out({ ok: true, command: "auth.status", result: apiKey
+  ? { authenticated: true, source: "file", kind: "api_key", profile: "default", credential: "msy_Abcd…wxyz", account: null, expires_at: null, base_url: "https://api.meshy.ai/openapi/v2", profiles: ["default"] }
+  : { authenticated: true, source: "file", kind: "oauth", profile: "default", credential: "eyJhbGci…abcd", account: { name: "Ada Lovelace", email: "ada@example.com" }, expires_at: Date.now() + 3600000, base_url: "https://api.meshy.cn/openapi/v2", profiles: ["default"] } });
+else if (args.startsWith("balance get") && fs.existsSync(${JSON.stringify(join(dir, "balance-refused"))})) {
+  out({ ok: false, command: "balance.get", result: null, error: { code: "auth", message: "The login stored as profile 'default' is no longer accepted; sign in again.", hint: "Run: meshy auth login" } });
+  process.exitCode = 3;
 }
-else if (argv[0] === "text-to-3d" && argv[1] === "get") {
-  out({ ok: true, result: { task: { task_id: argv[2], status: "SUCCEEDED", progress: 100, name: "Treasure chest", type: "text-to-3d-preview", created_at: 1795660001000, finished_at: 1795660045000, consumed_credits: 20, thumbnail_url: "https://assets.meshy.ai/thumb.png", model_urls: { glb: "https://assets.meshy.ai/chest.glb", fbx: "https://assets.meshy.ai/chest.fbx" } } } });
+else if (args.startsWith("balance get") && fs.existsSync(${JSON.stringify(join(dir, "expires-at"))})) {
+  // The CLI refreshes the stored login close to expiry before the read: the store now holds a new token.
+  fs.writeFileSync(${JSON.stringify(join(dir, "renewed"))}, "");
+  fs.rmSync(${JSON.stringify(join(dir, "expires-at"))}, { force: true });
+  out({ ok: true, command: "balance.get", result: { balance: 1085, monthly_credits: 1000, permanent_credits: 85, monthly_resets_at: null } });
 }
-else if ((argv[0] === "text-to-3d" || argv[0] === "image-to-3d" || argv[0] === "retexture") && argv[1] === "list") {
-  const ts = Date.now() - (argv[0] === "text-to-3d" ? 3000 : argv[0] === "image-to-3d" ? 4000 : 5000);
-  out({ ok: true, result: { items: [{ task_id: "0190" + argv[0].replace(/-/g, "") + "123456", status: "SUCCEEDED", progress: 100, name: argv[0] + " item", type: argv[0], created_at: ts, finished_at: ts + 5000, consumed_credits: 10, thumbnail_url: "https://assets.meshy.ai/" + argv[0] + ".png", model_urls: { glb: "https://assets.meshy.ai/" + argv[0] + ".glb" } }] } });
+else if (args.startsWith("balance get")) out({ ok: true, command: "balance.get", result: { balance: apiKey ? 5 : 1085, monthly_credits: 1000, permanent_credits: 85, monthly_resets_at: null } });
+else if (argv[0] === "auth" && argv[1] === "login") {
+  const site = argv.includes("cn") ? "cn" : "ai";
+  process.stderr.write("To sign in, open https://www.meshy." + site + "/device and enter the code ABCD-1234\\n  (or open https://www.meshy." + site + "/device?user_code=ABCD-1234)\\nWaiting for the approval (the code expires in 9m0s)...\\n");
+  const until = Date.now() + 10000;
+  const poll = () => {
+    if (fs.existsSync(${JSON.stringify(hold)}) && Date.now() < until) return setTimeout(poll, 20);
+    if (fs.existsSync(${JSON.stringify(join(dir, "login-expire"))})) {
+      out({ ok: false, command: "auth.login", result: null, error: { code: "auth", message: "The login was not approved in time: its code expired." } });
+      process.exitCode = 3;
+    } else out({ ok: true, command: "auth.login", result: { status: "logged_in", profile: "default", kind: "oauth", credential: "eyJhbGci….sig" } });
+  };
+  setTimeout(poll, 50);
 }
-else if (argv[0] === "download") {
-  const outIdx = argv.indexOf("--output-dir");
-  const outDir = outIdx >= 0 ? argv[outIdx + 1] : process.cwd();
-  const fmtIdx = argv.indexOf("--model-format");
-  const fmt = fmtIdx >= 0 ? argv[fmtIdx + 1] : "glb";
-  const dest = path.join(outDir, "exported." + fmt);
-  fs.mkdirSync(outDir, { recursive: true });
-  fs.writeFileSync(dest, "downloaded-" + fmt);
-  out({ ok: true, result: { downloads: { state: "completed", files: [{ key: "model." + fmt, path: dest, status: "written", bytes: 14 }] } } });
+else if (args.startsWith("auth logout")) out({ ok: true, command: "auth.logout", result: { status: "removed", profile: "default", revoked: ["default"] } });
+else if (argv[0] === "tasks" && argv[1] === "get" && argv[2].includes("missing")) {
+  out({ ok: false, command: "tasks.get", result: null, error: { code: "not_found", message: "GET /v2/tasks/" + argv[2] + " returned 404: Task not found", http_status: 404 } });
+  process.exitCode = 5;
+}
+else if (argv[0] === "tasks" && argv[1] === "get" && argv[2].includes("running")) {
+  out({ ok: true, command: "tasks.get", result: { task: task(argv[2], "IN_PROGRESS", { created_at: Date.now() - 30 * 3600000 }) } });
+}
+else if (argv[0] === "tasks" && argv[1] === "get") {
+  out({ ok: true, command: "tasks.get", result: { task: task(argv[2], "SUCCEEDED", { output: { thumbnail_url: "https://assets.meshy.ai/thumb.png", model_urls: { glb: "https://assets.meshy.ai/chest.glb", fbx: "https://assets.meshy.ai/chest.fbx" }, thumbnail_urls: null, texture_urls: [] } }) } });
+}
+else if (args.startsWith("tasks list --page-size 100")) {
+  const item = (type, age) => ({ id: "0190" + type.replace(/-/g, "") + "123456", type, status: "SUCCEEDED", progress: 100, created_at: Date.now() - age, finished_at: Date.now() - age + 5000, expires_at: null, consumed_credits: 10, task_error: null, input: { prompt: type + " item" }, output: { thumbnail_url: "https://assets.meshy.ai/" + type + ".png", model_urls: { glb: "https://assets.meshy.ai/" + type + ".glb" } } });
+  out({ ok: true, command: "tasks.list", result: { data: [item("text-to-3d", 3000), item("image-to-3d", 4000), item("retexture", 5000), item("remesh", 6000)], has_more: false } });
 }
 else { out({ ok: false, error: { message: "unexpected " + args } }); process.exitCode = 2; }
 `);
@@ -72,7 +93,11 @@ const {
   logout,
   pickUpdate,
   refreshSession,
+  hostCommand,
+  nativeBinary,
+  renewalDelay,
   resolveSession,
+  run,
   shellFacts,
   signIn,
   status,
@@ -135,9 +160,9 @@ test("host: shell calls get the shipped CLI and this chat's own journal; the ses
   assert.equal(facts.DSH_MESHY_STATE_DIR, join(ws, ".meshy", "sessions", "s1"));
 
   await refreshSession();
-  assert.ok(ran("auth status --offline --show-token --format json --no-update-check"));
+  assert.ok(ran("auth status --show-token --format json --no-update-check"));
   const signedIn = shellFacts(execution);
-  assert.equal(signedIn.DSH_MESHY_CREDENTIAL, "msy_at_host_session");
+  assert.equal(signedIn.DSH_MESHY_CREDENTIAL, "eyJhbGci.host-session.sig");
   assert.equal(signedIn.DSH_MESHY_REGION, "cn");
   assert.equal(signedIn.DSH_MESHY_SUBJECT, "user-9");
   assert.equal(shellFacts({}).DSH_MESHY_STATE_DIR, undefined, "no journal dir outside an agent session");
@@ -145,12 +170,73 @@ test("host: shell calls get the shipped CLI and this chat's own journal; the ses
 
 test("host: a change to the credentials file re-reads the session at once", async () => {
   await refreshSession();
-  const reads = () => calls().filter((c) => c.args.startsWith("auth status --offline --show-token")).length;
+  const reads = () => calls().filter((c) => c.args.startsWith("auth status --show-token")).length;
   const before = reads();
   writeFileSync(join(store, "credentials.v2.json.tmp"), "{}");
   writeFileSync(join(store, "credentials.v2.json"), "{}");
   for (let i = 0; i < 100 && reads() === before; i++) await new Promise((r) => setTimeout(r, 30));
   assert.ok(reads() > before, "the session was re-read without waiting for the timer");
+});
+
+test("host: when a sign-in is renewed: five minutes before expiry, at once if past that, then just after expiry, then each minute", () => {
+  const exp = 1_800_000_000_000;
+  const min = 60_000;
+  assert.equal(renewalDelay(exp - 60 * min, exp, 0), 55 * min);
+  assert.equal(renewalDelay(exp - 3 * min, exp, 0), 0, "loaded inside the window: now");
+  assert.equal(renewalDelay(exp - 3 * min, exp, exp - 4 * min), 3 * min + 2000, "tried early, token unchanged: just after expiry");
+  assert.equal(renewalDelay(exp + 10_000, exp, exp + 2000), 52_000, "still expired: a minute after the last try");
+  assert.equal(renewalDelay(exp + 90_000, exp, exp + 2000), 0);
+});
+
+test("host: a stored sign-in is renewed with the free balance read before its token expires", async () => {
+  // 1.x refreshes a stored login on a call close to its expiry, and `auth status` never does.
+  const renewals = () => calls().filter((c) => c.args === "balance get --format json --no-update-check").length;
+  await refreshSession();
+  const before = renewals();
+  // Five minutes and 400ms left: nothing at once, the renewal 400ms later, well before expiry.
+  writeFileSync(join(dir, "expires-at"), String(Date.now() + 5 * 60_000 + 400));
+  try {
+    await refreshSession();
+    for (let i = 0; i < 100 && renewals() === before; i++) await new Promise((r) => setTimeout(r, 30));
+    assert.equal(renewals(), before + 1);
+    for (let i = 0; i < 50 && shellFacts(execution).DSH_MESHY_CREDENTIAL !== "eyJhbGci.renewed.sig"; i++) await new Promise((r) => setTimeout(r, 20));
+    assert.equal(shellFacts(execution).DSH_MESHY_CREDENTIAL, "eyJhbGci.renewed.sig");
+  } finally {
+    rmSync(join(dir, "expires-at"), { force: true });
+    rmSync(join(dir, "renewed"), { force: true });
+    await refreshSession();
+  }
+});
+
+test("host: on Windows the host runs the native binary itself, so a stop or a timeout ends the CLI", async (t) => {
+  // The launcher runs the binary as a child of its own there; a kill of the launcher does not reach it.
+  const hook = process.env.MESHY_DSH_CLI;
+  delete process.env.MESHY_DSH_CLI;
+  try {
+    assert.deepEqual(hostCommand(["--version"], { platform: "win32", binary: "C:/m/bin/meshy.exe" }), { cmd: "C:/m/bin/meshy.exe", args: ["--version"], env: { MESHY_CLI_NPM_PACKAGE: "meshy-cli" } });
+    const posix = hostCommand(["--version"], { platform: "linux", binary: "/m/bin/meshy" });
+    assert.equal(posix.cmd, process.execPath, "POSIX keeps the launcher, which replaces itself with the binary");
+    assert.match(posix.args[0], /meshy-cli[\\/]npm[\\/]meshy\.js$/);
+    assert.equal(hostCommand(["--version"], { platform: "win32", binary: null }).cmd, process.execPath, "no binary package: the launcher says why");
+  } finally {
+    process.env.MESHY_DSH_CLI = hook;
+  }
+
+  // The binary resolved like the launcher resolves it, run directly, stops when asked: a wait that
+  // keeps polling an API that is not there ends at once, and no process is left.
+  const binary = nativeBinary();
+  if (!binary) return t.skip("no meshy binary package for this platform is installed");
+  const id = `0190abcd-0000-7000-8000-${String(process.pid).padStart(12, "0")}`;
+  const env = { ...process.env, MESHY_CONFIG_DIR: join(dir, "native-config"), DSH_MESHY_CREDENTIAL: "msy_dummy", MESHY_BASE_URL_V2: "http://127.0.0.1:9/openapi/v2" };
+  const ac = new AbortController();
+  const started = Date.now();
+  const running = run(binary, ["tasks", "wait", id, "--timeout", "60", "--format", "json", "--no-update-check"], 60_000, env, ac.signal);
+  await new Promise((r) => setTimeout(r, 300));
+  ac.abort();
+  await assert.rejects(running, { name: "AbortError" });
+  assert.ok(Date.now() - started < 5000, "the stop did not wait for the CLI to end on its own");
+  const { execFileSync } = await import("node:child_process");
+  if (process.platform !== "win32") assert.doesNotMatch(execFileSync("ps", ["-ax", "-o", "command"], { encoding: "utf8" }), new RegExp(id));
 });
 
 test("host: the CLI never sees an exported MESHY_API_KEY or a credential handed to this process", async () => {
@@ -168,8 +254,10 @@ test("host: the CLI never sees an exported MESHY_API_KEY or a credential handed 
 
 test("host: status reports the CLI, the account, the site and the credits, never the credential", async () => {
   const body = await (await status()).json();
+  // The balance comes from the free `balance get`, which is also what verifies the sign-in.
+  assert.ok(ran("balance get --format json --no-update-check"));
   assert.deepEqual(body, {
-    cli: { version: "0.8.9" },
+    cli: { version: "1.0.1" },
     auth: {
       authenticated: true,
       verified: true,
@@ -182,11 +270,23 @@ test("host: status reports the CLI, the account, the site and the credits, never
   });
 });
 
+test("host: a sign-in the site refuses shows as not verified, with the CLI's hint", async () => {
+  writeFileSync(join(dir, "balance-refused"), "");
+  try {
+    const { auth } = await (await status()).json();
+    assert.deepEqual([auth.authenticated, auth.verified, auth.balance, auth.hint], [true, false, null, "Run: meshy auth login"]);
+  } finally {
+    rmSync(join(dir, "balance-refused"));
+  }
+});
+
 test("host: status tells an API key sign-in from a browser one", async () => {
   writeFileSync(join(dir, "api-key-login"), "");
   try {
     const body = await (await status()).json();
     assert.equal(body.auth.method, "apiKey");
+    assert.equal(body.auth.balance, 5);
+    assert.equal(body.auth.region, "global");
   } finally {
     rmSync(join(dir, "api-key-login"));
   }
@@ -238,21 +338,63 @@ test("host: the update route reads the registry, and an unreachable one means no
   }
 });
 
-test("host: sign-in returns the link and code but never the device code", async () => {
+test("host: sign-in starts `auth login` on the host and returns the link and code it prints", async () => {
+  writeFileSync(hold, "");
   const res = await loginStart(post({ region: "cn" }));
   assert.equal(res.status, 200);
-  const text = await res.text();
-  assert.ok(!text.includes("SECRET-DEVICE-CODE"));
-  assert.deepEqual(Object.keys(JSON.parse(text)).sort(), ["expires_in", "flow_id", "user_code", "verification_url"]);
-  assert.ok(ran("auth login --device --no-wait --region cn --format json --no-update-check"));
+  const body = await res.json();
+  assert.deepEqual(Object.keys(body).sort(), ["expires_in", "flow_id", "user_code", "verification_url"]);
+  assert.deepEqual([body.verification_url, body.user_code, body.expires_in], ["https://www.meshy.cn/device?user_code=ABCD-1234", "ABCD-1234", 540]);
+  assert.match(body.flow_id, /^[A-Za-z0-9_-]{16,64}$/);
+  assert.ok(ran("auth login --region cn --format json --no-update-check"));
+  // A second start for the same site joins the sign-in already waiting.
+  const again = await (await loginStart(post({ region: "cn" }))).json();
+  assert.equal(again.flow_id, body.flow_id);
+  assert.equal(calls().filter((c) => c.args.startsWith("auth login")).length, 1);
+  // A sign-in for the other site in between does not lose this one.
+  const other = await (await loginStart(post({ region: "global" }))).json();
+  assert.notEqual(other.flow_id, body.flow_id);
+  assert.equal((await (await loginStart(post({ region: "cn" }))).json()).flow_id, body.flow_id);
+  assert.equal(calls().filter((c) => c.args.startsWith("auth login --region cn")).length, 1);
+
+  // Finishing waits for the approval, then reports the sign-in, and the session is read again.
+  const finishing = loginFinish(post({ flow_id: body.flow_id }));
+  await new Promise((r) => setTimeout(r, 100));
+  const readsBefore = calls().filter((c) => c.args.startsWith("auth status --show-token")).length;
+  rmSync(hold);
+  const done = await finishing;
+  assert.equal(done.status, 200);
+  assert.deepEqual(await done.json(), { status: "logged_in" });
+  assert.ok(calls().filter((c) => c.args.startsWith("auth status --show-token")).length > readsBefore);
+  // Asking again after it ended gives the same answer while it is kept.
+  assert.deepEqual(await (await loginFinish(post({ flow_id: body.flow_id }))).json(), { status: "logged_in" });
+  assert.equal((await loginFinish(post({ flow_id: other.flow_id }))).status, 200);
 });
 
 test("host: the sign-in tool starts the flow on the host and finishes it in the background", async () => {
+  const before = calls().filter((c) => c.args.startsWith("auth status --show-token")).length;
   const view = await signIn("global");
-  assert.deepEqual(view, { status: "waiting_for_approval", verification_url: "https://www.meshy.ai/device?user_code=ABCD-1234", user_code: "ABCD-1234", expires_in: 600 });
-  assert.ok(!JSON.stringify(view).includes("SECRET-DEVICE-CODE"));
-  for (let i = 0; i < 100 && !ran("auth login --device-flow=AbCdEfGhIjKlMnOp --format json --no-update-check"); i++) await new Promise((r) => setTimeout(r, 20));
-  assert.ok(ran("auth login --device-flow=AbCdEfGhIjKlMnOp --format json --no-update-check"));
+  assert.deepEqual(view, { status: "waiting_for_approval", verification_url: "https://www.meshy.ai/device?user_code=ABCD-1234", user_code: "ABCD-1234", expires_in: 540 });
+  assert.ok(ran("auth login --region global --format json --no-update-check"));
+  for (let i = 0; i < 100 && calls().filter((c) => c.args.startsWith("auth status --show-token")).length === before; i++) await new Promise((r) => setTimeout(r, 20));
+  assert.ok(calls().filter((c) => c.args.startsWith("auth status --show-token")).length > before, "the session is read once the CLI signed in");
+});
+
+test("host: a code that expired comes back as the CLI's error, and an unknown flow is gone", async () => {
+  writeFileSync(join(dir, "login-expire"), "");
+  try {
+    const { flow_id } = await (await loginStart(post({ region: "global" }))).json();
+    const res = await loginFinish(post({ flow_id }));
+    assert.equal(res.status, 502);
+    assert.match((await res.json()).error, /expired/);
+  } finally {
+    rmSync(join(dir, "login-expire"));
+  }
+  const before = calls().length;
+  const gone = await loginFinish(post({ flow_id: "AbCdEfGhIjKlMnOpQrStUv" }));
+  assert.equal(gone.status, 410);
+  assert.match((await gone.json()).error, /expired/);
+  assert.equal(calls().length, before);
 });
 
 test("host: bad input is refused before the CLI runs", async () => {
@@ -264,18 +406,18 @@ test("host: bad input is refused before the CLI runs", async () => {
   assert.equal(calls().length, before);
 });
 
-test("host: finishing passes the flow id as one option value, even one that starts with '-'", async () => {
-  const res = await loginFinish(post({ flow_id: "-bCdEfGhIjKlMnOp" }));
-  assert.deepEqual(await res.json(), { status: "logged_in" });
-  assert.ok(ran("auth login --device-flow=-bCdEfGhIjKlMnOp --format json --no-update-check"));
+test("host: signing out runs `auth logout` and reads the session again", async () => {
   assert.deepEqual(await (await logout()).json(), { status: "logged_out" });
+  assert.ok(ran("auth logout --format json --no-update-check"));
 });
 
 test("host: the routes serve this chat's tasks, the library, local models, image input, env.hdr, and filtered SSE", async () => {
   const startedAt = new Date().toISOString();
+  // Earlier plugin versions' 0.8 records name the resource; 1.x records the create command.
   const record = (folder, id, taskId, at) => {
     mkdirSync(join(ws, ...folder), { recursive: true });
-    writeFileSync(join(ws, ...folder, `${id}.json`), JSON.stringify({ schema_version: 1, operation_id: id, resource: "text-to-3d", state: "accepted", task_id: taskId, started_at: at }));
+    const resource = folder.includes("sessions") ? "text-to-3d.create" : "text-to-3d";
+    writeFileSync(join(ws, ...folder, `${id}.json`), JSON.stringify({ schema_version: 1, operation_id: id, resource, state: "accepted", task_id: taskId, started_at: at }));
   };
   // The shared journal of earlier plugin versions counts by time; each chat's own folder counts whole.
   record([".meshy", "operations"], "op-1", "0190chest12345", startedAt);
@@ -299,6 +441,7 @@ test("host: the routes serve this chat's tasks, the library, local models, image
 
   const fullRes = await routeMap.get("/api/meshy.tasks")(new Request("http://host/api/meshy.tasks?session=sess-1"));
   const fullData = await fullRes.json();
+  assert.deepEqual(fullData.tasks.map((t) => t.resource), ["text-to-3d", "text-to-3d"]);
   assert.equal(fullData.tasks[0].status, "SUCCEEDED");
   assert.equal(fullData.tasks[0].kind, "model");
   assert.equal(fullData.tasks[0].title, "Treasure chest");
@@ -314,8 +457,9 @@ test("host: the routes serve this chat's tasks, the library, local models, image
   const libData = await libRes.json();
   assert.equal(libData.authenticated, true);
   assert.equal(libData.retentionDays, 3);
-  assert.equal(libData.items.length, 3);
-  assert.equal(libData.items[0].resource, "text-to-3d");
+  // The remesh is not a library row.
+  assert.deepEqual(libData.items.map((i) => i.resource), ["text-to-3d", "image-to-3d", "retexture"]);
+  assert.ok(ran("tasks list --page-size 100 --format json --no-update-check"));
   assert.equal(libData.items[0].kind, "model");
   assert.equal(typeof libData.items[0].expiresAt, "number");
 
@@ -406,7 +550,7 @@ test("host: rows that cannot be read or never finished are stale, and a 404 is n
   assert.match(rows["op-404"].readError, /404/);
   assert.match(rows["op-elsewhere"].readError, /another Meshy API/);
 
-  const gets = () => calls().filter((c) => c.args.startsWith("text-to-3d get ")).map((c) => c.args.split(" ")[2]);
+  const gets = () => calls().filter((c) => c.args.startsWith("tasks get ")).map((c) => c.args.split(" ")[2]);
   assert.ok(!gets().includes("0190remote1234"), "a task from another API origin is never read");
   const missingReads = gets().filter((id) => id === "0190missing123").length;
   assert.equal(missingReads, 1);
@@ -468,4 +612,34 @@ test("host: strict Cordis proxy throws on un-injected direct property access and
     () => meshyTool.execute({ args: ["make", "a wooden chair"] }, execution),
     /Approval is unavailable/,
   );
+});
+
+test("host: unloading the plugin stops its session read and its sign-in, and nothing starts one afterwards", async () => {
+  const cleanups = [];
+  const ctx = { effect: (execute) => { cleanups.push(execute()); }, provide: () => {}, inject: () => {} };
+  const statusReads = () => calls().filter((c) => c.args.startsWith("auth status --show-token")).length;
+  const logins = () => calls().filter((c) => c.args.startsWith("auth login --region global")).length;
+  writeFileSync(join(dir, "slow-status"), "");
+  writeFileSync(hold, "");
+  try {
+    const before = statusReads();
+    apply(ctx);
+    for (let i = 0; i < 50 && statusReads() === before; i++) await new Promise((r) => setTimeout(r, 10));
+    assert.equal(statusReads(), before + 1, "the load starts a read");
+    await signIn("global");
+    const loginsBefore = logins();
+    cleanups[0]();
+    await new Promise((r) => setTimeout(r, 1200));
+    assert.ok(!calls().some((c) => c.args === "status-replied"), "the read in flight is stopped");
+    await refreshSession();
+    assert.equal(statusReads(), before + 1, "no read after unload");
+    // Loaded again, a sign-in starts afresh: the one that was waiting ended with the unload.
+    apply({ effect: (execute) => { execute(); }, provide: () => {}, inject: () => {} });
+    void signIn("global").catch(() => {});
+    for (let i = 0; i < 100 && logins() === loginsBefore; i++) await new Promise((r) => setTimeout(r, 10));
+    assert.equal(logins(), loginsBefore + 1);
+  } finally {
+    rmSync(join(dir, "slow-status"), { force: true });
+    rmSync(hold, { force: true });
+  }
 });

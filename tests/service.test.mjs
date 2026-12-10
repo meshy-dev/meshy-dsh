@@ -12,7 +12,7 @@ import { createEventBus } from "../lib/events.js";
 import { createMeshyService } from "../lib/service.js";
 import { createLibraryReader, createTaskStates, readAssetIndex } from "../lib/tasks.js";
 import { createTools } from "../lib/tools.js";
-import { withResources } from "./fixtures/resources.mjs";
+import { withSchema } from "./fixtures/schema.mjs";
 
 const dir = mkdtempSync(join(tmpdir(), "meshy-dsh-service-"));
 const ws = join(dir, "workspace");
@@ -26,11 +26,12 @@ function setup({ approvalOutcome = "allowed-once" } = {}) {
   events.subscribe((e) => emitted.push(e));
   const approvals = [];
   const runs = [];
-  const cli = withResources(async (argv, opts) => {
-    if (argv[0] === "balance") return { ok: true, result: { balance: 99 } };
+  const cli = withSchema(async (argv, opts) => {
+    if (argv[0] === "balance" && argv[1] === "get") return { ok: true, result: { balance: 99 } };
     runs.push({ argv, opts });
-    if (argv[1] === "get") return { ok: true, result: { task: { task_id: argv[2], status: "SUCCEEDED", progress: 100 } } };
-    return { ok: true, command: argv[0], result: { task: { task_id: "0190made12345678", resource: "text-to-3d", status: "SUCCEEDED", progress: 100, consumed_credits: 30 } } };
+    if (argv[0] === "tasks" && argv[1] === "get") return { ok: true, result: { task: { id: argv[2], type: "text-to-3d", status: "SUCCEEDED", progress: 100, input: {}, output: null } } };
+    const T = "0190made12345678";
+    return { ok: true, command: argv[0], result: { task_id: T, task: { id: T, type: "text-to-3d", status: "SUCCEEDED", progress: 100, consumed_credits: 30, input: { prompt: "a red fox" }, output: null }, submission: { state: "accepted", task_id: T } } };
   });
   const catalog = createCatalog({ cli });
   const ctx = { approval: { request: async (req) => { approvals.push(req); return approvalOutcome; } }, jobs: { start: () => { throw new Error("the service never starts a job"); } } };
@@ -38,7 +39,7 @@ function setup({ approvalOutcome = "allowed-once" } = {}) {
   const service = createMeshyService({
     getStatus: async () => ({ authenticated: true, region: "global", balance: 99 }),
     sessionTasks: async (id) => ({ workspace: ws, tasks: [{ id: "op-1", sessionId: id }], models: [] }),
-    library: createLibraryReader({ cli, catalog }),
+    library: createLibraryReader({ cli }),
     taskStates: createTaskStates({ cli, catalog }),
     events,
     meshyTool,
@@ -54,7 +55,8 @@ test("service: exposes status, tasks, models, ui, run and subscribe; no price ta
   assert.deepEqual(await service.status(), { authenticated: true, region: "global", balance: 99 });
   assert.equal((await service.tasks.session("s-1")).tasks[0].sessionId, "s-1");
   assert.equal((await service.tasks.get("text-to-3d", "0190abcdef1234")).view.status, "SUCCEEDED");
-  assert.equal(await service.tasks.get("make", "0190abcdef1234"), undefined);
+  assert.equal(await service.tasks.get("../x", "0190abcdef1234"), undefined);
+  assert.equal(await service.tasks.get("text-to-3d", "--help"), undefined);
   assert.deepEqual((await service.models.list(ws)).map((m) => m.file), ["hero.glb"]);
 
   const announced = await service.models.announce(ws, "hero.glb", { sessionId: "s-1", taskId: "0190hero12345678", resource: "text-to-3d" });
@@ -76,7 +78,7 @@ test("service: exposes status, tasks, models, ui, run and subscribe; no price ta
 test("service: run takes CLI arguments, asks the user before a paid command, and waits for the result", async () => {
   const { service, approvals, runs } = setup();
   const agent = { session: { header: { id: "s-1", cwd: ws } } };
-  const free = await service.run({ agent, args: ["image-to-3d", "get", "0190abcdef1234"] });
+  const free = await service.run({ agent, args: ["tasks", "get", "0190abcdef1234"] });
   assert.equal(free.status, "ok");
   assert.equal(approvals.length, 0);
 
@@ -100,10 +102,19 @@ test("compose: guides the meshy tool and the skills' cost rule, adapts only to i
   assert.match(base, /`make --dry-run` or the published price list, never a guess/);
   assert.match(base, /background jobs/);
   assert.match(base, /do not poll/);
-  assert.match(base, /`wait` command the envelope names/);
+  assert.match(base, /returns as soon as the task is accepted/);
+  // Tasks are followed with `tasks stream`, which reports progress; `-o` goes to the download.
+  assert.match(base, /Follow it with `\["tasks", "stream", ID\]`, which shows its progress on its card/);
+  assert.match(base, /follow it again with `\["tasks", "stream", ID\]` \(or the wait of its Creative Lab stage\), adding the first command's `--profile` if it had one, and save it with `download` and the first command's `-o`; never run the `make` or `create` again/);
+  // With a browser sign-in Creative Lab is unavailable: no key file, no stored key, no shell run.
+  assert.match(base, /with a browser sign-in, tell the user Creative Lab is not available here/);
+  assert.match(base, /never pass a key file or site, never store a key with `auth login`, and never run Creative Lab in the shell/);
+  assert.ok(!/--with-key/.test(base));
   assert.match(base, /meshy_input\//);
   assert.match(base, /meshy_sign_in/);
-  assert.match(base, /`--help`/);
+  // Parameters come from the schema: a native call's `--help` is plain text the tool drops.
+  assert.match(base, /\["schema", "image-to-3d", "create"\]/);
+  assert.ok(!/\["image-to-3d", "create", "--help"\]/.test(base));
   // No CLI flag, model or price lives in the prompt: the skills teach those.
   assert.ok(!/--image-url|meshy-7|meshy-6|credits\b.*\d/.test(base));
   assert.ok(!/canvas_write/.test(base));
