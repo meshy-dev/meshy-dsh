@@ -16,8 +16,8 @@
   `--profile`. Commands in the notice are argument arrays, so a profile name with a space stays one
   argument. A dropped or idle stream is picked up with `tasks wait`, and every follow-up and
   `download` of a task keeps the first command's `--profile`.
-- The agent looks up parameters with `meshy schema` only for API commands; `make`, `download` and
-  Creative Lab take their usage from the skills.
+- The agent looks up API parameters with `meshy schema`; options the CLI adds itself, and `make`,
+  `download` and Creative Lab, take their usage from the skills.
 - With a browser sign-in, a user who names an API-key profile they already stored can run
   Creative Lab with it; its creates still ask for approval. The agent never stores a key.
 
