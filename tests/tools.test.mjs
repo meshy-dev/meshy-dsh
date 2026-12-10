@@ -483,6 +483,8 @@ test("tools: killing a job stops the CLI and says the task keeps running", async
     ["tasks", "stream", TASK, "--profile", "work account"],
     ["creative-lab", "figure", "build", "wait", TASK],
     ["creative-lab", "figure", "build", "--profile", "work", "wait", TASK],
+    // A stage name shaped like an id is not taken for the task.
+    ["creative-lab", "figure", "prototype", "--profile", "work", "wait", TASK],
   ]) {
     const follow = `Task ${TASK} keeps running on Meshy; follow it again with the same arguments, \`${JSON.stringify(args)}\``;
     const lab = fakeJobs();
