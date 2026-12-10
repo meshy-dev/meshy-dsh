@@ -262,6 +262,7 @@ test("tasks: createTaskStates caches live/terminal states and enforces concurren
 
 test("tasks: createLibraryReader reads one page of tasks, keeps the library's rows, sorts and caches", async () => {
   let cliCalls = 0;
+  let lastArgs = null;
   let signedIn = true;
   let failing = null;
   const NOW = 1_800_000_000_000;
@@ -276,7 +277,7 @@ test("tasks: createLibraryReader reads one page of tasks, keeps the library's ro
     now: () => NOW,
     cli: async (args) => {
       cliCalls++;
-      assert.deepEqual(args, ["tasks", "list", "--page-size", "100"]);
+      lastArgs = args;
       if (!signedIn) return { ok: false, error: { code: "auth", message: "No credentials found." } };
       if (failing) return failing;
       return {
@@ -308,14 +309,17 @@ test("tasks: createLibraryReader reads one page of tasks, keeps the library's ro
   assert.equal(first.items[4].thumbnail, "https://assets.meshy.ai/t.png");
   assert.equal(first.items[0].expiresAt, NOW - 3600_000 + 3 * DAY);
   assert.equal(cliCalls, 1);
+  assert.deepEqual(lastArgs, ["tasks", "list", "--page-size", "100"]);
 
-  // Cached hit; one resource is a filter over the same page.
+  // Cached hit; one resource asks the API for that type alone, so other tasks cannot crowd it out.
   await reader.list();
   assert.equal(cliCalls, 1);
   const rigs = await reader.list({ resource: "rig" });
+  assert.deepEqual(lastArgs, ["tasks", "list", "--page-size", "100", "--type", "rig"]);
   assert.deepEqual(rigs.items.map((i) => i.taskId), ["0190lib0000001"]);
   // The 0.8 name of the row still filters, and the rows answer with the v2 name.
-  const legacy = await reader.list({ resource: "rigging" });
+  const legacy = await reader.list({ resource: "rigging", refresh: true });
+  assert.deepEqual(lastArgs, ["tasks", "list", "--page-size", "100", "--type", "rig"]);
   assert.deepEqual(legacy.items.map((i) => [i.taskId, i.resource]), [["0190lib0000001", "rig"]]);
 
   // A list the CLI could not read is an error, not an empty account, and is not cached.

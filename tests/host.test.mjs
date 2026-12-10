@@ -30,6 +30,11 @@ fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ args, apiKey: process
 const out = (o) => process.stdout.write(JSON.stringify({ schema_version: "meshy.cli/v2", ...o }));
 const apiKey = fs.existsSync(${JSON.stringify(join(dir, "api-key-login"))});
 const task = (id, status, extra) => ({ id, type: "text-to-3d-preview", status, progress: status === "SUCCEEDED" ? 100 : 40, created_at: 1795660001000, finished_at: status === "SUCCEEDED" ? 1795660045000 : null, expires_at: null, consumed_credits: status === "SUCCEEDED" ? 20 : null, task_error: null, input: { prompt: "Treasure chest" }, output: null, ...extra });
+if (args.startsWith("auth status --show-token") && fs.existsSync(${JSON.stringify(join(dir, "slow-status"))})) {
+  // A slow reply; it is logged only if the process lives to send it.
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 800);
+  fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ args: "status-replied" }) + "\\n");
+}
 if (args === "--version") process.stdout.write("1.0.1\\n");
 else if (args === "schema --format json --no-update-check") process.stdout.write(${JSON.stringify(JSON.stringify(SCHEMA))});
 else if (args.startsWith("auth status --show-token")) out({ ok: true, command: "auth.status", result: { authenticated: true, source: "file", kind: "oauth", profile: "default", credential: "eyJhbGci….sig", token: fs.existsSync(${JSON.stringify(join(dir, "renewed"))}) ? "eyJhbGci.renewed.sig" : "eyJhbGci.host-session.sig", subject: "user-9", expires_at: fs.existsSync(${JSON.stringify(join(dir, "expires-at"))}) ? Number(fs.readFileSync(${JSON.stringify(join(dir, "expires-at"))}, "utf8")) : Date.now() + 3600000, base_url: "https://api.meshy.cn/openapi/v2", credentials_file: ${JSON.stringify(join(store, "credentials.v2.json"))}, profiles: ["default"], active_profile: "default" } });
@@ -607,4 +612,34 @@ test("host: strict Cordis proxy throws on un-injected direct property access and
     () => meshyTool.execute({ args: ["make", "a wooden chair"] }, execution),
     /Approval is unavailable/,
   );
+});
+
+test("host: unloading the plugin stops its session read and its sign-in, and nothing starts one afterwards", async () => {
+  const cleanups = [];
+  const ctx = { effect: (execute) => { cleanups.push(execute()); }, provide: () => {}, inject: () => {} };
+  const statusReads = () => calls().filter((c) => c.args.startsWith("auth status --show-token")).length;
+  const logins = () => calls().filter((c) => c.args.startsWith("auth login --region global")).length;
+  writeFileSync(join(dir, "slow-status"), "");
+  writeFileSync(hold, "");
+  try {
+    const before = statusReads();
+    apply(ctx);
+    for (let i = 0; i < 50 && statusReads() === before; i++) await new Promise((r) => setTimeout(r, 10));
+    assert.equal(statusReads(), before + 1, "the load starts a read");
+    await signIn("global");
+    const loginsBefore = logins();
+    cleanups[0]();
+    await new Promise((r) => setTimeout(r, 1200));
+    assert.ok(!calls().some((c) => c.args === "status-replied"), "the read in flight is stopped");
+    await refreshSession();
+    assert.equal(statusReads(), before + 1, "no read after unload");
+    // Loaded again, a sign-in starts afresh: the one that was waiting ended with the unload.
+    apply({ effect: (execute) => { execute(); }, provide: () => {}, inject: () => {} });
+    void signIn("global").catch(() => {});
+    for (let i = 0; i < 100 && logins() === loginsBefore; i++) await new Promise((r) => setTimeout(r, 10));
+    assert.equal(logins(), loginsBefore + 1);
+  } finally {
+    rmSync(join(dir, "slow-status"), { force: true });
+    rmSync(hold, { force: true });
+  }
 });

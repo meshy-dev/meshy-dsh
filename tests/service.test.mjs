@@ -106,7 +106,9 @@ test("compose: guides the meshy tool and the skills' cost rule, adapts only to i
   assert.match(base, /follow it with `\["tasks", "wait", ID\]` \(or the wait of its Creative Lab stage\), adding the first command's `--profile` and `-o` if it had them; never run the `make` or `create` again/);
   assert.match(base, /meshy_input\//);
   assert.match(base, /meshy_sign_in/);
-  assert.match(base, /`--help`/);
+  // Parameters come from the schema: a native call's `--help` is plain text the tool drops.
+  assert.match(base, /\["schema", "image-to-3d", "create"\]/);
+  assert.ok(!/\["image-to-3d", "create", "--help"\]/.test(base));
   // No CLI flag, model or price lives in the prompt: the skills teach those.
   assert.ok(!/--image-url|meshy-7|meshy-6|credits\b.*\d/.test(base));
   assert.ok(!/canvas_write/.test(base));
