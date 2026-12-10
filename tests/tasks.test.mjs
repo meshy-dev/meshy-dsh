@@ -100,6 +100,32 @@ test("catalog: what needs approval follows the CLI's contract", () => {
   assert.equal(c(["api", "--data", "{}", "GET", "/x"]).paid, true);
 });
 
+test("catalog: help, --dry-run and --wait count as the CLI parses them", () => {
+  const items = parseSchema(SCHEMA);
+  const c = (argv) => classify(argv, items);
+  const create = ["image-to-3d", "create", "--image-url"];
+  // The last occurrence wins, and `=` takes a value the CLI reads as true or false.
+  assert.equal(c(["make", "a red fox", "--dry-run", "--dry-run=false"]).paid, true);
+  assert.equal(c(["make", "a red fox", "--dry-run=false", "--dry-run"]).paid, false);
+  assert.equal(c([...create, "a.png", "--dry-run=1"]).paid, false);
+  assert.equal(c([...create, "a.png", "--dry-run=yes"]).paid, true, "a value the CLI refuses is not taken as on");
+  // After `--` nothing is an option.
+  assert.equal(c(["make", "--", "--dry-run"]).paid, true);
+  assert.equal(c(["make", "--", "a red fox", "--dry-run"]).paid, true);
+  assert.equal(c(["make", "--", "a red fox", "--help"]).paid, true);
+  // Right after an option that takes a value, it may be that value: unsure, so it asks.
+  assert.equal(c([...create, "--dry-run"]).paid, true);
+  assert.equal(c([...create, "--help"]).paid, true);
+  assert.equal(c(["make", "-o", "--dry-run", "a red fox"]).paid, true);
+  // After a switch or a value it is the option itself.
+  assert.equal(c([...create, "a.png", "--wait", "--dry-run"]).paid, false);
+  assert.equal(c(["make", "a red fox", "-h"]).paid, false);
+  // --wait: on or unsure runs in the background, off does not.
+  assert.equal(c([...create, "a.png", "--wait=1"]).long, true);
+  assert.equal(c([...create, "a.png", "--wait", "--wait=false"]).long, false);
+  assert.equal(c([...create, "a.png", "--title", "--wait"]).long, true);
+});
+
 test("tasks: resourceOf names a row by its v2 task type, from a type or a create command", () => {
   assert.equal(resourceOf("image-to-3d.create"), "image-to-3d");
   assert.equal(resourceOf("rigging.create"), "rig");
@@ -216,6 +242,7 @@ test("tasks: createTaskStates caches live/terminal states and enforces concurren
 test("tasks: createLibraryReader reads one page of tasks, keeps the library's rows, sorts and caches", async () => {
   let cliCalls = 0;
   let signedIn = true;
+  let failing = null;
   const NOW = 1_800_000_000_000;
   const DAY = 24 * 3600_000;
   const TYPES = ["retexture", "rig", "animate", "multi-image-to-3d", "image-to-3d", "text-to-3d-preview", "text-to-image", "image-to-image"];
@@ -230,6 +257,7 @@ test("tasks: createLibraryReader reads one page of tasks, keeps the library's ro
       cliCalls++;
       assert.deepEqual(args, ["tasks", "list", "--page-size", "100"]);
       if (!signedIn) return { ok: false, error: { code: "auth", message: "No credentials found." } };
+      if (failing) return failing;
       return {
         ok: true,
         result: {
@@ -265,6 +293,19 @@ test("tasks: createLibraryReader reads one page of tasks, keeps the library's ro
   assert.equal(cliCalls, 1);
   const rigs = await reader.list({ resource: "rig" });
   assert.deepEqual(rigs.items.map((i) => i.taskId), ["0190lib0000001"]);
+  // The 0.8 name of the row still filters, and the rows answer with the v2 name.
+  const legacy = await reader.list({ resource: "rigging" });
+  assert.deepEqual(legacy.items.map((i) => [i.taskId, i.resource]), [["0190lib0000001", "rig"]]);
+
+  // A list the CLI could not read is an error, not an empty account, and is not cached.
+  for (const out of [{ ok: false, error: { code: "server", message: "GET /v2/tasks returned 503" } }, { ok: true, result: {} }]) {
+    failing = out;
+    await assert.rejects(() => reader.list({ limit: 5 }), (err) => err.statusCode === 502);
+  }
+  failing = null;
+  const calls = cliCalls;
+  assert.equal((await reader.list({ limit: 5 })).items.length, 5);
+  assert.equal(cliCalls, calls + 1, "the failure was not cached");
 
   // Refresh bypasses cache; auth error reports authenticated: false
   signedIn = false;

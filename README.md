@@ -51,8 +51,8 @@ shell, and the plugin does not pass it on either.
   costs nothing. A `create` returns as soon as Meshy accepts the task; `make` and following a task
   (`tasks wait`, `tasks stream`, a create that waits) run as dsh background jobs: several can run
   at once, you keep chatting, and the agent hears when each ends. If a wait gives up, the task
-  keeps running on Meshy and the agent picks it up again with `tasks wait`, without starting a new
-  one.
+  keeps running on Meshy and the agent picks it up again with the wait command the CLI gives
+  (`tasks wait`, or a Creative Lab stage's own), without starting a new one.
 - **`meshy_sign_in`** signs you in from the chat.
 - **`meshy_preview_model`** opens a model or image in the Studio.
 

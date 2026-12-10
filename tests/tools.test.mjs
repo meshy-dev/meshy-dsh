@@ -239,6 +239,15 @@ test("tools: make --dry-run, help, a GET api call and other verbs run without as
   assert.equal(asked.length, 2);
 });
 
+test("tools: a --dry-run or help the CLI would not read as on still asks, and a declined one runs nothing", async () => {
+  const { meshy, approvals, runs, exec } = harness({ approvalOutcome: "rejected" });
+  for (const args of [["make", "a red fox", "--dry-run", "--dry-run=false"], ["image-to-3d", "create", "--image-url", "--dry-run"], ["make", "--", "--help"]]) {
+    await assert.rejects(meshy.execute({ args }, exec()), /The user declined/);
+  }
+  assert.equal(approvals.length, 3);
+  assert.equal(runs.length, 0);
+});
+
 test("tools: a declined, cancelled or unavailable approval runs nothing (fail closed)", async () => {
   for (const [opts, pattern, name] of [
     [{ approvalOutcome: "rejected" }, /The user declined; meshy make 'a fox' did not run \(0 credits spent\)/, "Error"],
@@ -396,7 +405,19 @@ test("tools: killing a job stops the CLI and says the task keeps running", async
   hooks.cancel();
   const done = await hooks.done;
   assert.equal(done.status, "killed");
-  assert.match(done.detail, new RegExp(`Task ${TASK} keeps running on Meshy; follow it with \\\`tasks wait <id>\\\``));
+  assert.ok(done.detail.includes(`Task ${TASK} keeps running on Meshy; follow it with \`tasks wait ${TASK}\``), done.detail);
+  // A Creative Lab task is followed by its stage's own wait: the generic one cannot read it.
+  const lab = fakeJobs();
+  const { meshy: labMeshy, exec: labExec } = harness({
+    jobs: lab,
+    outcome: (_argv, opts) => new Promise((_resolve, reject) => {
+      opts.onEvent?.({ ok: true, event: "task", result: { task: taskView("IN_PROGRESS", 10) } });
+      opts.signal.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" })));
+    }),
+  });
+  await labMeshy.execute({ args: ["creative-lab", "figure", "build", "wait", TASK] }, labExec());
+  lab.started[0].hooks.cancel();
+  assert.ok((await lab.started[0].hooks.done).detail.includes(`follow it with \`creative-lab figure build wait ${TASK}\``));
 });
 
 test("tools: with no job registry, a failing start, or meshyWait, a paid command runs inside the call", async () => {
@@ -453,6 +474,23 @@ test("tools: the tasks a command ran come from where the CLI's envelope reports 
   // A list names other tasks: none of them ran here.
   assert.deepEqual(collectTasks({ data: [{ id: T, type: "text-to-3d", status: "SUCCEEDED" }], has_more: false }), []);
   assert.deepEqual(collectTasks(null), []);
+});
+
+test("tools: a download's or delete's partial answer never turns a finished model's row into nothing", async () => {
+  const T = "0193aaaa-bbbb-7ccc-8ddd-eeeeffff0002";
+  const { meshy, emitted, exec } = harness({
+    outcome: (argv) => argv[0] === "tasks" && argv[1] === "get"
+      ? { ok: true, result: { task: { id: T, type: "image-to-3d", status: "SUCCEEDED", progress: 100, input: {}, output: { model_urls: { glb: "https://assets.meshy.ai/m.glb" } } } } }
+      : argv[0] === "download"
+        ? { ok: true, result: { task_id: T, type: "image-to-3d", status: "SUCCEEDED", downloads: { state: "listed", files: [{ key: "model_urls.glb", status: "available" }] } } }
+        : { ok: true, result: { task_id: T } },
+  });
+  for (const args of [["tasks", "get", T], ["download", T, "--list"], ["tasks", "delete", T]]) await meshy.execute({ args }, exec());
+  // The Studio keeps a row's kind when an event has none: only the snapshot says what it made.
+  assert.deepEqual(emitted.filter((e) => e.type === "task").map((e) => [e.taskId, e.kind, e.status, e.progress]), [
+    [T, "model", "SUCCEEDED", 100],
+    [T, null, "SUCCEEDED", 100],
+  ]);
 });
 
 // ---------------------------------------------------------------------------

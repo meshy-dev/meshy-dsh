@@ -13,13 +13,17 @@
   written for 0.8 no longer run.
 - A `create` now runs inside the tool call. `make`, `tasks wait`, `tasks stream` and a command run
   with `--wait` run as background jobs.
-- Which commands ask for approval comes from the CLI's own listing (`meshy schema`). A
-  `--dry-run` never asks, and neither does a print check, which costs nothing.
+- Which commands ask for approval comes from the CLI's own listing (`meshy schema`). Help and a
+  `--dry-run` that the CLI reads as on never ask, and neither does a print check, which costs
+  nothing; one the CLI may read otherwise (`--dry-run=false` after it, or right after an option
+  that takes a value) still asks.
 - Signing in runs `auth login` on the host, which shows the link and code and waits for your
   approval. What you see does not change.
 - The sign-in handed to shell calls is renewed when its token expires, since 1.x refreshes a
   sign-in only then. A command still holding the old token retries once with the renewed one.
-- The Meshy page reads your recent generations of every kind in one request, and Studio rows name
+- The Meshy page reads your recent generations in one request: 3D models, retextures, rigs,
+  animations and images, as before. `tasks.library({ resource })` takes those rows' names
+  (`rig` now, `rigging` still works); other types such as `remesh` are refused. Studio rows name
   1.x task types (rigging, print repair, print split and others).
 
 ## [0.4.3] - 2026-11-30

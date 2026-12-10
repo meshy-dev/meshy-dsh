@@ -22,7 +22,7 @@ dsh plugin --profile web add github:meshy-dev/meshy-dsh
 
 ### 原生工具
 
-- **`meshy`**：以你的登录身份运行内置 Meshy CLI，参数就是 agent 传入的那些——skill 里写的命令，原样执行。它在当前对话的 workspace 里运行，也只写这个目录。会花积分的命令（`make`、API 的 `create`、非 GET 的 `api` 调用）会先请你确认：显示 agent 给出的预估及其来源（`make --dry-run` 或公开价格表）和你的余额，没有预估时显示"价格未知，以实际扣费为准"；拒绝不花任何积分。`create` 在 Meshy 受理任务后立即返回；`make` 和跟进任务的命令（`tasks wait`、`tasks stream`、带等待的 `create`）作为 dsh 后台任务运行：可以同时跑多个，你可以继续聊天，每个结束时 agent 都会收到通知。等待超时后任务仍在 Meshy 上继续，agent 会用 `tasks wait` 接着等，不会重新提交。
+- **`meshy`**：以你的登录身份运行内置 Meshy CLI，参数就是 agent 传入的那些——skill 里写的命令，原样执行。它在当前对话的 workspace 里运行，也只写这个目录。会花积分的命令（`make`、API 的 `create`、非 GET 的 `api` 调用）会先请你确认：显示 agent 给出的预估及其来源（`make --dry-run` 或公开价格表）和你的余额，没有预估时显示"价格未知，以实际扣费为准"；拒绝不花任何积分。`create` 在 Meshy 受理任务后立即返回；`make` 和跟进任务的命令（`tasks wait`、`tasks stream`、带等待的 `create`）作为 dsh 后台任务运行：可以同时跑多个，你可以继续聊天，每个结束时 agent 都会收到通知。等待超时后任务仍在 Meshy 上继续，agent 会用 CLI 给出的等待命令（`tasks wait`，Creative Lab 用它所属阶段自己的）接着等，不会重新提交。
 - **`meshy_sign_in`**：在聊天里登录。
 - **`meshy_preview_model`**：在 Studio 中打开某个模型或图片。
 

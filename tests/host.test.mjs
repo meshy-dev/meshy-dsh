@@ -32,13 +32,19 @@ const apiKey = fs.existsSync(${JSON.stringify(join(dir, "api-key-login"))});
 const task = (id, status, extra) => ({ id, type: "text-to-3d-preview", status, progress: status === "SUCCEEDED" ? 100 : 40, created_at: 1795660001000, finished_at: status === "SUCCEEDED" ? 1795660045000 : null, expires_at: null, consumed_credits: status === "SUCCEEDED" ? 20 : null, task_error: null, input: { prompt: "Treasure chest" }, output: null, ...extra });
 if (args === "--version") process.stdout.write("1.0.1\\n");
 else if (args === "schema --format json --no-update-check") process.stdout.write(${JSON.stringify(JSON.stringify(SCHEMA))});
-else if (args.startsWith("auth status --show-token")) out({ ok: true, command: "auth.status", result: { authenticated: true, source: "file", kind: "oauth", profile: "default", credential: "eyJhbGci….sig", token: "eyJhbGci.host-session.sig", subject: "user-9", expires_at: fs.existsSync(${JSON.stringify(join(dir, "short-token"))}) ? Date.now() + 200 : Date.now() + 3600000, base_url: "https://api.meshy.cn/openapi/v2", credentials_file: ${JSON.stringify(join(store, "credentials.v2.json"))}, profiles: ["default"], active_profile: "default" } });
+else if (args.startsWith("auth status --show-token")) out({ ok: true, command: "auth.status", result: { authenticated: true, source: "file", kind: "oauth", profile: "default", credential: "eyJhbGci….sig", token: fs.existsSync(${JSON.stringify(join(dir, "renewed"))}) ? "eyJhbGci.renewed.sig" : "eyJhbGci.host-session.sig", subject: "user-9", expires_at: fs.existsSync(${JSON.stringify(join(dir, "short-token"))}) ? Date.now() + 200 : Date.now() + 3600000, base_url: "https://api.meshy.cn/openapi/v2", credentials_file: ${JSON.stringify(join(store, "credentials.v2.json"))}, profiles: ["default"], active_profile: "default" } });
 else if (args.startsWith("auth status")) out({ ok: true, command: "auth.status", result: apiKey
   ? { authenticated: true, source: "file", kind: "api_key", profile: "default", credential: "msy_Abcd…wxyz", account: null, expires_at: null, base_url: "https://api.meshy.ai/openapi/v2", profiles: ["default"] }
   : { authenticated: true, source: "file", kind: "oauth", profile: "default", credential: "eyJhbGci…abcd", account: { name: "Ada Lovelace", email: "ada@example.com" }, expires_at: Date.now() + 3600000, base_url: "https://api.meshy.cn/openapi/v2", profiles: ["default"] } });
 else if (args.startsWith("balance get") && fs.existsSync(${JSON.stringify(join(dir, "balance-refused"))})) {
   out({ ok: false, command: "balance.get", result: null, error: { code: "auth", message: "The login stored as profile 'default' is no longer accepted; sign in again.", hint: "Run: meshy auth login" } });
   process.exitCode = 3;
+}
+else if (args.startsWith("balance get") && fs.existsSync(${JSON.stringify(join(dir, "short-token"))})) {
+  // The CLI refreshes the expired stored login before the read: the store now holds a new token.
+  fs.writeFileSync(${JSON.stringify(join(dir, "renewed"))}, "");
+  fs.rmSync(${JSON.stringify(join(dir, "short-token"))});
+  out({ ok: true, command: "balance.get", result: { balance: 1085, monthly_credits: 1000, permanent_credits: 85, monthly_resets_at: null } });
 }
 else if (args.startsWith("balance get")) out({ ok: true, command: "balance.get", result: { balance: apiKey ? 5 : 1085, monthly_credits: 1000, permanent_credits: 85, monthly_resets_at: null } });
 else if (argv[0] === "auth" && argv[1] === "login") {
@@ -83,6 +89,7 @@ const {
   pickUpdate,
   refreshSession,
   resolveSession,
+  run,
   shellFacts,
   signIn,
   status,
@@ -165,23 +172,47 @@ test("host: a change to the credentials file re-reads the session at once", asyn
 
 test("host: a stored sign-in is renewed with the free balance read once its token has expired", async () => {
   // 1.x refreshes a stored login only once it has expired, and `auth status` never does.
+  // A read still in flight (the previous test's watcher can leave one) answered before the short
+  // token existed: let it land first, or the read below joins it and sees an hour left.
+  await refreshSession();
   writeFileSync(join(dir, "short-token"), "");
   const renewals = () => calls().filter((c) => c.args === "balance get --format json --no-update-check").length;
   const before = renewals();
   try {
     await refreshSession();
     for (let i = 0; i < 150 && renewals() === before; i++) await new Promise((r) => setTimeout(r, 30));
+    assert.ok(renewals() > before, "balance get ran after the token expired");
+    // The session is read again after the renewal, and the shell then gets the renewed token.
+    for (let i = 0; i < 50 && shellFacts(execution).DSH_MESHY_CREDENTIAL !== "eyJhbGci.renewed.sig"; i++) await new Promise((r) => setTimeout(r, 20));
+    assert.equal(shellFacts(execution).DSH_MESHY_CREDENTIAL, "eyJhbGci.renewed.sig");
   } finally {
-    rmSync(join(dir, "short-token"));
+    rmSync(join(dir, "short-token"), { force: true });
+    rmSync(join(dir, "renewed"), { force: true });
+    await refreshSession();
   }
-  assert.ok(renewals() > before, "balance get ran after the token expired");
-  const last = calls().map((c) => c.args);
-  const at = last.lastIndexOf("balance get --format json --no-update-check");
-  // The session is read again after the renewal, and the shell then gets the renewed token.
-  for (let i = 0; i < 50 && !calls().slice(at + 1).some((c) => c.args.startsWith("auth status --show-token")); i++) await new Promise((r) => setTimeout(r, 20));
-  assert.ok(calls().slice(at + 1).some((c) => c.args.startsWith("auth status --show-token")));
-  await refreshSession();
-  assert.equal(shellFacts(execution).DSH_MESHY_CREDENTIAL, "eyJhbGci.host-session.sig");
+});
+
+test("host: on Windows a stop ends the CLI's whole process tree, not just its npm launcher", async () => {
+  const bin = join(dir, "bin");
+  mkdirSync(bin, { recursive: true });
+  const seen = join(dir, "taskkill.log");
+  // A stand-in taskkill that records its arguments and ends the process it names.
+  writeFileSync(join(bin, "taskkill"), `#!/bin/sh\necho "$@" > ${JSON.stringify(seen)}\nkill -9 "$2"\n`, { mode: 0o755 });
+  const platform = Object.getOwnPropertyDescriptor(process, "platform");
+  const path = process.env.PATH;
+  Object.defineProperty(process, "platform", { value: "win32" });
+  process.env.PATH = `${bin}:${path}`;
+  try {
+    const ac = new AbortController();
+    const running = run(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], 60_000, process.env, ac.signal);
+    await new Promise((r) => setTimeout(r, 100));
+    ac.abort();
+    await assert.rejects(running, { name: "AbortError" });
+  } finally {
+    Object.defineProperty(process, "platform", platform);
+    process.env.PATH = path;
+  }
+  assert.match(readFileSync(seen, "utf8"), /^\/pid \d+ \/T \/F$/m);
 });
 
 test("host: the CLI never sees an exported MESHY_API_KEY or a credential handed to this process", async () => {
@@ -296,6 +327,11 @@ test("host: sign-in starts `auth login` on the host and returns the link and cod
   const again = await (await loginStart(post({ region: "cn" }))).json();
   assert.equal(again.flow_id, body.flow_id);
   assert.equal(calls().filter((c) => c.args.startsWith("auth login")).length, 1);
+  // A sign-in for the other site in between does not lose this one.
+  const other = await (await loginStart(post({ region: "global" }))).json();
+  assert.notEqual(other.flow_id, body.flow_id);
+  assert.equal((await (await loginStart(post({ region: "cn" }))).json()).flow_id, body.flow_id);
+  assert.equal(calls().filter((c) => c.args.startsWith("auth login --region cn")).length, 1);
 
   // Finishing waits for the approval, then reports the sign-in, and the session is read again.
   const finishing = loginFinish(post({ flow_id: body.flow_id }));
@@ -308,6 +344,7 @@ test("host: sign-in starts `auth login` on the host and returns the link and cod
   assert.ok(calls().filter((c) => c.args.startsWith("auth status --show-token")).length > readsBefore);
   // Asking again after it ended gives the same answer while it is kept.
   assert.deepEqual(await (await loginFinish(post({ flow_id: body.flow_id }))).json(), { status: "logged_in" });
+  assert.equal((await loginFinish(post({ flow_id: other.flow_id }))).status, 200);
 });
 
 test("host: the sign-in tool starts the flow on the host and finishes it in the background", async () => {

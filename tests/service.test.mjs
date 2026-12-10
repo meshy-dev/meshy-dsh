@@ -103,7 +103,7 @@ test("compose: guides the meshy tool and the skills' cost rule, adapts only to i
   assert.match(base, /background jobs/);
   assert.match(base, /do not poll/);
   assert.match(base, /returns as soon as the task is accepted/);
-  assert.match(base, /resume with `\["tasks", "wait", ID\]`/);
+  assert.match(base, /resume with the command the envelope gives in `result\.next\.wait`/);
   assert.match(base, /meshy_input\//);
   assert.match(base, /meshy_sign_in/);
   assert.match(base, /`--help`/);
