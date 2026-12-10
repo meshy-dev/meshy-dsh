@@ -9,8 +9,9 @@
   sign-in's even when the credentials changed elsewhere before the plugin noticed. While the token
   has expired they wait for its renewal, and if it cannot be renewed they answer signed out
   instead of reading whichever login is stored by then.
-- A read refused because a renewal had just replaced the token is tried again with the new one,
-  and a refused read of recent generations is no longer kept for a minute.
+- A read refused because a renewal had just replaced the token is tried again with the new one.
+  A refused read answers that read alone: recent generations are no longer kept as signed out
+  for a minute, and a task read no longer keeps the failure.
 - A sign-in or sign-out in the plugin that fails no longer makes reads in flight run again.
 
 ## [0.5.1] - 2026-12-10

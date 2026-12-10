@@ -51,6 +51,9 @@ if (args.startsWith("auth status --show-token") && fs.existsSync(${JSON.stringif
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 800);
   fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ args: "status-replied" }) + "\\n");
 }
+// The stored login as it is when the call starts: a read of the session that is held answers with
+// this, even if a renewal stores another token meanwhile.
+const stored = { token: fs.existsSync(${JSON.stringify(join(dir, "renewed"))}) ? "eyJhbGci.renewed.sig" : "eyJhbGci.host-session.sig", expiresAt: fs.existsSync(${JSON.stringify(join(dir, "expires-at"))}) ? Number(fs.readFileSync(${JSON.stringify(join(dir, "expires-at"))}, "utf8")) : Date.now() + 3600000 };
 // A read of the sign-in, a task, the library or the balance (a renewal), once it has taken who is
 // signed in, waits while its hold exists (a task hold naming a task holds that task only).
 const heldBy = args.startsWith("auth status --show-token") ? ${JSON.stringify(join(dir, "status-hold"))}
@@ -83,7 +86,7 @@ else if (other && argv[0] === "tasks" && argv[1] === "get" && argv[2] !== own) {
 else if (other && args.startsWith("tasks list --page-size 100")) {
   out({ ok: true, command: "tasks.list", result: { data: [task(own, "SUCCEEDED", { created_at: Date.now() - 2000, finished_at: Date.now() - 1000, output: { model_urls: { glb: "https://assets.meshy.ai/" + who + ".glb" } } })], has_more: false } });
 }
-else if (args.startsWith("auth status --show-token")) out({ ok: true, command: "auth.status", result: { authenticated: true, source: "file", kind: "oauth", profile: "default", credential: "eyJhbGci….sig", token: fs.existsSync(${JSON.stringify(join(dir, "renewed"))}) ? "eyJhbGci.renewed.sig" : "eyJhbGci.host-session.sig", subject: "user-9", expires_at: fs.existsSync(${JSON.stringify(join(dir, "expires-at"))}) ? Number(fs.readFileSync(${JSON.stringify(join(dir, "expires-at"))}, "utf8")) : Date.now() + 3600000, base_url: "https://api.meshy.cn/openapi/v2", credentials_file: ${JSON.stringify(join(store, "credentials.v2.json"))}, profiles: ["default"], active_profile: "default" } });
+else if (args.startsWith("auth status --show-token")) out({ ok: true, command: "auth.status", result: { authenticated: true, source: "file", kind: "oauth", profile: "default", credential: "eyJhbGci….sig", token: stored.token, subject: "user-9", expires_at: stored.expiresAt, base_url: "https://api.meshy.cn/openapi/v2", credentials_file: ${JSON.stringify(join(store, "credentials.v2.json"))}, profiles: ["default"], active_profile: "default" } });
 else if (args.startsWith("auth status")) out({ ok: true, command: "auth.status", result: apiKey
   ? { authenticated: true, source: "file", kind: "api_key", profile: "default", credential: "msy_Abcd…wxyz", account: null, expires_at: null, base_url: "https://api.meshy.ai/openapi/v2", profiles: ["default"] }
   : { authenticated: true, source: "file", kind: "oauth", profile: "default", credential: "eyJhbGci…abcd", account: { name: "Ada Lovelace", email: "ada@example.com" }, expires_at: Date.now() + 3600000, base_url: "https://api.meshy.cn/openapi/v2", profiles: ["default"] } });
@@ -264,6 +267,7 @@ test("host: a stored sign-in is renewed with the free balance read before its to
 
 test("host: with its token expired, a read waits for the renewal; with none it answers signed out and reads no credentials file", async () => {
   const balanceHold = join(dir, "balance-hold");
+  const statusHold = join(dir, "status-hold");
   const runtime = createHostRuntime({});
   const waitFor = async (done) => {
     for (let i = 0; !done(); i++) {
@@ -271,6 +275,15 @@ test("host: with its token expired, a read waits for the renewal; with none it a
       await new Promise((r) => setTimeout(r, 10));
     }
   };
+  // The renewal's balance read, to know when it has closed.
+  const spawn = childProcess.spawn;
+  let balance = null;
+  childProcess.spawn = (cmd, argv, opts) => {
+    const child = spawn(cmd, argv, opts);
+    if (argv.join(" ").includes("balance get")) balance = child;
+    return child;
+  };
+  syncBuiltinESMExports();
   await refreshSession();
   try {
     // A renewal is running (held before it stores the new token) when the token expires: no shell
@@ -283,8 +296,19 @@ test("host: with its token expired, a read waits for the renewal; with none it a
     writeFileSync(join(dir, "expires-at"), String(Date.now() - 1000));
     await refreshSession();
     assert.equal(shellFacts(execution).DSH_MESHY_CREDENTIAL, undefined);
+    // A read of the session begun before the renewal stores the new token answers after it, with
+    // the old one: the renewal reads the session again rather than take that answer.
+    writeFileSync(statusHold, "");
+    const held = count("held as a");
+    const early = refreshSession();
+    await waitFor(() => count("held as a") > held);
     const reading = runtime.library.list({ refresh: true });
+    // Once the balance read has closed, the host goes on as far as it can without another process.
+    const renewed = new Promise((resolve) => balance.on("close", () => setImmediate(resolve)));
     rmSync(balanceHold);
+    await renewed;
+    rmSync(statusHold);
+    await early;
     assert.equal((await reading).items.length, 3);
     assert.equal(calls().filter((c) => c.args.startsWith("tasks list")).at(-1).host, "eyJhbGci.renewed.sig");
 
@@ -295,8 +319,19 @@ test("host: with its token expired, a read waits for the renewal; with none it a
     const lists = count("tasks list");
     assert.equal((await runtime.library.list({ limit: 6, refresh: true })).authenticated, false);
     assert.equal(count("tasks list"), lists);
+    // A task read answers so too, for itself alone: once the login works again, the next read asks.
+    const task = () => runtime.taskStates.get("text-to-3d", "0190chest77770");
+    const gets = count("tasks get");
+    assert.match((await task()).failed, /expired/);
+    assert.equal(count("tasks get"), gets);
+    rmSync(join(dir, "balance-refused"));
+    rmSync(join(dir, "expires-at"));
+    await refreshSession();
+    assert.equal((await task()).view.status, "SUCCEEDED");
   } finally {
-    for (const f of [balanceHold, join(dir, "expires-at"), join(dir, "renewed"), join(dir, "balance-refused")]) rmSync(f, { force: true });
+    childProcess.spawn = spawn;
+    syncBuiltinESMExports();
+    for (const f of [balanceHold, statusHold, join(dir, "expires-at"), join(dir, "renewed"), join(dir, "balance-refused")]) rmSync(f, { force: true });
     await refreshSession();
   }
 });
@@ -350,12 +385,20 @@ test("host: a read refused for the token a renewal is replacing is read again wi
     assert.equal((await runtime.library.list({ limit: 7, refresh: true })).items.length, 3);
 
     // Refused with no renewal to wait for: signed out this once, and the next read is A's again.
+    const task = (id, opts) => runtime.taskStates.get("text-to-3d", id, opts);
+    assert.equal((await task("0190chest77771")).view.status, "SUCCEEDED");
     writeFileSync(refused, "eyJhbGci.renewed.sig");
     const tried = count("tasks list");
     assert.equal((await runtime.library.list({ limit: 5, refresh: true })).authenticated, false);
     assert.equal(count("tasks list"), tried + 1, "the same token is not tried again");
+    // A task read refused answers that read alone: a task kept before stays as it was, and one
+    // never read is asked of the CLI again next time.
+    assert.equal((await task("0190chest77771", { fresh: true })).failed, "The API refused the credential.");
+    assert.deepEqual(Object.keys(await task("0190chest77771")), ["view"]);
+    assert.equal((await task("0190chest77772")).failed, "The API refused the credential.");
     rmSync(refused);
     assert.equal((await runtime.library.list({ limit: 5 })).items.length, 3);
+    assert.equal((await task("0190chest77772")).view.status, "SUCCEEDED");
 
     // Refused, and read again the session holds a token that has expired, not to be renewed: signed
     // out, with no second try from the credentials file.
