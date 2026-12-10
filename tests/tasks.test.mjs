@@ -69,8 +69,8 @@ test("catalog: what needs approval follows the CLI's contract", () => {
   assert.equal(c(["make", "a red fox", "--dry-run"]).paid, false);
   assert.equal(c(["make", "--help"]).paid, false);
   // An API create that may charge asks; it returns once accepted, unless it waits.
-  assert.deepEqual(c(["image-to-3d", "create", "--image-url", "a.png"]), { paid: true, long: false, resource: "image-to-3d", verb: "create" });
-  assert.deepEqual(c(["image-to-3d", "create", "--image-url", "a.png", "--wait", "-o", "out"]), { paid: true, long: true, resource: "image-to-3d", verb: "create" });
+  assert.deepEqual(c(["image-to-3d", "create", "--image-url", "a.png"]), { command: "image-to-3d.create", paid: true, long: false, resource: "image-to-3d", verb: "create" });
+  assert.deepEqual(c(["image-to-3d", "create", "--image-url", "a.png", "--wait", "-o", "out"]), { command: "image-to-3d.create", paid: true, long: true, resource: "image-to-3d", verb: "create" });
   assert.equal(c(["image-to-3d", "create", "--image-url", "a.png", "--dry-run"]).paid, false);
   assert.equal(c(["image-to-3d", "create", "--help"]).paid, false);
   // The row a create's task shows as is its v2 task type.
@@ -100,7 +100,7 @@ test("catalog: what needs approval follows the CLI's contract", () => {
   // Following a task runs long and is free; reading one is neither.
   assert.deepEqual(c(["tasks", "wait", "0190abcdef1234"]), { paid: false, long: true, resource: null, verb: "wait" });
   assert.deepEqual(c(["tasks", "stream", "0190abcdef1234"]), { paid: false, long: true, resource: null, verb: "stream" });
-  assert.deepEqual(c(["tasks", "get", "0190abcdef1234"]), { paid: false, long: false, resource: null, verb: "get" });
+  assert.deepEqual(c(["tasks", "get", "0190abcdef1234"]), { command: "tasks.get", paid: false, long: false, resource: null, verb: "get" });
   assert.equal(c(["tasks", "delete", "0190abcdef1234"]).paid, false);
   assert.equal(c(["balance", "get"]).paid, false);
   assert.equal(c(["download", "0190abcdef1234"]).paid, false);
@@ -219,6 +219,42 @@ test("tasks: a bound task whose profile and active sign-in both stop reading it 
   const after = await states.get("text-to-3d", "0190bound00001", { fresh: true });
   assert.equal(after.view, undefined);
   assert.match(after.failed, /not accepted/);
+});
+
+test("tasks: a CLI that cannot start is a failed read: a bound read still falls back, and keeps the profile's failure", async () => {
+  let active = "reads";
+  const states = createTaskStates({
+    catalog: createCatalog({ cli: async () => SCHEMA }),
+    cli: async (args) => {
+      if (args.includes("--profile=team")) return { ok: false, error: { code: "auth", message: "key revoked", http_status: 401 } };
+      if (active === "throws") throw new Error("spawn meshy ENOENT");
+      return { ok: true, result: { task: { id: args[2], type: "text-to-3d", status: "SUCCEEDED", progress: 100 } } };
+    },
+  });
+  states.bind("0190bound00002", "team");
+  assert.equal((await states.get("text-to-3d", "0190bound00002")).view?.status, "SUCCEEDED");
+  active = "throws";
+  const both = await states.get("text-to-3d", "0190bound00002", { fresh: true });
+  assert.equal(both.view, undefined);
+  assert.match(both.failed, /key revoked/);
+
+  // The profile's own read cannot start either: the active sign-in still reads the task.
+  const spawnless = createTaskStates({
+    catalog: createCatalog({ cli: async () => SCHEMA }),
+    cli: async (args) => {
+      if (args.includes("--profile=team")) throw new Error("spawn meshy EMFILE");
+      return { ok: true, result: { task: { id: args[2], type: "text-to-3d", status: "SUCCEEDED", progress: 100 } } };
+    },
+  });
+  spawnless.bind("0190bound00003", "team");
+  assert.equal((await spawnless.get("text-to-3d", "0190bound00003")).view?.status, "SUCCEEDED");
+});
+
+test("tasks: every binding lasts as long as the reader", () => {
+  const states = createTaskStates({ catalog: createCatalog({ cli: async () => SCHEMA }), cli: async () => ({ ok: true, result: {} }) });
+  for (let i = 0; i < 1200; i++) states.bind(`0190bind${String(i).padStart(6, "0")}`, "team");
+  assert.equal(states.profileOf("0190bind000000"), "team");
+  assert.equal(states.profileOf("0190bind001199"), "team");
 });
 
 test("tasks: createTaskStates caches live/terminal states and enforces concurrency limit", async () => {

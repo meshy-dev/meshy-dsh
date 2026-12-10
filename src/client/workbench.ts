@@ -487,6 +487,34 @@ const DEAD_SUBMIT_MS = 15 * 60_000
 
 const hiddenPath = (rel: string): boolean => rel.startsWith('.') || rel.includes('/.')
 
+/** Model files the Studio's viewer opens from the workspace. */
+const VIEWER_MODEL = /\.(?:glb|3mf|fbx|obj|stl)$/i
+
+/** A workspace model file as a Studio asset of its own. */
+function fileAsset(rel: string, at: number): Asset {
+  return {
+    key: `file:${rel}`,
+    kind: 'model',
+    phase: 'done',
+    title: baseName(rel) || rel,
+    resource: null,
+    taskId: null,
+    stage: null,
+    file: rel,
+    files: [rel],
+    thumbnail: null,
+    progress: null,
+    credits: null,
+    at,
+    formats: [rel.slice(rel.lastIndexOf('.') + 1).toLowerCase()],
+    parentTaskId: null,
+    error: null,
+    shared: false,
+    variants: [],
+    animated: ANIMATED_FILE.test(rel),
+  }
+}
+
 /**
  * The Studio's assets, running first, then newest first: task outputs (models and images;
  * analyses and print checks are left out) plus workspace `.glb` files no task saved. A
@@ -516,10 +544,14 @@ export function assetsOf(
     const file = row.localFile ?? null
     if (row.stale && !file && phase !== 'done') continue
     if (!row.taskId && phase === 'active' && now - (row.startedAt ?? 0) > DEAD_SUBMIT_MS) continue
-    // The API no longer knows the task (expired or never created): its row goes, and a model it
-    // saved in the workspace shows as a file the Studio can open.
+    // The API no longer knows the task (expired or never created): its row goes, and each model
+    // it saved in the workspace shows as a file the Studio can open, wherever it was saved.
     if (!row.status && row.readError && /\b404\b|not found/i.test(row.readError)) {
-      if (file) since = Math.min(since, row.startedAt || row.createdAt || Infinity)
+      const saved = [...new Set([file, ...(row.files ?? [])].filter((f): f is string => Boolean(f)).map((f) => displayPath(f)))]
+      for (const rel of saved.filter((f) => VIEWER_MODEL.test(f) && !claimed.has(f))) {
+        claimed.add(rel)
+        out.push(fileAsset(rel, models.find((m) => displayPath(m.file) === rel)?.mtimeMs ?? row.finishedAt ?? row.startedAt ?? 0))
+      }
       continue
     }
     since = Math.min(since, row.startedAt || row.createdAt || Infinity)
@@ -579,27 +611,7 @@ export function assetsOf(
     if (claimed.has(rel)) continue
     const own = options.include?.has(rel) || (!hiddenPath(rel) && m.mtimeMs >= since - 60_000)
     if (!own) continue
-    out.push({
-      key: `file:${rel}`,
-      kind: 'model',
-      phase: 'done',
-      title: baseName(rel) || rel,
-      resource: null,
-      taskId: null,
-      stage: null,
-      file: rel,
-      files: [rel],
-      thumbnail: null,
-      progress: null,
-      credits: null,
-      at: m.mtimeMs,
-      formats: [/\.3mf$/i.test(rel) ? '3mf' : 'glb'],
-      parentTaskId: null,
-      error: null,
-      shared: false,
-      variants: [],
-      animated: ANIMATED_FILE.test(rel),
-    })
+    out.push(fileAsset(rel, m.mtimeMs))
   }
   const rank = (a: Asset) => (a.phase === 'active' ? 0 : 1)
   out.sort((a, b) => rank(a) - rank(b) || b.at - a.at)

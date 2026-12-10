@@ -276,6 +276,14 @@ test('assetsOf: splits models from images, expands multi-image tasks, keeps work
   assert.deepEqual(kept.map((a) => [a.key, a.file, a.phase]), [['file:meshy_output/kept.glb', 'meshy_output/kept.glb', 'done']])
   // A chat card naming that task and its file still opens the file.
   assert.equal(findAsset(kept, { taskId: 'gone2', file: 'meshy_output/kept.glb' })?.key, 'file:meshy_output/kept.glb')
+  // Every model the task saved opens, in any format the viewer reads and wherever it was saved
+  // (`.meshy/models` too); its other files do not show.
+  const saved = assetsOf([{ id: 'i', resource: 'rig', taskId: 'gone3', status: null, progress: null, startedAt: T0 + 7, finishedAt: T0 + 9, localFile: 'meshy_output/rig/walk.fbx', files: ['meshy_output/rig/walk.fbx', '.meshy/models/gone3.glb', 'meshy_output/rig/preview.png'], readError: 'GET /v2/rigging/gone3 returned 404: Task not found' }], [{ file: '.meshy/models/gone3.glb', size: 10, mtimeMs: T0 + 10 }], 'en', { now })
+  assert.deepEqual(saved.map((a) => [a.key, a.formats, a.phase, a.at]).sort(), [
+    ['file:.meshy/models/gone3.glb', ['glb'], 'done', T0 + 10],
+    ['file:meshy_output/rig/walk.fbx', ['fbx'], 'done', T0 + 9],
+  ])
+  assert.equal(findAsset(saved, { taskId: 'gone3', file: 'meshy_output/rig/walk.fbx' })?.key, 'file:meshy_output/rig/walk.fbx')
   const models = [
     { file: 'meshy_output/chest.glb', size: 10, mtimeMs: T0 + 11 },
     { file: 'props/barrel.glb', size: 10, mtimeMs: T0 + 15 },

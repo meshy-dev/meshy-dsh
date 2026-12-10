@@ -291,13 +291,27 @@ test("tools: a Creative Lab create under a profile named like a verb returns its
   }
 });
 
-test("tools: only Meshy's acceptance of the call's own create binds its profile, never a replay", async () => {
+test("tools: only Meshy's acceptance of the call's own create binds its profile, never a replay or a conflict", async () => {
   const receipt = (submission) => ({ ok: true, command: "image-to-3d.create", result: { task: { ...taskView("PENDING", 0), type: "image-to-3d" }, submission: { operation_id: "op-1", task_id: TASK, ...submission } } });
-  for (const [submission, binds] of [[{ state: "accepted" }, true], [{ state: "accepted", replayed: true }, false], [{ state: "unknown" }, false]]) {
-    const { meshy, exec, bound } = harness({ outcome: () => receipt(submission) });
-    await meshy.execute({ args: ["image-to-3d", "create", "--image-url", "meshy_input/fox.png", "--profile", "work"] }, exec());
-    assert.deepEqual(bound, binds ? [[TASK, "work"]] : [], JSON.stringify(submission));
+  // As CLI 1.0.1 prints a refused create: the journal's earlier submission, quoted.
+  const refused = (code, extra) => ({ ok: false, command: "image-to-3d.create", result: { submission: { state: "accepted", operation_id: "op-1", task_id: TASK }, ...extra }, error: { code, message: "refused", http_status: null, retryable: false, recovery: null } });
+  for (const [label, envelope, binds] of [
+    ["accepted", receipt({ state: "accepted" }), true],
+    ["replayed", receipt({ state: "accepted", replayed: true }), false],
+    ["unknown", receipt({ state: "unknown" }), false],
+    ["conflict: another request", refused("operation_conflict", { conflict: ["payload"] }), false],
+    ["conflict: unverified credential", refused("operation_conflict", { conflict: ["credential_unverified"] }), false],
+    // Meshy took the create and a later step failed (the wait, the download): the task is this call's.
+    ["accepted, then the wait failed", refused("timeout"), true],
+  ]) {
+    const { meshy, exec, bound } = harness({ outcome: () => envelope });
+    await meshy.execute({ args: ["image-to-3d", "create", "--image-url", "meshy_input/fox.png", "--profile", "work"] }, exec()).catch(() => {});
+    assert.deepEqual(bound, binds ? [[TASK, "work"]] : [], label);
   }
+  // Recording an operation's outcome is not a create: the task it names binds nothing.
+  const resolve = harness({ outcome: () => ({ ok: true, command: "operations.resolve", result: { submission: { state: "accepted", operation_id: "op-1", task_id: TASK } } }) });
+  await resolve.meshy.execute({ args: ["operations", "resolve", "op-1", "--task-id", TASK, "--profile", "work"] }, resolve.exec());
+  assert.deepEqual(resolve.bound, []);
   // A create without a profile binds nothing, accepted or not.
   const { meshy, exec, bound } = harness({ outcome: () => receipt({ state: "accepted" }) });
   await meshy.execute({ args: ["image-to-3d", "create", "--image-url", "meshy_input/fox.png"] }, exec());
@@ -306,11 +320,29 @@ test("tools: only Meshy's acceptance of the call's own create binds its profile,
 
 test("tools: the task make reports is bound to make's profile", async () => {
   const jobs = fakeJobs();
-  const { meshy, exec, bound } = harness({ jobs, outcome: () => ({ ok: true, command: "make", result: { task_id: TASK, type: "text-to-3d", status: "SUCCEEDED", task: taskView("SUCCEEDED", 100) } }) });
+  // make reports its create's submission beside the task it waited for.
+  const { meshy, exec, bound } = harness({ jobs, outcome: () => ({ ok: true, command: "make", result: { task_id: TASK, type: "text-to-3d", status: "SUCCEEDED", task: taskView("SUCCEEDED", 100), submission: { state: "accepted", operation_id: "op-1", task_id: TASK } } }) });
   await meshy.execute({ args: ["make", "a red fox", "--profile", "work"], title: "red fox" }, exec());
   await jobs.started[0].hooks.done;
-  assert.deepEqual(bound.map(([id, profile]) => [id, profile]).slice(0, 1), [[TASK, "work"]]);
-  assert.ok(bound.every(([id, profile]) => id === TASK && profile === "work"));
+  assert.deepEqual(bound, [[TASK, "work"]]);
+});
+
+test("tools: a profile after a command's own boolean option is the one the CLI uses", async () => {
+  const accepted = { ok: true, command: "image-to-3d.create", result: { task: { ...taskView("PENDING", 0), type: "image-to-3d" }, submission: { state: "accepted", operation_id: "op-1", task_id: TASK } } };
+  const flags = { ok: true, command: "schema", result: { command: "image-to-3d.create", flags: [{ name: "--image-url", schema: { type: "string" } }, { name: "--enable-pbr", schema: { default: false, type: "boolean" } }] } };
+  const args = ["image-to-3d", "create", "--image-url", "meshy_input/fox.png", "--enable-pbr", "--profile", "work"];
+  const { meshy, exec, bound, approvals } = harness({ outcome: (argv) => (argv[0] === "schema" ? flags : accepted) });
+  await meshy.execute({ args }, exec());
+  assert.deepEqual(bound, [[TASK, "work"]]);
+  assert.equal(approvals.length, 1);
+  // An option that takes a value still takes the word after it: that profile is unclear.
+  const valued = harness({ outcome: (argv) => (argv[0] === "schema" ? flags : accepted) });
+  await valued.meshy.execute({ args: ["image-to-3d", "create", "--enable-pbr", "--image-url", "--profile", "work"] }, valued.exec());
+  assert.deepEqual(valued.bound, []);
+  // Without the command's schema the option may take it as its value: no profile is bound.
+  const blind = harness({ outcome: (argv) => (argv[0] === "schema" ? { ok: false, error: { code: "usage", message: "no API command" } } : accepted) });
+  await blind.meshy.execute({ args }, blind.exec());
+  assert.deepEqual(blind.bound, []);
 });
 
 test("tools: a command's schema reaches the agent whole, other results are cut at 16,000 characters", async () => {
