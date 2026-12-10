@@ -288,7 +288,7 @@ test("tasks: each reader drops what it kept when the sign-in changes; a read tha
   // Reads asked for as A that end after B has read and kept its own: B still gets B's.
   hold = true;
   const asA = [states.get("text-to-3d", "0190chest12345", { fresh: true }), reader.list({ refresh: true })];
-  while (held.length < 2) await new Promise((r) => setImmediate(r));
+  for (let i = 0; held.length < 2; i++) if (i > 1000) throw new Error("a read never reached the CLI"); else await new Promise((r) => setImmediate(r));
   hold = false;
   who = "b";
   assert.deepEqual(await read(), ["b", "0190b000001"]);

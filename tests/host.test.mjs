@@ -3,6 +3,8 @@
 // (including SSE filtering, env.hdr and the composer's image input), Cordis service registration,
 // and adaptive compose prompt. No network, no real CLI.
 import test from "node:test";
+import childProcess from "node:child_process";
+import { syncBuiltinESMExports } from "node:module";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -96,14 +98,12 @@ else if (argv[0] === "auth" && argv[1] === "login") {
       process.exitCode = 3;
     } else {
       out({ ok: true, command: "auth.login", result: { status: "logged_in", profile: "default", kind: "oauth", credential: "eyJhbGci….sig" } });
-      process.on("exit", () => fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ args: "login-replied" }) + "\\n"));
     }
   };
   setTimeout(poll, 50);
 }
 else if (args.startsWith("auth logout")) {
   out({ ok: true, command: "auth.logout", result: { status: "removed", profile: "default", revoked: ["default"] } });
-  process.on("exit", () => fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ args: "logout-replied" }) + "\\n"));
 }
 else if (argv[0] === "tasks" && argv[1] === "get" && argv[2].includes("missing")) {
   out({ ok: false, command: "tasks.get", result: null, error: { code: "not_found", message: "GET /v2/tasks/" + argv[2] + " returned 404: Task not found", http_status: 404 } });
@@ -521,11 +521,10 @@ test("host: after a sign-out or sign-in that ends while an earlier read runs, la
   const runtime = createHostRuntime({});
   const library = libraryOf(runtime);
   const task = (opts) => runtime.taskStates.get("text-to-3d", "0190chest66666", opts);
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const waitFor = async (done) => {
     for (let i = 0; !done(); i++) {
       if (i > 500) throw new Error("the fake CLI never got there");
-      await sleep(10);
+      await new Promise((r) => setTimeout(r, 10));
     }
   };
   // Starts a read (of the sign-in, or of a task) and waits until the fake CLI has taken who is
@@ -540,22 +539,26 @@ test("host: after a sign-out or sign-in that ends while an earlier read runs, la
       return read;
     };
   };
-  // A sign-in or sign-out has no step the test can see between its CLI exiting and the host reading
-  // the sign-in again, so the held read is let go once its process has exited and the host has had
-  // time to go on.
-  const ended = async (reply, replies) => {
-    await waitFor(() => count(reply) > replies);
-    await sleep(200);
+  // Resolves once the host's next CLI child running `args` has closed and the host has gone on as
+  // far as it can without another process (only promises run between that and the read it awaits).
+  const spawn = childProcess.spawn;
+  let waiter = null;
+  childProcess.spawn = (cmd, argv, opts) => {
+    const child = spawn(cmd, argv, opts);
+    if (waiter && argv.join(" ").includes(waiter.args)) child.on("close", setImmediate.bind(null, waiter.resolve));
+    return child;
   };
+  syncBuiltinESMExports();
+  const closed = (args) => new Promise((resolve) => { waiter = { args, resolve }; });
   try {
     // A signs out while a read of the sign-in that started as A still runs.
     await signedIn();
     assert.equal((await library()).items.length, 3);
     let release = await held(statusHold, refreshSession);
     writeFileSync(account, "out");
-    let replies = count("logout-replied");
+    let ended = closed("auth logout");
     const signingOut = logout();
-    await ended("logout-replied", replies);
+    await ended;
     await release();
     assert.equal((await signingOut).status, 200);
     assert.deepEqual(await library(), { authenticated: false, items: [], retentionDays: 3 });
@@ -565,9 +568,9 @@ test("host: after a sign-out or sign-in that ends while an earlier read runs, la
     assert.equal((await library()).items.length, 3);
     release = await held(statusHold, refreshSession);
     writeFileSync(account, "b");
-    replies = count("login-replied");
+    ended = closed("auth login");
     const { flow_id } = await (await loginStart(post({ region: "global" }))).json();
-    await ended("login-replied", replies);
+    await ended;
     await release();
     assert.equal((await loginFinish(post({ flow_id }))).status, 200);
     assert.deepEqual((await library()).items.map((i) => i.taskId), ["0190b00001"]);
@@ -590,6 +593,8 @@ test("host: after a sign-out or sign-in that ends while an earlier read runs, la
     assert.equal((await release()).notFound, true);
     assert.equal((await task()).view.status, "SUCCEEDED");
   } finally {
+    childProcess.spawn = spawn;
+    syncBuiltinESMExports();
     rmSync(statusHold, { force: true });
     rmSync(taskHold, { force: true });
     await signedIn();
