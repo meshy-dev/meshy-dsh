@@ -10,7 +10,8 @@
 - `tasks.library({ resource })` asks for the exact type: `text-to-3d-preview` and
   `text-to-3d-refine` come back on their own (`text-to-3d` still takes all three), and the 0.8
   print names (`multi-color-print`, `analyze-printability`, `repair-printability`, `auto-split`)
-  work again.
+  work again. A query for one type also keeps its finished tasks with nothing to preview, such as
+  a printability report (`kind: "none"`); the library without a type still leaves them out.
 - A wait or a stream stopped before its first frame names its task in the stop notice, which says
   to follow it again with the same arguments; otherwise the notice's command keeps the call's
   `--profile`. Commands in the notice are argument arrays, so a profile name with a space stays one

@@ -385,6 +385,16 @@ test("tasks: a library query for one type asks for it exactly, and the 0.8 print
   }
   const repairs = await reader.list({ resource: "repair-printability", refresh: true });
   assert.deepEqual(repairs.items.map((i) => [i.taskId, i.resource]), [["0190repair0001", "print-repair"]]);
+  // A printability report has only its report: a query for its type keeps it, under its 0.8 name
+  // or its v2 type; the library itself still leaves out tasks with nothing to show.
+  const report = { ...task("0190report0001", "print-analyze", NOW - 1000), output: { printability: { status: "ok" } } };
+  const empty = { ...task("0190empty00001", "text-to-3d", NOW - 2000), output: {} };
+  const reports = createLibraryReader({ now: () => NOW, cli: async () => ({ ok: true, result: { data: [report, empty], has_more: false } }) });
+  for (const resource of ["analyze-printability", "print-analyze"]) {
+    const found = await reports.list({ resource });
+    assert.deepEqual(found.items.map((i) => [i.taskId, i.kind]), [["0190report0001", "none"]], resource);
+  }
+  assert.deepEqual((await reports.list()).items, []);
 });
 
 test("tasks: listModels walks workspace boundedly, includes .meshy/models, skips node_modules and symlinks", async () => {
