@@ -89,6 +89,11 @@ test("catalog: what needs approval follows the CLI's contract", () => {
   // It decides only the approval: a wait still runs as a wait (in the background), here with `-o create`.
   assert.deepEqual(c(["creative-lab", "--profile", "work", "figure", "build", "wait", "0190abcdef1234", "-o", "create"]), { paid: true, long: true, resource: null, verb: "wait" });
   assert.equal(c(["creative-lab", "--profile", "get", "figure", "build", "create", "--input-task-id", "x", "--wait"]).long, true);
+  // A profile named like a verb is not the verb: a create stays a create, run at once without --wait.
+  for (const p of ["wait", "get"]) {
+    assert.deepEqual(c(["creative-lab", "--profile", p, "figure", "build", "create", "--input-task-id", "x"]), { paid: true, long: false, resource: null, verb: "create" });
+    assert.deepEqual(c(["creative-lab", "--profile", p, "figure", "build", "create", "--input-task-id", "x", "--wait"]), { paid: true, long: true, resource: null, verb: "create" });
+  }
   // `schema` only reads the CLI's listing, even about a create.
   assert.equal(c(["schema", "image-to-3d", "create"]).paid, false);
   assert.equal(c(["schema", "print", "analyze", "create"]).paid, false);

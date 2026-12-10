@@ -268,6 +268,22 @@ test("tools: an approved Creative Lab wait whose verb an option may hide still r
   assert.equal(jobs.started.length, 1);
 });
 
+test("tools: a Creative Lab create under a profile named like a verb returns its receipt and names its Studio row", async () => {
+  for (const profile of ["wait", "get"]) {
+    rmSync(join(ws, ".meshy", "dsh-assets.json"), { force: true });
+    const jobs = fakeJobs();
+    const receipt = { ok: true, command: "creative-lab.figure.build.create", result: { task: { ...taskView("PENDING", 0), type: "creative-lab.figure.build" }, submission: { state: "accepted", operation_id: "op-1", task_id: TASK } } };
+    const { meshy, approvals, exec } = harness({ jobs, outcome: () => receipt });
+    const value = await meshy.execute({ args: ["creative-lab", "--profile", profile, "figure", "build", "create", "--input-task-id", "x"], title: "fox figure" }, exec());
+    assert.equal(approvals.length, 1, profile);
+    assert.equal(jobs.started.length, 0, profile);
+    assert.equal(value.envelope.result.submission.state, "accepted", profile);
+    const index = await readAssetIndex(ws);
+    assert.equal(index[TASK]?.title, "fox figure", profile);
+    assert.equal(index[TASK]?.callId, "call-42", profile);
+  }
+});
+
 test("tools: a dry run the CLI surely takes as one runs at once, without asking and without a job", async () => {
   const jobs = fakeJobs();
   const { meshy, approvals, runs, exec } = harness({ jobs });
