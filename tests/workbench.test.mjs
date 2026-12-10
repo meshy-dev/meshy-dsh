@@ -274,6 +274,8 @@ test('assetsOf: splits models from images, expands multi-image tasks, keeps work
   // session's only task.
   const kept = assetsOf([{ id: 'h', resource: 'text-to-3d', taskId: 'gone2', status: null, progress: null, startedAt: T0 + 7, stale: true, localFile: 'meshy_output/kept.glb', readError: 'GET /v2/tasks/gone2 returned 404: Task not found' }], [{ file: 'meshy_output/kept.glb', size: 10, mtimeMs: T0 + 8 }], 'en', { now })
   assert.deepEqual(kept.map((a) => [a.key, a.file, a.phase]), [['file:meshy_output/kept.glb', 'meshy_output/kept.glb', 'done']])
+  // A chat card naming that task and its file still opens the file.
+  assert.equal(findAsset(kept, { taskId: 'gone2', file: 'meshy_output/kept.glb' })?.key, 'file:meshy_output/kept.glb')
   const models = [
     { file: 'meshy_output/chest.glb', size: 10, mtimeMs: T0 + 11 },
     { file: 'props/barrel.glb', size: 10, mtimeMs: T0 + 15 },

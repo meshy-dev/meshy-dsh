@@ -456,7 +456,9 @@ export type Asset = {
 
 /**
  * The asset a Studio target names: by task (and file, for multi-image tasks), else by file, the
- * one it shows first and then any other file a task saved (a rig's walking GLB is the rig's).
+ * one it shows first and then any other file a task saved (a rig's walking GLB is the rig's). A
+ * task with no asset of its own (the API answered 404 and its saved model shows as a file) is
+ * found by its file.
  */
 export function findAsset(
   assets: readonly Asset[],
@@ -466,7 +468,8 @@ export function findAsset(
   const file = target.file ? displayPath(target.file) : null
   if (target.taskId) {
     const own = assets.filter((a) => a.taskId === target.taskId)
-    return (file && own.find((a) => a.file && displayPath(a.file) === file)) || own[0]
+    const hit = (file && own.find((a) => a.file && displayPath(a.file) === file)) || own[0]
+    if (hit || !file) return hit
   }
   if (!file) return undefined
   return assets.find((a) => a.file && displayPath(a.file) === file) ?? assets.find((a) => a.files.includes(file))
