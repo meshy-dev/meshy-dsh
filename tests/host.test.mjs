@@ -48,11 +48,13 @@ if (args.startsWith("auth status --show-token") && fs.existsSync(${JSON.stringif
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 800);
   fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ args: "status-replied" }) + "\\n");
 }
-// A read of the sign-in or of a task, once it has taken who is signed in, waits while its hold exists.
+// A read of the sign-in, a task or the library, once it has taken who is signed in, waits while its
+// hold exists (a task hold naming a task holds that task only).
 const heldBy = args.startsWith("auth status --show-token") ? ${JSON.stringify(join(dir, "status-hold"))}
-  : argv[0] === "tasks" && argv[1] === "get" ? ${JSON.stringify(join(dir, "task-hold"))} : null;
-if (heldBy && fs.existsSync(heldBy)) fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ args: "held as " + who }) + "\\n");
-while (heldBy && fs.existsSync(heldBy)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+  : argv[0] === "tasks" ? { get: ${JSON.stringify(join(dir, "task-hold"))}, list: ${JSON.stringify(join(dir, "list-hold"))} }[argv[1]] : null;
+const holding = () => { try { return [argv[2], ""].includes(fs.readFileSync(heldBy, "utf8")); } catch { return false; } };
+if (heldBy && holding()) fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ args: "held as " + who }) + "\\n");
+while (heldBy && holding()) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
 if (args === "--version") process.stdout.write("1.0.1\\n");
 else if (args === "schema --format json --no-update-check") process.stdout.write(${JSON.stringify(JSON.stringify(SCHEMA))});
 else if (who === "out" && (args.startsWith("auth status") || argv[0] === "tasks")) {
@@ -515,9 +517,10 @@ test("host: after a sign-out, or a sign-in to another account, site or API key, 
   }
 });
 
-test("host: after a sign-out or sign-in that ends while an earlier read runs, later reads are the new sign-in's and a failed one keeps no view of the earlier", async () => {
+test("host: what was being read while the sign-in changed is answered for the sign-in in place, and reads after it are the new sign-in's", async () => {
   const statusHold = join(dir, "status-hold");
   const taskHold = join(dir, "task-hold");
+  const listHold = join(dir, "list-hold");
   const runtime = createHostRuntime({});
   const library = libraryOf(runtime);
   const task = (opts) => runtime.taskStates.get("text-to-3d", "0190chest66666", opts);
@@ -527,11 +530,12 @@ test("host: after a sign-out or sign-in that ends while an earlier read runs, la
       await new Promise((r) => setTimeout(r, 10));
     }
   };
-  // Starts a read (of the sign-in, or of a task) and waits until the fake CLI has taken who is
-  // signed in and is held by `hold`. The returned function lets it answer.
-  const held = async (hold, start) => {
+  // Starts a read (of the sign-in, a task, the library) and waits until the fake CLI has taken who is
+  // signed in and is held by `hold` (for a task, `only` that one if named). The returned function
+  // lets it answer.
+  const held = async (hold, start, only = "") => {
     const before = count("held as ");
-    writeFileSync(hold, "");
+    writeFileSync(hold, only);
     const read = start();
     await waitFor(() => count("held as ") > before);
     return () => {
@@ -588,16 +592,46 @@ test("host: after a sign-out or sign-in that ends while an earlier read runs, la
     // a new turn of the sign-in) and kept for A.
     await signedIn();
     writeFileSync(account, "b");
-    release = await held(taskHold, () => task({ fresh: true }));
+    release = await held(taskHold, () => task());
     await signedIn("b");
     await signedIn();
     assert.equal((await release()).view.status, "SUCCEEDED");
     assert.equal((await task()).view.status, "SUCCEEDED");
+
+    // The library page's request that was reading as A when B signed in answers with B's rows.
+    release = await held(listHold, () => library());
+    await signedIn("b");
+    assert.deepEqual((await release()).items.map((i) => i.taskId), ["0190b00001"]);
+
+    // A task read while the sign-in could not be read (the CLI still reads as A), ending after A
+    // was seen and signed out, is read again: signed out.
+    await signedIn("unreadable");
+    release = await held(taskHold, () => task());
+    await signedIn();
+    writeFileSync(account, "out");
+    assert.equal((await logout()).status, 200);
+    assert.equal((await release()).view, undefined);
+
+    // Studio's rows of a chat on the cn site, read as A while A signs in on the other site: the
+    // whole batch is read again there, where those tasks are not read (nor the held one again).
+    const ws3 = join(dir, "workspace-switch");
+    mkdirSync(join(ws3, ".meshy", "operations"), { recursive: true });
+    for (const [i, taskId] of ["0190chest11111", "0190chest22222"].entries()) {
+      writeFileSync(join(ws3, ".meshy", "operations", `op-${i}.json`), JSON.stringify({ schema_version: 1, operation_id: `op-${i}`, resource: "text-to-3d", state: "accepted", task_id: taskId, started_at: new Date(Date.now() - i * 1000).toISOString(), api_origin: "https://api.meshy.cn" }));
+    }
+    const studio = createHostRuntime({ sessions: new Map([["sess-3", { header: { id: "sess-3", cwd: ws3, createdAt: 0 } }]]) }).routes.find(([p]) => p === "/api/meshy.tasks")[2];
+    await signedIn();
+    const gets = count("tasks get 0190chest");
+    release = await held(taskHold, async () => (await studio(new Request("http://host/api/meshy.tasks?session=sess-3"))).json(), "0190chest22222");
+    await signedIn("a-global");
+    assert.deepEqual((await release()).tasks.map((t) => [t.id, t.status, t.stale]), [["op-0", null, true], ["op-1", null, true]]);
+    assert.equal(count("tasks get 0190chest"), gets + 2);
   } finally {
     childProcess.spawn = spawn;
     syncBuiltinESMExports();
     rmSync(statusHold, { force: true });
     rmSync(taskHold, { force: true });
+    rmSync(listHold, { force: true });
     await signedIn();
   }
 });
