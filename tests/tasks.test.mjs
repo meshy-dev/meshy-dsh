@@ -278,6 +278,11 @@ test("tasks: createLibraryReader reads one page of tasks, keeps the library's ro
     cli: async (args) => {
       cliCalls++;
       lastArgs = args;
+      // The API answers a type it does not know with a 400, which the CLI reports as `validation`.
+      const type = args.includes("--type") ? args[args.indexOf("--type") + 1] : null;
+      if (type && !["text-to-3d", "image-to-3d", "multi-image-to-3d", "remesh", "rig", "animate", "retexture", "text-to-image", "image-to-image"].includes(type)) {
+        return { ok: false, error: { code: "validation", message: "GET /v2/tasks returned 400: unknown type", http_status: 400 } };
+      }
       if (!signedIn) return { ok: false, error: { code: "auth", message: "No credentials found." } };
       if (failing) return failing;
       return {
@@ -342,11 +347,21 @@ test("tasks: createLibraryReader reads one page of tasks, keeps the library's ro
   const unauth = await reader.list({ limit: 10, refresh: true });
   assert.deepEqual(unauth, { authenticated: false, items: [], retentionDays: 3 });
 
-  await assert.rejects(() => reader.list({ resource: "bad-resource" }), /unsupported library resource/);
-  // Only row names and `rigging` filter: a task type or a command name is not a row.
-  for (const resource of ["text-to-3d-preview", "text-to-3d-refine", "animations", "remesh"]) {
+  // Any type the API lists filters, as before 1.x, `remesh` included; 0.8 names still work.
+  signedIn = true;
+  const remeshes = await reader.list({ resource: "remesh" });
+  assert.deepEqual(lastArgs, ["tasks", "list", "--page-size", "100", "--type", "remesh"]);
+  assert.deepEqual(remeshes.items.map((i) => [i.taskId, i.resource]), [["0190remesh0001", "remesh"]]);
+  await reader.list({ resource: "animations" });
+  assert.deepEqual(lastArgs.slice(-2), ["--type", "animate"]);
+  // A type the API does not know is a 400, from the CLI's answer; a name that is no type at all
+  // is refused before the CLI runs.
+  await assert.rejects(() => reader.list({ resource: "bad-resource" }), (err) => err.statusCode === 400 && /unsupported library resource/.test(err.message));
+  const before = cliCalls;
+  for (const resource of ["creative-lab.figure.build", "Rig", "--type"]) {
     await assert.rejects(() => reader.list({ resource }), (err) => err.statusCode === 400, resource);
   }
+  assert.equal(cliCalls, before);
 });
 
 test("tasks: listModels walks workspace boundedly, includes .meshy/models, skips node_modules and symlinks", async () => {

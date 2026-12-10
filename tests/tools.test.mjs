@@ -463,14 +463,15 @@ test("tools: killing a job stops the CLI and says the task keeps running", async
   hooks.cancel();
   const done = await hooks.done;
   assert.equal(done.status, "killed");
-  assert.ok(done.detail.includes(`Task ${TASK} keeps running on Meshy; follow it with \`tasks wait ${TASK}\``), done.detail);
+  // Followed again with `tasks stream`, which reports progress, as the prompt recommends.
+  assert.ok(done.detail.includes(`Task ${TASK} keeps running on Meshy; follow it with \`tasks stream ${TASK}\``), done.detail);
   // A wait reports nothing while it runs (the CLI streams only `tasks stream`): its own task id
   // names what to follow, and a Creative Lab task is followed by its stage's own wait.
   const silent = (_argv, opts) => new Promise((_resolve, reject) => {
     opts.signal.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" })));
   });
   for (const [args, follow] of [
-    [["tasks", "wait", TASK], `tasks wait ${TASK}`],
+    [["tasks", "wait", TASK], `tasks stream ${TASK}`],
     [["creative-lab", "figure", "build", "wait", TASK], `creative-lab figure build wait ${TASK}`],
   ]) {
     const lab = fakeJobs();

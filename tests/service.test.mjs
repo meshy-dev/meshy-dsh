@@ -103,7 +103,12 @@ test("compose: guides the meshy tool and the skills' cost rule, adapts only to i
   assert.match(base, /background jobs/);
   assert.match(base, /do not poll/);
   assert.match(base, /returns as soon as the task is accepted/);
-  assert.match(base, /follow it with `\["tasks", "wait", ID\]` \(or the wait of its Creative Lab stage\), adding the first command's `--profile` and `-o` if it had them; never run the `make` or `create` again/);
+  // Tasks are followed with `tasks stream`, which reports progress; `-o` goes to the download.
+  assert.match(base, /Follow it with `\["tasks", "stream", ID\]`, which shows its progress on its card/);
+  assert.match(base, /follow it again with `\["tasks", "stream", ID\]` \(or the wait of its Creative Lab stage\), adding the first command's `--profile` if it had one, and save it with `download` and the first command's `-o`; never run the `make` or `create` again/);
+  // Creative Lab runs through this tool under an API-key profile the user stores, with approval.
+  assert.match(base, /never run Creative Lab in the shell/);
+  assert.match(base, /auth login --with-key msy_\.\.\. --profile creative/);
   assert.match(base, /meshy_input\//);
   assert.match(base, /meshy_sign_in/);
   // Parameters come from the schema: a native call's `--help` is plain text the tool drops.

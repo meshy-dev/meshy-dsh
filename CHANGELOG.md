@@ -28,9 +28,16 @@
   expiry (`auth status` never refreshes). If the token did not change, it tries again just after
   expiry. A command still holding the old token retries once with the renewed one.
 - The Meshy page reads your recent generations in one request: 3D models, retextures, rigs,
-  animations and images, as before. `tasks.library({ resource })` takes those rows' names
-  (`rig` now, `rigging` still works); other types such as `remesh` are refused. Studio rows name
-  1.x task types (rigging, print repair, print split and others).
+  animations and images, as before. `tasks.library({ resource })` takes any task type the API
+  lists, `remesh` included, and asks the API for that type alone (`rig` now, `rigging` still
+  works). Studio rows name 1.x task types (rigging, print repair, print split and others).
+- The agent follows a task with `tasks stream`, which shows its progress on the card; `tasks wait`
+  shows none until it ends. Parameters come from `meshy schema`, which reaches the agent whole.
+- Creative Lab takes an API key, not a browser sign-in. The agent no longer passes a key file or
+  runs it in the shell: you store your key once as a profile (`auth login --with-key ... --profile
+  NAME` in your own terminal) and the agent runs Creative Lab with that profile, still asking for
+  approval before a create.
+- Unloading the plugin stops its sign-in, session reads and renewals.
 
 ## [0.4.3] - 2026-11-30
 
