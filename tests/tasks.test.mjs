@@ -412,9 +412,11 @@ test("tasks: a library query for one type asks for it exactly, and the 0.8 print
   assert.deepEqual(lastArgs.slice(-2), ["--type", "text-to-3d-preview"]);
   assert.deepEqual(previews.items.map((i) => [i.taskId, i.type, i.resource]), [["0190preview001", "text-to-3d-preview", "text-to-3d"]]);
   const refines = await reader.list({ resource: "text-to-3d-refine" });
+  assert.deepEqual(lastArgs.slice(-2), ["--type", "text-to-3d-refine"]);
   assert.deepEqual(refines.items.map((i) => i.taskId), ["0190refine0001"]);
   // `text-to-3d` takes all of Text to 3D.
   const all3d = await reader.list({ resource: "text-to-3d" });
+  assert.deepEqual(lastArgs.slice(-2), ["--type", "text-to-3d"]);
   assert.deepEqual(all3d.items.map((i) => i.taskId), ["0190refine0001", "0190preview001", "0190single0001"]);
   for (const [old, type] of [["multi-color-print", "print-multi-color"], ["analyze-printability", "print-analyze"], ["repair-printability", "print-repair"], ["auto-split", "print-split"]]) {
     await reader.list({ resource: old });
@@ -422,6 +424,11 @@ test("tasks: a library query for one type asks for it exactly, and the 0.8 print
   }
   const repairs = await reader.list({ resource: "repair-printability", refresh: true });
   assert.deepEqual(repairs.items.map((i) => [i.taskId, i.resource]), [["0190repair0001", "print-repair"]]);
+  // A command name still reads as the type it creates, as before.
+  for (const [command, type] of [["print.repair", "print-repair"], ["rig.create", "rig"], ["text-to-3d.create", "text-to-3d"]]) {
+    await reader.list({ resource: command, refresh: true });
+    assert.deepEqual(lastArgs.slice(-2), ["--type", type], command);
+  }
   // A printability report has only its report: a query for its type keeps it, under its 0.8 name
   // or its v2 type; the library itself still leaves out tasks with nothing to show.
   const report = { ...task("0190report0001", "print-analyze", NOW - 1000), output: { printability: { status: "ok" } } };
