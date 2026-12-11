@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.5.2] - 2026-12-10
+
+### Fixed
+
+- Unloading the plugin also stops a status-page read in flight (the version check, `auth status`
+  and `balance get`), and no balance read follows the unload. The version check runs through the
+  host's own runner, so on Windows a stop ends the CLI rather than only its launcher.
+- `tasks.library({ resource })` asks for the exact type: `text-to-3d-preview` and
+  `text-to-3d-refine` come back on their own (`text-to-3d` still takes all three), and the 0.8
+  print names (`multi-color-print`, `analyze-printability`, `repair-printability`, `auto-split`)
+  work again. A query for one type also keeps its finished tasks with nothing to preview, such as
+  a printability report (`kind: "none"`); the library without a type still leaves them out.
+- A wait or a stream stopped before its first frame names its task in the stop notice, which says
+  to follow it again with the same arguments; otherwise the notice's command keeps the call's
+  `--profile`. Commands in the notice are argument arrays, so a profile name with a space stays one
+  argument. A dropped or idle stream is picked up with `tasks wait`, and every follow-up and
+  `download` of a task keeps the first command's `--profile`.
+- The agent looks up API parameters with `meshy schema`; options the CLI adds itself, and `make`,
+  `download` and Creative Lab, take their usage from the skills.
+- With a browser sign-in, a user who names an API-key profile they already stored can run
+  Creative Lab with it; its creates still ask for approval. The agent never stores a key. The
+  Studio reads tasks with the browser sign-in, so it shows such a task once its files are
+  downloaded.
+
 ## [0.5.1] - 2026-12-10
 
 ### Fixed
