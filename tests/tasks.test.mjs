@@ -201,6 +201,113 @@ test("tasks: readJournal parses valid records newest first and ignores malformed
   assert.deepEqual(filtered.map((r) => r.operationId), ["op-new"]);
 });
 
+test("tasks: a bound task whose profile and active sign-in both stop reading it does not show its old state", async () => {
+  let revoked = false;
+  let profileReads = 0;
+  const states = createTaskStates({
+    catalog: createCatalog({ cli: async () => SCHEMA }),
+    cli: async (args) => {
+      if (args.includes("--profile=team")) profileReads++;
+      if (args.includes("--profile=team") && !revoked) return { ok: true, result: { task: { id: args[2], type: "text-to-3d", status: "SUCCEEDED", progress: 100 } } };
+      return { ok: false, error: { code: "auth", message: "not accepted", http_status: 401 } };
+    },
+  });
+  states.bind("0190bound00001", "team");
+  // The first binding stands: a later call does not move the task to another profile.
+  states.bind("0190bound00001", "other");
+  assert.equal(states.profileOf("0190bound00001"), "team");
+  assert.equal((await states.get("text-to-3d", "0190bound00001")).view?.status, "SUCCEEDED");
+  // A finished bound task is read with its profile again, not answered from the first read.
+  assert.equal((await states.get("text-to-3d", "0190bound00001")).view?.status, "SUCCEEDED");
+  assert.equal(profileReads, 2);
+  // Its profile loses access with the read still warm: the next ordinary read no longer shows it.
+  revoked = true;
+  const after = await states.get("text-to-3d", "0190bound00001");
+  assert.equal(profileReads, 3);
+  assert.equal(after.view, undefined);
+  assert.match(after.failed, /not accepted/);
+});
+
+test("tasks: a task the API answers 404 for no longer shows the state it had; another failed read keeps it", async () => {
+  let clock = 1000;
+  let answer = "ok";
+  const states = createTaskStates({
+    catalog: createCatalog({ cli: async () => SCHEMA }),
+    now: () => clock,
+    cli: async (args) => answer === "ok"
+      ? { ok: true, result: { task: { id: args[2], type: "text-to-3d", status: "SUCCEEDED", progress: 100 } } }
+      : answer === "gone"
+        ? { ok: false, error: { code: "not_found", message: "Task not found", http_status: 404 } }
+        : { ok: false, error: { code: "network", message: "connection reset" } },
+  });
+  assert.equal((await states.get("text-to-3d", "0190expired01")).view?.status, "SUCCEEDED");
+  // A passing failure keeps the finished state.
+  answer = "flaky";
+  clock += 11 * 60_000;
+  const flaky = await states.get("text-to-3d", "0190expired01");
+  assert.equal(flaky.view?.status, "SUCCEEDED");
+  assert.match(flaky.failed, /connection reset/);
+  // Past the API's retention the task answers 404: no view, so the Studio falls back to its files.
+  answer = "gone";
+  clock += 11 * 60_000;
+  const gone = await states.get("text-to-3d", "0190expired01");
+  assert.equal(gone.view, undefined);
+  assert.equal(gone.notFound, true);
+});
+
+test("tasks: a read the active sign-in started before the task was bound is not shared with a read under its profile", async () => {
+  let release;
+  const states = createTaskStates({
+    catalog: createCatalog({ cli: async () => SCHEMA }),
+    cli: (args) => args.includes("--profile=team")
+      ? Promise.resolve({ ok: true, result: { task: { id: args[2], type: "text-to-3d", status: "SUCCEEDED", progress: 100 } } })
+      : new Promise((resolveRead) => { release = () => resolveRead({ ok: false, error: { code: "forbidden", message: "Creative Lab takes an API key", http_status: 403 } }); }),
+  });
+  const before = states.get("text-to-3d", "0190bound00004");
+  states.bind("0190bound00004", "team");
+  const after = states.get("text-to-3d", "0190bound00004");
+  await new Promise((resolveTick) => setImmediate(resolveTick));
+  release();
+  assert.match((await before).failed, /takes an API key/);
+  assert.equal((await after).view?.status, "SUCCEEDED");
+});
+
+test("tasks: a CLI that cannot start is a failed read: a bound read still falls back, and keeps the profile's failure", async () => {
+  let active = "reads";
+  const states = createTaskStates({
+    catalog: createCatalog({ cli: async () => SCHEMA }),
+    cli: async (args) => {
+      if (args.includes("--profile=team")) return { ok: false, error: { code: "auth", message: "key revoked", http_status: 401 } };
+      if (active === "throws") throw new Error("spawn meshy ENOENT");
+      return { ok: true, result: { task: { id: args[2], type: "text-to-3d", status: "SUCCEEDED", progress: 100 } } };
+    },
+  });
+  states.bind("0190bound00002", "team");
+  assert.equal((await states.get("text-to-3d", "0190bound00002")).view?.status, "SUCCEEDED");
+  active = "throws";
+  const both = await states.get("text-to-3d", "0190bound00002", { fresh: true });
+  assert.equal(both.view, undefined);
+  assert.match(both.failed, /key revoked/);
+
+  // The profile's own read cannot start either: the active sign-in still reads the task.
+  const spawnless = createTaskStates({
+    catalog: createCatalog({ cli: async () => SCHEMA }),
+    cli: async (args) => {
+      if (args.includes("--profile=team")) throw new Error("spawn meshy EMFILE");
+      return { ok: true, result: { task: { id: args[2], type: "text-to-3d", status: "SUCCEEDED", progress: 100 } } };
+    },
+  });
+  spawnless.bind("0190bound00003", "team");
+  assert.equal((await spawnless.get("text-to-3d", "0190bound00003")).view?.status, "SUCCEEDED");
+});
+
+test("tasks: every binding lasts as long as the reader", () => {
+  const states = createTaskStates({ catalog: createCatalog({ cli: async () => SCHEMA }), cli: async () => ({ ok: true, result: {} }) });
+  for (let i = 0; i < 1200; i++) states.bind(`0190bind${String(i).padStart(6, "0")}`, "team");
+  assert.equal(states.profileOf("0190bind000000"), "team");
+  assert.equal(states.profileOf("0190bind001199"), "team");
+});
+
 test("tasks: createTaskStates caches live/terminal states and enforces concurrency limit", async () => {
   let clock = 1000;
   let inFlight = 0;

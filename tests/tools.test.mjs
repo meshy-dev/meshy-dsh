@@ -46,6 +46,7 @@ function harness({ approvalOutcome = "allowed-once", hasApproval = true, jobs = 
   events.subscribe((e) => emitted.push(e));
   const approvals = [];
   const runs = [];
+  const bound = [];
   const cli = withSchema(async (argv, opts) => {
     if (argv[0] === "balance" && argv[1] === "get") {
       const balance = argv.includes("--profile") ? (argv[argv.indexOf("--profile") + 1] === "other" ? 17 : 0) : 420;
@@ -65,10 +66,11 @@ function harness({ approvalOutcome = "allowed-once", hasApproval = true, jobs = 
     catalog: createCatalog({ cli }),
     signIn: async (region) => ({ status: "waiting_for_approval", verification_url: `https://www.meshy.${region === "cn" ? "cn" : "ai"}/device`, user_code: "ABCD-1234", expires_in: 600 }),
     events,
+    bindProfile: (taskId, profile) => bound.push([taskId, profile]),
   });
   const byName = new Map(tools.map((t) => [t.name, t]));
   const exec = (overrides = {}) => ({ callId: "call-42", agent: { session: { header: { id: "sess-1", cwd: ws } } }, ...overrides });
-  return { byName, meshy: byName.get("meshy"), approvals, runs, emitted, exec };
+  return { byName, meshy: byName.get("meshy"), approvals, runs, emitted, exec, bound };
 }
 
 /** A fake dsh job registry: records each spec and keeps the hooks `run` returned. */
@@ -274,7 +276,7 @@ test("tools: a Creative Lab create under a profile named like a verb returns its
     rmSync(join(ws, ".meshy", "dsh-assets.json"), { force: true });
     const jobs = fakeJobs();
     const receipt = { ok: true, command: "creative-lab.figure.build.create", result: { task: { ...taskView("PENDING", 0), type: "creative-lab.figure.build" }, submission: { state: "accepted", operation_id: "op-1", task_id: TASK } } };
-    const { meshy, approvals, exec } = harness({ jobs, outcome: () => receipt });
+    const { meshy, approvals, exec, bound } = harness({ jobs, outcome: () => receipt });
     const value = await meshy.execute({ args: ["creative-lab", "--profile", profile, "figure", "build", "create", "--input-task-id", "x"], title: "fox figure" }, exec());
     assert.equal(approvals.length, 1, profile);
     assert.equal(jobs.started.length, 0, profile);
@@ -282,7 +284,94 @@ test("tools: a Creative Lab create under a profile named like a verb returns its
     const index = await readAssetIndex(ws);
     assert.equal(index[TASK]?.title, "fox figure", profile);
     assert.equal(index[TASK]?.callId, "call-42", profile);
+    // The host reads the task with the profile it was submitted with (its name, never a
+    // credential), from its own binding; the workspace's index does not keep it.
+    assert.deepEqual(bound, [[TASK, profile]]);
+    assert.equal(index[TASK]?.profile, undefined, profile);
   }
+});
+
+test("tools: only Meshy's acceptance of the call's own create binds its profile, never a replay or a conflict", async () => {
+  const receipt = (submission) => ({ ok: true, command: "image-to-3d.create", result: { task: { ...taskView("PENDING", 0), type: "image-to-3d" }, submission: { operation_id: "op-1", task_id: TASK, ...submission } } });
+  // As CLI 1.0.1 prints a refused create: the journal's earlier submission, quoted.
+  const refused = (code, extra) => ({ ok: false, command: "image-to-3d.create", result: { submission: { state: "accepted", operation_id: "op-1", task_id: TASK }, ...extra }, error: { code, message: "refused", http_status: null, retryable: false, recovery: null } });
+  for (const [label, envelope, binds] of [
+    ["accepted", receipt({ state: "accepted" }), true],
+    ["replayed", receipt({ state: "accepted", replayed: true }), false],
+    ["unknown", receipt({ state: "unknown" }), false],
+    ["conflict: another request", refused("operation_conflict", { conflict: ["payload"] }), false],
+    ["conflict: unverified credential", refused("operation_conflict", { conflict: ["credential_unverified"] }), false],
+    // Meshy took the create and a later step failed (the wait, the download): the task is this call's.
+    ["accepted, then the wait failed", refused("timeout"), true],
+  ]) {
+    const { meshy, exec, bound } = harness({ outcome: () => envelope });
+    await meshy.execute({ args: ["image-to-3d", "create", "--image-url", "meshy_input/fox.png", "--profile", "work"] }, exec()).catch(() => {});
+    assert.deepEqual(bound, binds ? [[TASK, "work"]] : [], label);
+  }
+  // Recording an operation's outcome is not a create: the task it names binds nothing.
+  const resolve = harness({ outcome: () => ({ ok: true, command: "operations.resolve", result: { submission: { state: "accepted", operation_id: "op-1", task_id: TASK } } }) });
+  await resolve.meshy.execute({ args: ["operations", "resolve", "op-1", "--task-id", TASK, "--profile", "work"] }, resolve.exec());
+  assert.deepEqual(resolve.bound, []);
+  // A create without a profile binds nothing, accepted or not.
+  const { meshy, exec, bound } = harness({ outcome: () => receipt({ state: "accepted" }) });
+  await meshy.execute({ args: ["image-to-3d", "create", "--image-url", "meshy_input/fox.png"] }, exec());
+  assert.deepEqual(bound, []);
+});
+
+test("tools: a stopped create --wait binds the task the result the CLI printed on its way out says Meshy took", async () => {
+  // As the CLI prints a create whose wait was stopped: its submission beside the error.
+  const printed = { ok: false, command: "image-to-3d.create", result: { submission: { state: "accepted", operation_id: "op-1", task_id: TASK } }, error: { code: "interrupted", message: "stopped" } };
+  const stoppedWith = (envelope) => (_argv, opts) => new Promise((_resolve, reject) => {
+    const stop = () => reject(Object.assign(new Error("aborted"), { name: "AbortError" }, envelope ? { envelope } : {}));
+    if (opts.signal.aborted) return stop();
+    opts.signal.addEventListener("abort", stop);
+  });
+  const args = ["image-to-3d", "create", "--image-url", "meshy_input/fox.png", "--wait", "--profile", "work"];
+  const jobs = fakeJobs();
+  const job = harness({ jobs, outcome: stoppedWith(printed) });
+  await job.meshy.execute({ args }, job.exec());
+  jobs.started[0].hooks.cancel();
+  const done = await jobs.started[0].hooks.done;
+  assert.equal(done.status, "killed");
+  assert.deepEqual(job.bound, [[TASK, "work"]]);
+  // Run inside the call, a stop binds the same way.
+  const inCall = harness({ outcome: stoppedWith(printed) });
+  const ac = new AbortController();
+  const call = inCall.meshy.execute({ args }, inCall.exec({ signal: ac.signal }));
+  setTimeout(() => ac.abort(), 20);
+  await assert.rejects(call, { name: "AbortError" });
+  assert.deepEqual(inCall.bound, [[TASK, "work"]]);
+  // Stopped before the CLI printed a result, or printing a replay: nothing is bound.
+  const replayed = { ...printed, result: { submission: { ...printed.result.submission, replayed: true } } };
+  for (const envelope of [null, replayed]) {
+    const quiet = fakeJobs();
+    const h = harness({ jobs: quiet, outcome: stoppedWith(envelope) });
+    await h.meshy.execute({ args }, h.exec());
+    quiet.started[0].hooks.cancel();
+    await quiet.started[0].hooks.done;
+    assert.deepEqual(h.bound, []);
+  }
+});
+
+test("tools: the task make reports is bound to make's profile", async () => {
+  const jobs = fakeJobs();
+  // make reports its create's submission beside the task it waited for.
+  const { meshy, exec, bound } = harness({ jobs, outcome: () => ({ ok: true, command: "make", result: { task_id: TASK, type: "text-to-3d", status: "SUCCEEDED", task: taskView("SUCCEEDED", 100), submission: { state: "accepted", operation_id: "op-1", task_id: TASK } } }) });
+  await meshy.execute({ args: ["make", "a red fox", "--profile", "work"], title: "red fox" }, exec());
+  await jobs.started[0].hooks.done;
+  assert.deepEqual(bound, [[TASK, "work"]]);
+});
+
+test("tools: a profile the plugin cannot read for certain binds nothing; one right after the command words binds", async () => {
+  const accepted = { ok: true, command: "image-to-3d.create", result: { task: { ...taskView("PENDING", 0), type: "image-to-3d" }, submission: { state: "accepted", operation_id: "op-1", task_id: TASK } } };
+  // An option before it may take it as its value (the plugin does not know which options are switches).
+  const unclear = harness({ outcome: () => accepted });
+  await unclear.meshy.execute({ args: ["image-to-3d", "create", "--image-url", "meshy_input/fox.png", "--enable-pbr", "--profile", "work"] }, unclear.exec());
+  assert.deepEqual(unclear.bound, []);
+  const first = harness({ outcome: () => accepted });
+  await first.meshy.execute({ args: ["image-to-3d", "create", "--profile", "work", "--image-url", "meshy_input/fox.png", "--enable-pbr"] }, first.exec());
+  assert.deepEqual(first.bound, [[TASK, "work"]]);
+  assert.match(first.meshy.description, /--profile <name>` right after the command words/);
 });
 
 test("tools: a command's schema reaches the agent whole, other results are cut at 16,000 characters", async () => {
@@ -327,7 +416,7 @@ test("tools: a declined, cancelled or unavailable approval runs nothing (fail cl
 test("tools: a paid command that waits becomes a background job; its result drives the card and Studio, its files open", async () => {
   rmSync(join(ws, ".meshy", "dsh-assets.json"), { force: true });
   const jobs = fakeJobs();
-  const { meshy, emitted, exec } = harness({ jobs, outcome: imageTo3d() });
+  const { meshy, emitted, exec, bound } = harness({ jobs, outcome: imageTo3d() });
   const value = await meshy.execute({ args: ["image-to-3d", "create", "--image-url", "meshy_input/fox.png", "--wait", "-o", "meshy_output/fox/"], title: "red fox", estimated_credits: 30, estimate_source: "make --dry-run" }, exec({ rootCallId: "root-1" }));
   assert.deepEqual(value, { status: "started", command: "meshy image-to-3d create --image-url meshy_input/fox.png --wait -o meshy_output/fox/", jobId: "job-1", title: "red fox", paid: true, estimate: 30 });
   assert.match(meshy.output.render({}, value)[0].text, /background job job-1/);
@@ -367,6 +456,7 @@ test("tools: a paid command that waits becomes a background job; its result driv
   assert.equal(index[TASK].jobId, "job-1");
   assert.equal(index[TASK].title, "red fox");
   assert.equal(index[TASK].file, "meshy_output/fox/model.glb");
+  assert.deepEqual(bound, [], "a create without a profile binds none");
 });
 
 test("tools: a wait on a task keeps the name its create gave it, in the index, the card, the job and the Studio", async () => {
@@ -469,8 +559,11 @@ test("tools: killing a job stops the CLI and says the task keeps running", async
   assert.ok(done.detail.includes(`Task ${TASK} keeps running on Meshy; follow it with \`${JSON.stringify(["tasks", "stream", TASK, "--profile", "work account"])}\``), done.detail);
   // A wait or a stream stopped before any frame is followed again with its own arguments, which
   // name the same task and account however they are written; the notice still names the task.
+  // A stop that comes before the CLI starts stops it at once, as `run` does.
   const silent = (_argv, opts) => new Promise((_resolve, reject) => {
-    opts.signal.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" })));
+    const stop = () => reject(Object.assign(new Error("aborted"), { name: "AbortError" }));
+    if (opts.signal.aborted) return stop();
+    opts.signal.addEventListener("abort", stop);
   });
   for (const args of [
     ["tasks", "wait", TASK],
