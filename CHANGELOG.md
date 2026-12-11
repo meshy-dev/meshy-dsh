@@ -12,9 +12,10 @@
   read with `job_output`. With a browser sign-in, Creative Lab runs under an API-key profile the
   user already stored and names, as 0.5.2 allows; in an unattended run, where nobody can approve a
   paid command, the hand-over lists the paid steps that did not run. They also repair a print for
-  the printer and size that were checked, make a multicolor 3MF at the requested size (a model the
-  user brought keeps its own size unless they ask for another), and no longer remesh a model for a
-  web page, product page or AR by default. The
+  the printer and size that were checked, size a multicolor 3MF as requested where the recipe can
+  (a model the user brought keeps its own size unless they ask for another) and otherwise say in
+  the hand-over that the size was not set or not checked, with the size to set in the slicer, and
+  no longer remesh a model for a web page, product page or AR by default. The
   [1.0.1](https://github.com/meshy-dev/meshy-3d-agent/releases/tag/v1.0.1) and
   [1.0.2](https://github.com/meshy-dev/meshy-3d-agent/releases/tag/v1.0.2) release notes list the
   rest.
