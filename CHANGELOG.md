@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.5.3] - 2026-12-11
+## [0.5.4] - 2026-12-11
 
 ### Changed
 
@@ -19,6 +19,20 @@
   [1.0.1](https://github.com/meshy-dev/meshy-3d-agent/releases/tag/v1.0.1) and
   [1.0.2](https://github.com/meshy-dev/meshy-3d-agent/releases/tag/v1.0.2) release notes list the
   rest.
+
+## [0.5.3] - 2026-12-11
+
+### Fixed
+
+- The plugin's own reads of recent generations and task states go out with the sign-in it read,
+  handed over the same way as to its shell calls. What it keeps for a sign-in is now that
+  sign-in's even when the credentials changed elsewhere before the plugin noticed. While the token
+  has expired they wait for its renewal, and if it cannot be renewed they answer signed out
+  instead of reading whichever login is stored by then.
+- A read refused because a renewal had just replaced the token is tried again with the new one.
+  A refused read answers that read alone: recent generations are no longer kept as signed out
+  for a minute, and a task read no longer keeps the failure.
+- A sign-in or sign-out in the plugin that fails no longer makes reads in flight run again.
 
 ## [0.5.2] - 2026-12-10
 
