@@ -105,10 +105,16 @@ test("compose: guides the meshy tool and the skills' cost rule, adapts only to i
   assert.match(base, /returns as soon as the task is accepted/);
   // Tasks are followed with `tasks stream`, which reports progress; `-o` goes to the download.
   assert.match(base, /Follow it with `\["tasks", "stream", ID\]`, which shows its progress on its card/);
-  assert.match(base, /follow it again with `\["tasks", "stream", ID\]` \(or the wait of its Creative Lab stage\), adding the first command's `--profile` if it had one, and save it with `download` and the first command's `-o`; never run the `make` or `create` again/);
-  // With a browser sign-in Creative Lab is unavailable: no key file, no stored key, no shell run.
-  assert.match(base, /with a browser sign-in, tell the user Creative Lab is not available here/);
-  assert.match(base, /never pass a key file or site, never store a key with `auth login`, and never run Creative Lab in the shell/);
+  assert.match(base, /follow it again with `\["tasks", "stream", ID\]` \(or the wait of its Creative Lab stage\); if a stream drops or goes idle, pick the task up with `\["tasks", "wait", ID\]`/);
+  // The account goes with every follow-up and download; `-o` goes to the download.
+  assert.match(base, /Every follow-up and `download` of the task takes the first command's `--profile` if it had one, and its `-o` goes to the `download`; never run the `make` or `create` again/);
+  // The schema is for API commands; the others take their usage from the skills.
+  assert.match(base, /every API parameter of a command, with its default, is in its schema/);
+  assert.match(base, /Options the CLI adds itself, and `make`, `download` and Creative Lab commands, which have no schema, are in the skills/);
+  // With a browser sign-in: no key file, no stored key, no shell run.
+  assert.match(base, /never pass a key file or site, never store a key with `auth login` or suggest storing one, and never run Creative Lab in the shell/);
+  // A key profile the user already stored may be named; the agent never stores one.
+  assert.match(base, /With a browser sign-in, run it only when the user names an API-key profile they already stored: then use this tool with `--profile` and that name \(its creates still ask for approval\); otherwise tell the user Creative Lab is not available here/);
   assert.ok(!/--with-key/.test(base));
   assert.match(base, /meshy_input\//);
   assert.match(base, /meshy_sign_in/);
