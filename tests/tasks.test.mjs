@@ -228,6 +228,23 @@ test("tasks: a bound task whose profile and active sign-in both stop reading it 
   assert.match(after.failed, /not accepted/);
 });
 
+test("tasks: a read the active sign-in started before the task was bound is not shared with a read under its profile", async () => {
+  let release;
+  const states = createTaskStates({
+    catalog: createCatalog({ cli: async () => SCHEMA }),
+    cli: (args) => args.includes("--profile=team")
+      ? Promise.resolve({ ok: true, result: { task: { id: args[2], type: "text-to-3d", status: "SUCCEEDED", progress: 100 } } })
+      : new Promise((resolveRead) => { release = () => resolveRead({ ok: false, error: { code: "forbidden", message: "Creative Lab takes an API key", http_status: 403 } }); }),
+  });
+  const before = states.get("text-to-3d", "0190bound00004");
+  states.bind("0190bound00004", "team");
+  const after = states.get("text-to-3d", "0190bound00004");
+  await new Promise((resolveTick) => setImmediate(resolveTick));
+  release();
+  assert.match((await before).failed, /takes an API key/);
+  assert.equal((await after).view?.status, "SUCCEEDED");
+});
+
 test("tasks: a CLI that cannot start is a failed read: a bound read still falls back, and keeps the profile's failure", async () => {
   let active = "reads";
   const states = createTaskStates({
