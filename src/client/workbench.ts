@@ -456,7 +456,9 @@ export type Asset = {
 
 /**
  * The asset a Studio target names: by task (and file, for multi-image tasks), else by file, the
- * one it shows first and then any other file a task saved (a rig's walking GLB is the rig's).
+ * one it shows first and then any other file a task saved (a rig's walking GLB is the rig's). A
+ * task with no asset of its own (the API answered 404 and its saved model shows as a file) is
+ * found by its file.
  */
 export function findAsset(
   assets: readonly Asset[],
@@ -466,7 +468,8 @@ export function findAsset(
   const file = target.file ? displayPath(target.file) : null
   if (target.taskId) {
     const own = assets.filter((a) => a.taskId === target.taskId)
-    return (file && own.find((a) => a.file && displayPath(a.file) === file)) || own[0]
+    const hit = (file && own.find((a) => a.file && displayPath(a.file) === file)) || own[0]
+    if (hit || !file) return hit
   }
   if (!file) return undefined
   return assets.find((a) => a.file && displayPath(a.file) === file) ?? assets.find((a) => a.files.includes(file))
@@ -506,6 +509,9 @@ export function assetsOf(
   }
   const byTask = new Map(tasks.filter((r) => r.taskId).map((r) => [r.taskId as string, r]))
   let since = Infinity
+  // Models saved by tasks the API no longer knows: shown as files once every task row has claimed
+  // its own, and only those the workspace listing has (it lists the GLB and 3MF files that exist).
+  const orphaned = new Set<string>()
   for (const row of tasks) {
     const kind = kindOf(row)
     if (!kind) continue
@@ -513,8 +519,12 @@ export function assetsOf(
     const file = row.localFile ?? null
     if (row.stale && !file && phase !== 'done') continue
     if (!row.taskId && phase === 'active' && now - (row.startedAt ?? 0) > DEAD_SUBMIT_MS) continue
-    // The API no longer knows the task (expired or never created): nothing to show.
-    if (!row.status && row.readError && /\b404\b|not found/i.test(row.readError)) continue
+    // The API no longer knows the task (expired or never created): its row goes, and the models it
+    // saved that are still in the workspace show as files the Studio can open.
+    if (!row.status && row.readError && /\b404\b|not found/i.test(row.readError)) {
+      for (const f of [file, ...(row.files ?? [])]) if (f) orphaned.add(displayPath(f))
+      continue
+    }
     since = Math.min(since, row.startedAt || row.createdAt || Infinity)
     const files = [...new Set([file, ...(row.files ?? [])].filter((f): f is string => Boolean(f)).map((f) => displayPath(f)))]
     for (const f of files) claimed.add(f)
@@ -570,7 +580,7 @@ export function assetsOf(
   for (const m of models) {
     const rel = displayPath(m.file)
     if (claimed.has(rel)) continue
-    const own = options.include?.has(rel) || (!hiddenPath(rel) && m.mtimeMs >= since - 60_000)
+    const own = options.include?.has(rel) || orphaned.has(rel) || (!hiddenPath(rel) && m.mtimeMs >= since - 60_000)
     if (!own) continue
     out.push({
       key: `file:${rel}`,

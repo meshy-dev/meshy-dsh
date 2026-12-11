@@ -270,6 +270,23 @@ test('assetsOf: splits models from images, expands multi-image tasks, keeps work
     { id: 'f', resource: 'retexture', taskId: null, status: null, progress: null, startedAt: T0 },
     { id: 'g', resource: 'retexture', taskId: 'gone', status: null, progress: null, startedAt: T0 + 6, readError: 'meshy api 404 on /retexture/gone: Task not found' },
   ]
+  // A task the API no longer knows leaves its saved model as a file the Studio opens, even as the
+  // session's only task.
+  const kept = assetsOf([{ id: 'h', resource: 'text-to-3d', taskId: 'gone2', status: null, progress: null, startedAt: T0 + 7, stale: true, localFile: 'meshy_output/kept.glb', readError: 'GET /v2/tasks/gone2 returned 404: Task not found' }], [{ file: 'meshy_output/kept.glb', size: 10, mtimeMs: T0 + 8 }], 'en', { now })
+  assert.deepEqual(kept.map((a) => [a.key, a.file, a.phase]), [['file:meshy_output/kept.glb', 'meshy_output/kept.glb', 'done']])
+  // A chat card naming that task and its file still opens the file.
+  assert.equal(findAsset(kept, { taskId: 'gone2', file: 'meshy_output/kept.glb' })?.key, 'file:meshy_output/kept.glb')
+  // Each GLB or 3MF the task saved that the workspace listing still has opens, `.meshy/models` too;
+  // one deleted since (in the index, not in the listing) does not show.
+  const gone = { id: 'i', resource: 'rig', taskId: 'gone3', status: null, progress: null, startedAt: T0 + 7, localFile: 'meshy_output/rig/deleted.glb', files: ['meshy_output/rig/deleted.glb', '.meshy/models/gone3.glb', 'meshy_output/rig/walk.fbx'], readError: 'GET /v2/rigging/gone3 returned 404: Task not found' }
+  const listing = [{ file: '.meshy/models/gone3.glb', size: 10, mtimeMs: T0 + 10 }, { file: 'meshy_output/shared.glb', size: 10, mtimeMs: T0 + 11 }]
+  assert.deepEqual(assetsOf([gone], listing, 'en', { now }).map((a) => [a.key, a.phase]), [['file:.meshy/models/gone3.glb', 'done']])
+  // A file a live task also saved shows once, under that task, whichever row comes first.
+  const live = { id: 'j', resource: 'text-to-3d', taskId: 'live1', status: 'SUCCEEDED', progress: 100, startedAt: T0 + 8, createdAt: T0 + 8, localFile: 'meshy_output/shared.glb' }
+  const shared = { ...gone, files: ['meshy_output/shared.glb'], localFile: 'meshy_output/shared.glb' }
+  for (const rows of [[live, shared], [shared, live]]) {
+    assert.deepEqual(assetsOf(rows, listing, 'en', { now }).map((a) => [a.key, a.file]), [['task:live1', 'meshy_output/shared.glb']], rows[0].id)
+  }
   const models = [
     { file: 'meshy_output/chest.glb', size: 10, mtimeMs: T0 + 11 },
     { file: 'props/barrel.glb', size: 10, mtimeMs: T0 + 15 },
