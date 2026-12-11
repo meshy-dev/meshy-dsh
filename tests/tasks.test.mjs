@@ -297,6 +297,48 @@ test("tasks: each reader drops what it kept when the sign-in changes, and keeps 
   assert.deepEqual(await read(), ["b", "0190b000001"]);
 });
 
+test("tasks: a refused task read changes only the entry it took, never another sign-in's", async () => {
+  let who = "a", clock = 0, calls = 0, answer = null, hold = false;
+  const held = [];
+  const REFUSED = { ok: false, error: { code: "auth", http_status: 401, message: "The API refused the credential." } };
+  const cli = async (args) => {
+    const as = who, n = ++calls, given = answer; // the CLI reads with the sign-in in place when it starts
+    answer = null;
+    if (hold) await new Promise((r) => held.push(r));
+    return given ?? { ok: true, result: { task: { id: args[2], type: "text-to-3d", status: "SUCCEEDED", progress: 100, input: { prompt: `${as}${n}` }, output: null } } };
+  };
+  const states = createTaskStates({ cli, catalog: createCatalog({ cli: async () => SCHEMA }), now: () => clock, doneMs: 1000, account: () => who });
+  const prompt = async (opts) => (await states.get("text-to-3d", "0190chest12345", opts)).view.prompt;
+  // A read that reaches the CLI, is held while `meanwhile` runs, then is refused.
+  const refusedAfter = async (opts, meanwhile) => {
+    answer = REFUSED;
+    hold = true;
+    const reading = states.get("text-to-3d", "0190chest12345", opts);
+    for (let i = 0; !held.length; i++) if (i > 1000) throw new Error("the read never reached the CLI"); else await new Promise((r) => setImmediate(r));
+    hold = false;
+    await meanwhile();
+    held.pop()();
+    assert.match((await reading).failed, /refused/);
+  };
+
+  // A read as A, refused after B has read and kept its own: B keeps B's (A's is not put back).
+  assert.equal(await prompt(), "a1");
+  clock += 2000; // past A's entry: the next read as A goes to the CLI
+  await refusedAfter({}, async () => { who = "b"; assert.equal(await prompt(), "b3"); });
+  assert.equal(await prompt(), "b3");
+  // A fresh read refused after a newer one kept its state leaves that state.
+  await refusedAfter({ fresh: true }, async () => assert.equal(await prompt({ fresh: true }), "b5"));
+  assert.equal(await prompt(), "b5");
+  // Refused over an entry out of date, a read puts it back: a failure next still shows its task.
+  clock += 2000;
+  answer = REFUSED;
+  assert.match((await states.get("text-to-3d", "0190chest12345")).failed, /refused/);
+  answer = { ok: false, error: { code: "network", message: "offline" } };
+  const failed = await states.get("text-to-3d", "0190chest12345");
+  assert.deepEqual([failed.view?.prompt, failed.failed], ["b5", "offline"]);
+  assert.equal(calls, 7);
+});
+
 test("tasks: createLibraryReader reads one page of tasks, keeps the library's rows, sorts and caches", async () => {
   let cliCalls = 0;
   let lastArgs = null;
