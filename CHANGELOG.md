@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.5.4] - 2026-12-11
+
+### Fixed
+
+- The Studio reads a task the agent created with `--profile` through the plugin's tool with that
+  profile, on that profile's site, so a Creative Lab task, or one from another account or site,
+  stays in its grid and previews its model. Only the call's own result showing Meshy accepted the
+  create binds the profile, even if a later step failed; a result the CLI replays or quotes for a
+  repeated `--operation-id` does not. The tool asks the agent to write `--profile` right after the
+  command words; one after another option, which may take it as its value, binds nothing. The
+  plugin keeps the profile's name in memory, never its credential, so after a restart such a task
+  is read with the active sign-in again, and so is a task whose wait was stopped before the CLI
+  reported it. Such a task is read with its profile each time the Studio or a model preview asks
+  for it, finished or not. When the profile no longer reads the task (a revoked key, a removed
+  profile), the Studio shows what the active sign-in reads of it, if it can; if neither can, it no
+  longer shows or previews what the profile read before.
+- A task the Meshy API no longer knows leaves each GLB or 3MF it saved that is still in the
+  workspace in the Studio as a file it opens. A chat card whose own file was deleted no longer
+  opens; the task's other saved models stay in the grid.
+
 ## [0.5.2] - 2026-12-10
 
 ### Fixed
@@ -20,22 +40,9 @@
 - The agent looks up API parameters with `meshy schema`; options the CLI adds itself, and `make`,
   `download` and Creative Lab, take their usage from the skills.
 - With a browser sign-in, a user who names an API-key profile they already stored can run
-  Creative Lab with it; its creates still ask for approval. The agent never stores a key.
-- The Studio reads a task the agent created with `--profile` through the plugin's tool with that
-  profile, on that profile's site, so a Creative Lab task, or one from another account or site,
-  stays in its grid and previews its model. Only the call's own result showing Meshy accepted the
-  create binds the profile, even if a later step failed; a result the CLI replays or quotes for a
-  repeated `--operation-id` does not. The tool asks the agent to write `--profile` right after the
-  command words; one after another option, which may take it as its value, binds nothing. The
-  plugin keeps the profile's name in memory, never its credential, so after a restart such a task
-  is read with the active sign-in again, and so is a task whose wait was stopped before the CLI
-  reported it. Such a task is read with its profile each time the Studio or a model preview asks
-  for it, finished or not. When the profile no longer reads the task (a revoked key, a removed
-  profile), the Studio shows what the active sign-in reads of it, if it can; if neither can, it no
-  longer shows or previews what the profile read before.
-- A task the Meshy API no longer knows leaves each GLB or 3MF it saved that is still in the
-  workspace in the Studio as a file it opens. A chat card whose own file was deleted no longer
-  opens; the task's other saved models stay in the grid.
+  Creative Lab with it; its creates still ask for approval. The agent never stores a key. The
+  Studio reads tasks with the browser sign-in, so it shows such a task once its files are
+  downloaded.
 
 ## [0.5.1] - 2026-12-10
 
