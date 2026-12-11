@@ -33,7 +33,12 @@ credential the job's other commands use (`auth status` run with the job's own fl
   refuses next to it, and the job's own site: `--base-url-v2 BASE`, BASE the `result.base_url`
   of the `auth status` above, run with the job's own flags. The file carries no site, and a
   command without `--profile` or that base would go to the active profile's site. In DeepSeek
-  Harness the file is the only way ([setup](setup.md), section 6).
+  Harness the plugin's `meshy` tool refuses a key file and a base ([setup](setup.md), section 1),
+  so on a login Creative Lab runs there only under an API-key profile the user already stored and
+  names: when `auth status --profile NAME` reports `kind: "api_key"` and the job's own site
+  (`result.base_url`), the Creative Lab flags are `--profile NAME`. Without such a profile, tell
+  the user Creative Lab is not available there, without asking for a key or suggesting they store
+  one, and create nothing.
 - Do not open, print or copy the file, and do not store the key with `meshy auth login
   --with-key`: that makes it the active profile for every later command, v2 included, which is
   the user's choice to make.
@@ -162,8 +167,9 @@ and orientation in the slicer; the generic Y-up rotation is not a blanket requir
 STL/3MF/relief bundles. A figure OBJ that is Y-up can use the local preparation recipe.
 
 For multicolor figure/keychain/magnet, obtain the **textured build GLB** (request GLB for relief
-builds when that is the intended route), then use `print multi-color create --model-url` as in the
-multicolor section of [printing](printing.md). Never feed an OBJ ZIP or lamp STL into the GLB/FBX
+builds when that is the intended route), then follow the multicolor section of
+[printing](printing.md) with that GLB's `--model-url` as the input: its face count decides whether
+it is resized, remeshed first, or given to `print multi-color create` as it is. Never feed an OBJ ZIP or lamp STL into the GLB/FBX
 multicolor input. A second build is a separate paid operation, so choose the intended output up
 front.
 

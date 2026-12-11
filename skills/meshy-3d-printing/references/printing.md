@@ -51,10 +51,14 @@ refuses them together.
 
 ## Print size
 
-Only an OBJ is sized here, by `mesh prepare-print`. Cloud print files (a multicolor 3MF, split
-parts, product STLs) arrive in millimetres at a size Meshy chooses, not the user's: scale them
-uniformly in the slicer to the requested size, and in the hand-over say which size to set rather
-than claiming the file already has it.
+An OBJ is sized locally, by `mesh prepare-print`. A multicolor 3MF takes its size from its input: a
+resized or uploaded model keeps its own size, while a model Meshy generated is scaled down to at
+most 150 mm on its longest side. Section 3 decides which models are resized before multicolor
+(a generated one to the print's size, one the user brought as its routes say) and has the 3MF
+measured; a model whose faces could not be counted, and an FBX, go to multicolor as they are and
+are scaled in the slicer. Split parts and product STLs arrive in millimetres at
+a size Meshy chooses, not the user's: scale them uniformly in the slicer to the requested size, and
+in the hand-over say which size to set rather than claiming the file already has it.
 
 ## 1. White geometry from a photo, an image or text
 
@@ -145,13 +149,20 @@ meshy print analyze create --input-task-id SOURCE_ID --format json
 meshy tasks wait ANALYSIS_ID --timeout 600 --format json
 ```
 
-Every analysis also checks walls too thin to print, against the printer's minimum (FDM 1.0 mm,
-SLA 0.8 mm, full colour 2.0 mm), and reports it in `printability.thin_walls`. Without a printer
-or a size it assumes FDM at 150 mm tall (an STL at its own size; an OBJ, FBX or glTF URL at
-150 mm on its longest side). When the printer or the print size is known, add
+Every analysis also checks walls too thin to print, against the printer's minimum (FDM 1.0 mm, SLA
+0.8 mm, full colour 2.0 mm), and reports it in `printability.thin_walls`. Without a printer or a
+size it assumes FDM at 150 mm tall (an STL at its own size; an OBJ, FBX or glTF URL at 150 mm on
+its longest side). When the printer or the print size is known, add
 `--printer-type fdm|sla|full_color` and the planned size, `--intended-print-height-mm N` (GLB
 input only) or `--intended-print-longest-side-mm N`, to the analysis create. Use the user's real
-size rather than inventing one; the size only sets the check, it does not scale the model.
+size rather than inventing one; the size only sets the check, it does not scale the model. When no
+size was given but the job is resized to one later (a multicolor print of a generated model takes
+the size [delivery](delivery.md) assumes, about 100 mm tall), pass that size here, so the walls are
+checked at the size delivered. For a GLB the user brought that keeps its own size, pass its own
+height: `meshy inspect model` on a local copy gives `result.bounds.height` in metres, so pass it
+times 1000 (0.12 m is `--intended-print-height-mm 120`). When that height cannot be read, or the
+analysis refuses it, analyze without a size and say the walls were not checked at the file's
+own size.
 
 Read `result.task.output.printability`: `status` (`healthy`, `warning`, `error` or `unknown`,
 the worse of the mesh checks and `thin_walls.status`), `error_count`, `warning_count`,
@@ -162,27 +173,33 @@ when the intended print requires it; discuss relevant warnings. Retain existing 
 authorization; ask only if this additional paid repair is outside it.
 
 ```bash
-meshy print repair create --input-task-id SOURCE_ID --format json
+meshy print repair create --input-task-id ANALYSIS_ID --format json
 meshy tasks wait REPAIR_ID --timeout 600 --format json
 ```
 
-Repair also takes ANALYSIS_ID as its `--input-task-id` when that analysis read a task, a GLB or an
-OBJ; repair an analysis of an STL, FBX or glTF URL with the same `--model-url`. Repair takes the
-analysis's printer and size, or the defaults; `--printer-type` and a print size on the repair set
-or override them. When more than 5% of the surface is too thin it thickens the walls, and the
-repaired model has about 1,000,000 faces; `output.print_repair_report.route` says which repair
-ran. A repair keeps the model's scale and, from a task ID, returns GLB. Pass ANALYSIS_ID to repair
-only, never to another model endpoint.
+Repair from ANALYSIS_ID, as above: it takes the analysis's printer and size, so it thickens walls
+for the print that was checked. That works when the analysis read a task, a GLB or an OBJ. An
+analysis of an STL, FBX or glTF URL is repaired with the same `--model-url`: pass the analysis's
+`--printer-type` and `--intended-print-longest-side-mm` to that repair too (height is for GLB input
+only), since without them a repair checks walls for the defaults (FDM; an STL at its own size, an
+FBX or glTF at 150 mm on its longest side), not the user's print. On a repair from ANALYSIS_ID, `--printer-type` and a print size override the analysis's.
+When more than 5% of the surface is too thin it thickens the walls, and the repaired model has
+about 1,000,000 faces; `output.print_repair_report.route` says which repair ran. A repair keeps the
+model's scale and, from a task ID, returns GLB. Pass ANALYSIS_ID to repair only, never to another
+model endpoint.
 
-For uploaded models replace `--input-task-id SOURCE_ID` with `--model-url MODEL_SOURCE` in
-create. Both accept GLB, glTF, OBJ, FBX or STL from an http(s) URL (up to 400 MB), and repair
+For an uploaded model, analyze with `--model-url MODEL_SOURCE` in place of
+`--input-task-id SOURCE_ID`. Analysis and repair accept GLB, glTF, OBJ, FBX or STL from an
+http(s) URL (up to 400 MB), and repair
 returns the input's format. A **local** file is sent inline, which the API takes only as GLB or
 glTF up to 100 MB: it refuses a local STL, OBJ or FBX (exit 4, no task), so ask for an http(s)
 link instead.
 
-Set CURRENT_ID=REPAIR_ID. Inspect its model assets. Re-analyze with `--input-task-id REPAIR_ID`,
-and use that repaired model for printing, conversion and texturing. Repair discards textures; a
-previously textured source cannot stand in for the repaired mesh.
+Set CURRENT_ID=REPAIR_ID. Inspect its model assets. Re-analyze with `--input-task-id REPAIR_ID`
+and the printer and size the repair used (the analysis's, or any `--printer-type` or print size
+passed to the repair in their place), and use that repaired model for printing, conversion and
+texturing. Repair discards textures; a previously textured source cannot stand in
+for the repaired mesh.
 
 ## 3. Multicolor 3MF
 
@@ -190,32 +207,102 @@ Only relevant when the user wants colour in the print. Detect a slicer with mult
 before incurring multicolor-specific costs; when none is found, say so and ask whether to go on,
 since the 3MF can still be delivered. When nobody can answer and the request already asked for
 the multicolor file, go on within its budget: deliver the 3MF and report that no slicer was
-found or started. The CLI recognizes OrcaSlicer, Bambu Studio, Creality
-Print, Elegoo Slicer and Anycubic Slicer Next as multicolor-capable; report the actual detection,
-not an assumed install. Default to 4 colors/depth 4 unless the request specifies otherwise;
+found or started. Where nobody can approve a paid command either ([setup](setup.md), section 1,
+*Credits*), the multicolor stages do not run: deliver what exists and list them as not run.
+The CLI recognizes OrcaSlicer, Bambu Studio, Creality Print, Elegoo Slicer and Anycubic Slicer
+Next as multicolor-capable; report the actual detection, not an assumed install. Default to 4 colors/depth 4 unless the request specifies otherwise;
 supported colors 1–16 and depth 3–6.
 
-The input must carry textures. An unrepaired image-to-3d task made with
-`--texture-model meshy-7` already does: pass it straight to multicolor. `meshy-7.1` geometry
-with the `meshy-7` texture is the pair for printing in color
-(<https://docs.meshy.ai/en/api/v2/models>). Retexture takes the current task by ID: the white
-image or text task, or after a repair the repair task (its GLB):
+The input must carry textures. An unrepaired image-to-3d task made with `--texture-model meshy-7`
+already does: skip the retexture and use it as TEXTURED_ID below. `meshy-7.1` geometry with the
+`meshy-7` texture is the pair for printing in color (<https://docs.meshy.ai/en/api/v2/models>).
+Retexture takes the current task by ID: the white image or text task, or after a repair the repair
+task (its GLB):
 
 ```bash
 meshy retexture create --input-task-id CURRENT_ID --texture-model meshy-7 --texture-prompt "Natural owl colors with a warm brown body and cream face" --target-formats glb --format json
 meshy tasks wait TEXTURED_ID --timeout 600 --format json
 ```
 
-Pass a model URL or the downloaded GLB only when the ID is refused; a URL taken from a task
-expires with it, so use it at once rather than storing it. Replace the style with the user's
-requested look. Use only one style input. After repair,
-CURRENT_ID here is REPAIR_ID; this preserves lineage instead of mistakenly returning to the
-original mesh. After `SUCCEEDED`, an accepted textured task can be passed to multicolor:
+Pass a model URL or the downloaded GLB only when the ID is refused; a URL taken from a task expires
+with it, so use it at once rather than storing it. Replace the style with the user's requested
+look. Use only one style input. After repair, CURRENT_ID here is REPAIR_ID; this preserves lineage
+instead of mistakenly returning to the original mesh. After `SUCCEEDED`, resize the textured task
+to the print's height, then pass the resize to multicolor. The 3MF keeps the resized model's size;
+without the resize it comes out at the size Meshy generated, at most 150 mm on its longest side.
+Use the requested height in metres (100 mm is 0.1), or the size [delivery](delivery.md) assumes
+when none was given; `--resize-longest-side` instead sets a size given as the longest side, and a
+width or depth goes through the height (below). The resize is inside the request
+([delivery](delivery.md), *Cost*): name it in the plan with the other stages.
+
+Multicolor reads at most 8,000,000 faces, so only a model whose faces were counted is resized: save
+the textured GLB (free) and count it locally first. The count decides the route:
+
+- exit 0, within the limit: resize the counted model itself (`--input-task-id TEXTURED_ID`, or the
+  file's `--model-url`), then give multicolor the resize ID, as below. A file the user brought is
+  resized only to a size they asked for: with none, or when they ask to keep its size, give
+  multicolor the file as it is.
+- exit 12, too dense: remesh the counted model first (its task ID or the file's `--model-url`),
+  then resize the remesh (`--input-task-id REMESH_ID`) and give multicolor that resize ID. A file
+  the user brought with no other size asked for is resized back to its own height, measured with
+  `meshy inspect model` on the counted copy, since a remesh need not keep it; when that height
+  cannot be read (`result.bounds.height` null, or the command fails), resize nothing, give
+  multicolor the remesh as it is, and report that the resize back to the file's size was skipped
+  and that size could not be confirmed, with the 3MF's size as measured or not checked. Never
+  resize the original after a remesh.
+- anything else (13, unknown; an error such as exit 2 for a file it cannot read; or no local copy
+  to count): no paid resize. Give multicolor the textured task or file as it is
+  (`--input-task-id TEXTURED_ID`, or the file's `--model-url`), and have its 3MF scaled in the
+  slicer. An FBX takes this route too: a resize returns the file's own format, and
+  multicolor reads a task's GLB.
+
+A width or depth that is not the longest side is set through the height, measured on the GLB the
+resize will take: the counted model, or after a remesh the remesh's GLB (download it, free). Run
+`meshy inspect model` on it and resize to the height that brings that axis of `result.bounds.size`
+to the requested value (`result.bounds.height` × requested ÷ measured, in metres). When it cannot
+be measured, make no paid resize: give multicolor the counted model, or the remesh, as it is, and
+give the size to set in the slicer.
 
 ```bash
-meshy print multi-color create --input-task-id TEXTURED_ID --max-colors 4 --max-depth 4 --format json
+meshy download TEXTURED_ID --asset model_urls.glb -o "JOB_DIR/check-TEXTURED_ID.glb" --workspace "WORKSPACE" --format json
+meshy inspect faces --model "JOB_DIR/check-TEXTURED_ID.glb" --max-faces 8000000 --format json
+meshy resize create --input-task-id TEXTURED_ID --resize-height 0.1 --origin-at bottom --format json
+meshy tasks wait RESIZE_ID --timeout 600 --format json
+meshy print multi-color create --input-task-id RESIZE_ID --max-colors 4 --max-depth 4 --format json
 meshy tasks wait MULTICOLOR_ID --timeout 600 --format json
 meshy download MULTICOLOR_ID --asset model_urls.3mf -o "JOB_DIR/multicolor" --workspace "WORKSPACE" --format json
+```
+
+Measure the 3MF before starting a slicer on it or delivering it, in the dimension the request
+set; a host that opens a saved 3MF on its own, as the DeepSeek Harness plugin's Studio does, may
+show it first. `meshy inspect model` does not read 3MF.
+A 3MF is a ZIP: the `.model` parts under `3D/` list every
+`<vertex>` in the unit the root `<model>` names (millimetres for Meshy's), and Meshy's multicolor
+build only moves the model on the plate, so the height is the largest `z` minus the smallest and
+the longest side is the largest of the `x`, `y` and `z` ranges. Meshy's multicolor export turns
+the GLB's `x`, `y` and `z` into the 3MF's `x`, `z` and `y`, so a width (the GLB's `x`) is the
+3MF's `x` range and a depth (the GLB's `z`) its `y` range: check that range on the 3MF itself,
+never the one whose value happens to be nearer.
+Read it with a ZIP and XML reader the host already has. With none, measure the GLB the
+3MF was made from, here the resize's (or a file the user brought, given as it is), and report the
+number as measured on that GLB, not on the 3MF, saying a width or depth was not checked on the
+3MF: `inspect model` gives `result.bounds.height` and `result.bounds.size` in metres. A 3MF made
+without a resize need not have its input's size: with no reader, report its size as not
+checked.
+
+```bash
+meshy download RESIZE_ID --asset model_urls.glb -o "JOB_DIR/check-RESIZE_ID.glb" --workspace "WORKSPACE" --format json
+meshy inspect model "JOB_DIR/check-RESIZE_ID.glb" --format json
+```
+
+For a 3MF made from a resize, a size that does not match the request is rework
+([delivery](delivery.md), *Cost*): report what was measured and what was asked, and check first
+that multicolor was given the resize. For a 3MF made without one, report its size as measured or
+as not checked, and the size still to set in the slicer: the requested size, or for a generated
+model the size [delivery](delivery.md) assumes; a file the user brought to keep at its own size
+gets no other target. Then open the 3MF:
+
+```bash
 meshy slicer open --slicer SLICER_ID --file DOWNLOADED_3MF_PATH --format json
 ```
 
@@ -225,13 +312,16 @@ uses `--max-depth`; `--style cartoon` makes flat colour regions and a smaller fi
 `elegoo`, `flashforge`, `prusa`, `qidi`, `snapmaker`, `ankermake`) so the 3MF carries that
 slicer's preset.
 
-Multicolor reads at most 8,000,000 faces (400, no charge, above that): remesh first and pass the
-remesh ID. PrusaSlicer is not detected as multicolor-capable, but `--printer-brand prusa` still
-makes a 3MF for a Prusa MMU.
+PrusaSlicer is not detected as multicolor-capable, but `--printer-brand prusa` still makes
+a 3MF for a Prusa MMU.
 
-For a textured Creative Lab build or external model, replace the create source with
-`--model-url TEXTURED_GLB_URL`: an http(s) GLB or FBX URL, or a local GLB. Do not pass a
-Creative Lab build ID as `--input-task-id`. 3MF is already a print format; do not run OBJ coordinate preparation on it.
+For a textured Creative Lab build or external model, replace the create source with `--model-url
+TEXTURED_GLB_URL`: an http(s) GLB or FBX URL, or a local GLB. The 3MF keeps that file's size. The
+copy to count is the local GLB itself or, for a URL, a copy the host saves with its own tools (the
+CLI does not download a URL). The count then decides the route and its inputs exactly as above,
+with the file's `--model-url` wherever the rule names it; the routes say when a file the user
+brought is not resized. Do not pass a Creative Lab build ID as
+`--input-task-id`. 3MF is already a print format; do not run OBJ coordinate preparation on it.
 Merely converting GLB to 3MF does not substitute for multicolor segmentation.
 
 ## 4. Split a model into printable parts

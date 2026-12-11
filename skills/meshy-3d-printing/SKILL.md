@@ -30,7 +30,7 @@ needed for the user's output.
 | Scale, orient or ground an existing OBJ | Local `mesh prepare-print`; no auth or balance |
 | Open an existing STL or 3MF | Local `slicer detect` and `slicer open`; no auth or balance |
 | White model from a photo, a sketch or text | Photo: image-to-3d. Otherwise recommend a reference image first (multi-view when depth or sides matter), with text-to-3d as the quicker alternative; geometry without textures; analyze/repair as needed; prepare the file |
-| Multicolor model | Generate/reuse geometry; analyze/repair as needed; texture; print multi-color |
+| Multicolor model | Generate/reuse geometry; analyze/repair as needed; texture; count faces on the saved GLB; Printing recipes, section 3, decides whether it is resized, remeshed first or given as it is; print multi-color; measure the 3MF |
 | Print in separate parts (build plate, colours per part, fewer supports) | Generate/reuse geometry; print split; slice the parts |
 | Check or fix an existing model (holes, thin walls), any format | Free print analyze by task ID or `--model-url`; repair only if needed |
 | Resize an existing STL, 3MF or GLB | Scale it in the slicer; only an OBJ is resized locally |
@@ -48,11 +48,23 @@ local dimension check cannot establish full printability.
 
 ## Cloud authorization
 
-In DeepSeek Harness with the Meshy plugin (`DSH_MESHY_CLI` is set) run every command as
-`"$DSH_MESHY_NODE" "$DSH_MESHY_CLI" …`, never a `meshy` on PATH, install nothing, and sign in with
-the `meshy_sign_in` tool. Everywhere else run `meshy --version` before the first command, without
-asking; when it is missing, a 0.x version or 1.0.0, install it with `npm install -g meshy-cli@1`
-and say so in one line ([Setup](references/setup.md), section 1). Local-only work stops there.
+In DeepSeek Harness with the Meshy plugin (`DSH_MESHY_CLI` is set) first call the plugin's `meshy`
+tool with `args` `["auth", "status"]` (`["slicer", "detect"]` for local-only work, which needs no
+sign-in): go on only when its envelope's `schema_version` is
+`meshy.cli/v2`, and otherwise stop before any other Meshy command, as Setup, section 1 says. Then
+run every command through that tool, never in the shell: its `args` are the command's arguments
+after `meshy`, one item per argument. The plugin sets the JSON output and the session's workspace
+itself, asks the user before a command that spends credits (pass it `estimated_credits` and
+`estimate_source` from Delivery, *Cost*), and runs waits as background jobs whose notice, when it
+says it started one, is the result (one too long to carry it points to `job_output`), so the
+turn need not stay open for them; Setup, section 1 maps the recipes onto it. Install nothing,
+take a missing or refused sign-in for cloud work to the `meshy_sign_in` tool (local work needs
+none), never to `auth login` (a refused API key goes back to the user), and after one let a job's
+paid steps go on only on its own account, site and `default` profile. Everywhere else run
+`meshy --version` before the first command, without asking; when it is missing, a 0.x version or
+1.0.0, install it with `npm install -g meshy-cli@1` and say so in one line
+([Setup](references/setup.md), section 1).
+Local-only work stops there.
 
 Creative Lab commands take an API key instead of the login: [Creative Lab](references/creative-lab.md)
 starts with how the key is settled. A Creative Lab job's v2 steps (an image to start from, a
@@ -72,13 +84,19 @@ touches its config directory.
   requirements make it relevant, with the printer type and print size when known so wall
   thickness is checked too; its report does not establish material suitability.
 - Prepare a Y-up OBJ as a new Z-up file at the requested height, centered and grounded. Do not
-  repeat the transform or apply it to STL, 3MF, or relief product output. A multicolor 3MF
-  requires no OBJ conversion; cloud print files are scaled in the slicer (Printing recipes, *Print size*). Product ZIPs and optional lamp bases have distinct handling in
-  Printing recipes.
-- API, downloads and geometry operations use the CLI. A local model must be GLB or glTF up to
-  100 MB (multicolor: GLB); an STL, OBJ or FBX goes to Meshy only as an http(s) URL.
-  Every command uses `--format json` and prints one `meshy.cli/v2` envelope; writes carry the
-  resolved `--workspace WORKSPACE`. Read returned paths and IDs rather than guessing.
+  repeat the transform or apply it to STL, 3MF, or relief product output. A multicolor 3MF requires
+  no OBJ conversion and keeps the size of a resized or uploaded input; Printing recipes, section
+  3, decides which models are resized before multicolor, and a model whose faces could not be
+  counted, an FBX, split parts and
+  product files are scaled in the slicer instead (Printing recipes, *Print size*), and every 3MF is
+  measured or reported as not checked. Product ZIPs and optional lamp bases have distinct handling
+  in Printing recipes.
+- API calls, task downloads and geometry operations use the CLI; the one exception is a GLB the
+  user has only as a URL, which the host may save with its own tools to count its faces. A local
+  model must be GLB or glTF up to 100 MB (multicolor: GLB); an STL, OBJ or FBX goes to Meshy only
+  as an http(s) URL. Every command uses `--format json` and prints one `meshy.cli/v2` envelope;
+  writes carry the resolved `--workspace WORKSPACE`. Read returned paths and IDs rather than
+  guessing.
 - Submit cloud tasks once with `create`, which returns as soon as the task is accepted; retain
   their IDs and lineage, and wait on the same task (`tasks wait`; a Creative Lab task with its
   product's own `wait`). Keep the turn active during waits. Unknown submission and interrupted
