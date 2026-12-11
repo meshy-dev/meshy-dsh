@@ -123,7 +123,7 @@ else if (argv[0] === "creative-lab" && argv[3] === "create") {
 }
 else if (argv[0] === "creative-lab" && argv[3] === "get") {
   // Creative Lab reads its tasks only with the API-key profile they were submitted with.
-  if (argv.includes("--profile=print team")) out({ ok: true, command: "creative-lab.figure.build.get", result: { task: { id: argv[4], type: "creative-lab.figure.build", status: "SUCCEEDED", progress: 100, created_at: 1795660001000, finished_at: 1795660045000, input: {}, output: { thumbnail_url: "https://assets.meshy.ai/figure.png", model_urls: { glb: "https://assets.meshy.ai/figure.glb" } } } } });
+  if (argv.includes("--profile=print team") && !fs.existsSync(${JSON.stringify(join(dir, "print-team-gone"))})) out({ ok: true, command: "creative-lab.figure.build.get", result: { task: { id: argv[4], type: "creative-lab.figure.build", status: "SUCCEEDED", progress: 100, created_at: 1795660001000, finished_at: 1795660045000, input: {}, output: { thumbnail_url: "https://assets.meshy.ai/figure.png", model_urls: { glb: "https://assets.meshy.ai/figure.glb" } } } } });
   else { out({ ok: false, command: "creative-lab.figure.build.get", result: null, error: { code: "forbidden", message: "Creative Lab takes an API key", http_status: 403 } }); process.exitCode = 3; }
 }
 else if (argv[0] === "tasks" && argv[1] === "get" && argv.includes("--profile=revoked")) {
@@ -878,15 +878,16 @@ test("host: a task the native tool submitted with a stored profile is read with 
   assert.equal(reads(`tasks get ${CHEST} --profile=print team`), 0, "the index's profile is not used");
 
   // A profile on another site reads its task there; the active sign-in's site does not stop it.
+  // Bound tasks are read again on each of the two Studio reads above.
   assert.equal(rows["op-cn"].status, "SUCCEEDED");
-  assert.equal(reads(`tasks get ${CN} --profile=cn team`), 1);
+  assert.equal(reads(`tasks get ${CN} --profile=cn team`), 2);
   // A profile that no longer reads its task (a revoked key) gives way to what the active sign-in
   // reads of it; a task on another site is not there (404), so the profile's failure stands.
   assert.equal(rows["op-revoked"].status, "SUCCEEDED");
-  assert.equal(reads(`tasks get ${REVOKED}`), 1);
+  assert.equal(reads(`tasks get ${REVOKED}`), 2);
   assert.equal(rows["op-cn-revoked"].stale, true);
   assert.match(rows["op-cn-revoked"].readError, /no longer accepted/);
-  assert.equal(reads(`tasks get ${CN_REVOKED}`), 1);
+  assert.equal(reads(`tasks get ${CN_REVOKED}`), 2);
 
   // A later read without the profile, such as the model route's, reads the figure the same way.
   const state = await runtime.taskStates.get("creative-lab.figure.build", FIGURE, { fresh: true });
@@ -894,7 +895,7 @@ test("host: a task the native tool submitted with a stored profile is read with 
   assert.equal(reads(named), 2);
   // So does a library preview of a task whose key was revoked: the active sign-in still reads it.
   assert.equal((await runtime.taskStates.get("text-to-3d", REVOKED, { fresh: true })).view?.status, "SUCCEEDED");
-  assert.equal(reads(`tasks get ${REVOKED}`), 2);
+  assert.equal(reads(`tasks get ${REVOKED}`), 3);
 
   // The model route of a fresh host reads a bound figure on its first preview, before any Studio read.
   const fresh = createHostRuntime(ctx, { currentOrigin: () => "https://api.meshy.ai" });
@@ -908,8 +909,16 @@ test("host: a task the native tool submitted with a stored profile is read with 
     assert.equal(res.status, 200);
     assert.deepEqual(fetched, ["https://assets.meshy.ai/figure.glb"]);
     assert.equal(reads(named), 3);
+    // With that read warm, the profile stops reading the figure (removed, or signed in elsewhere):
+    // the next preview reads it again and serves nothing.
+    writeFileSync(join(dir, "print-team-gone"), "");
+    const gone = await model(new Request(`http://host/api/meshy.model?resource=creative-lab.figure.build&task=${FIGURE}`));
+    assert.equal(gone.status, 404);
+    assert.equal(reads(named), 4);
+    assert.deepEqual(fetched, ["https://assets.meshy.ai/figure.glb"]);
   } finally {
     globalThis.fetch = realFetch;
+    rmSync(join(dir, "print-team-gone"), { force: true });
   }
 });
 

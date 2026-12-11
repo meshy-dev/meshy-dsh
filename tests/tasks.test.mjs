@@ -203,9 +203,11 @@ test("tasks: readJournal parses valid records newest first and ignores malformed
 
 test("tasks: a bound task whose profile and active sign-in both stop reading it does not show its old state", async () => {
   let revoked = false;
+  let profileReads = 0;
   const states = createTaskStates({
     catalog: createCatalog({ cli: async () => SCHEMA }),
     cli: async (args) => {
+      if (args.includes("--profile=team")) profileReads++;
       if (args.includes("--profile=team") && !revoked) return { ok: true, result: { task: { id: args[2], type: "text-to-3d", status: "SUCCEEDED", progress: 100 } } };
       return { ok: false, error: { code: "auth", message: "not accepted", http_status: 401 } };
     },
@@ -215,8 +217,13 @@ test("tasks: a bound task whose profile and active sign-in both stop reading it 
   states.bind("0190bound00001", "other");
   assert.equal(states.profileOf("0190bound00001"), "team");
   assert.equal((await states.get("text-to-3d", "0190bound00001")).view?.status, "SUCCEEDED");
+  // A finished bound task is read with its profile again, not answered from the first read.
+  assert.equal((await states.get("text-to-3d", "0190bound00001")).view?.status, "SUCCEEDED");
+  assert.equal(profileReads, 2);
+  // Its profile loses access with the read still warm: the next ordinary read no longer shows it.
   revoked = true;
-  const after = await states.get("text-to-3d", "0190bound00001", { fresh: true });
+  const after = await states.get("text-to-3d", "0190bound00001");
+  assert.equal(profileReads, 3);
   assert.equal(after.view, undefined);
   assert.match(after.failed, /not accepted/);
 });

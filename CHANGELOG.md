@@ -29,9 +29,10 @@
   command words; one after another option, which may take it as its value, binds nothing. The
   plugin keeps the profile's name in memory, never its credential, so after a restart such a task
   is read with the active sign-in again, and so is a task whose wait was stopped before the CLI
-  reported it. When the profile no longer reads the task (a revoked key), the Studio shows what
-  the active sign-in reads of it, if it can; if neither can, it no longer shows what the profile
-  read before.
+  reported it. Such a task is read with its profile each time the Studio or a model preview asks
+  for it, finished or not. When the profile no longer reads the task (a revoked key, a removed
+  profile), the Studio shows what the active sign-in reads of it, if it can; if neither can, it no
+  longer shows or previews what the profile read before.
 - A task the Meshy API no longer knows leaves each GLB or 3MF it saved that is still in the
   workspace in the Studio as a file it opens. A chat card whose own file was deleted no longer
   opens; the task's other saved models stay in the grid.
