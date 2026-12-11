@@ -52,7 +52,7 @@
     "smoke": "node scripts/smoke.mjs"
   },
   "meshy": {
-    "skills": "meshy-dev/meshy-3d-agent#v1.0.1"
+    "skills": "meshy-dev/meshy-3d-agent#v1.0.2"
   },
   "dsh": {
     "bundle": {
