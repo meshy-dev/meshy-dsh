@@ -221,10 +221,11 @@ test("tools: a paid command asks first, with the agent's estimate, its source an
 
 test("tools: the approval shows the balance of the account the command runs as, or none when that is unclear", async () => {
   const { meshy, approvals, runs, exec } = harness({ approvalOutcome: "rejected" });
-  for (const args of [["make", "a red fox", "--profile", "other"], ["make", "a red fox", "--profile=other"], ["make", "a red fox"], ["make", "a red fox", "--profile", "a", "--profile=b"], ["make", "a red fox", "--title", "--profile", "other"]]) {
+  for (const args of [["make", "a red fox", "--profile", "other"], ["make", "a red fox", "--profile=other"], ["make", "a red fox"], ["make", "a red fox", "--profile", "a", "--profile=b"], ["make", "a red fox", "--title", "--profile", "other"], ["make", "a red fox", "-oout", "--profile", "other"]]) {
     await assert.rejects(meshy.execute({ args }, exec()), /The user declined/);
   }
-  assert.deepEqual(approvals.map((a) => a.displayReason.en.match(/Balance: (\d+) credits/)?.[1] ?? null), ["17", "17", "420", null, null]);
+  // An attached `-o<dir>` carries its own value, so the profile after it is clear.
+  assert.deepEqual(approvals.map((a) => a.displayReason.en.match(/Balance: (\d+) credits/)?.[1] ?? null), ["17", "17", "420", null, null, "17"]);
   assert.equal(runs.length, 0);
 });
 
@@ -458,34 +459,56 @@ test("tools: killing a job stops the CLI and says the task keeps running", async
       opts.signal.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" })));
     }),
   });
-  await meshy.execute({ args: ["tasks", "stream", TASK] }, exec());
+  await meshy.execute({ args: ["tasks", "stream", TASK, "--profile", "work account"] }, exec());
   const { hooks } = jobs.started[0];
   hooks.cancel();
   const done = await hooks.done;
   assert.equal(done.status, "killed");
-  // Followed again with `tasks stream`, which reports progress, as the prompt recommends.
-  assert.ok(done.detail.includes(`Task ${TASK} keeps running on Meshy; follow it with \`tasks stream ${TASK}\``), done.detail);
-  // A wait reports nothing while it runs (the CLI streams only `tasks stream`): its own task id
-  // names what to follow, and a Creative Lab task is followed by its stage's own wait.
+  // Followed again with `tasks stream`, which reports progress, under the call's account; shown as
+  // an argument array, so a profile name with a space stays one argument.
+  assert.ok(done.detail.includes(`Task ${TASK} keeps running on Meshy; follow it with \`${JSON.stringify(["tasks", "stream", TASK, "--profile", "work account"])}\``), done.detail);
+  // A wait or a stream stopped before any frame is followed again with its own arguments, which
+  // name the same task and account however they are written; the notice still names the task.
   const silent = (_argv, opts) => new Promise((_resolve, reject) => {
     opts.signal.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" })));
   });
-  for (const [args, follow] of [
-    [["tasks", "wait", TASK], `tasks stream ${TASK}`],
-    [["creative-lab", "figure", "build", "wait", TASK], `creative-lab figure build wait ${TASK}`],
+  for (const args of [
+    ["tasks", "wait", TASK],
+    ["tasks", "stream", TASK],
+    ["tasks", "stream", "--timeout", "30", TASK],
+    ["tasks", "stream", TASK, "--profile", "work"],
+    ["tasks", "stream", "--profile", "workaccount", TASK],
+    ["tasks", "stream", "-oresult", TASK],
+    ["tasks", "stream", "--", TASK],
+    ["tasks", "stream", TASK, "--profile", "work account"],
+    ["creative-lab", "figure", "build", "wait", TASK],
+    ["creative-lab", "figure", "build", "--profile", "work", "wait", TASK],
+    // A stage name shaped like an id is not taken for the task.
+    ["creative-lab", "figure", "prototype", "--profile", "work", "wait", TASK],
   ]) {
+    const follow = `Task ${TASK} keeps running on Meshy; follow it again with the same arguments, \`${JSON.stringify(args)}\``;
     const lab = fakeJobs();
     const h = harness({ jobs: lab, outcome: silent });
     await h.meshy.execute({ args }, h.exec());
     lab.started[0].hooks.cancel();
     const { detail } = await lab.started[0].hooks.done;
-    assert.ok(detail.includes(`Task ${TASK} keeps running on Meshy; follow it with \`${follow}\``), detail);
+    assert.ok(detail.includes(follow), detail);
     // Run inside the call (no job registry), an abort says the same.
     const inCall = harness({ outcome: silent });
     const ac = new AbortController();
     const call = inCall.meshy.execute({ args }, inCall.exec({ signal: ac.signal }));
     setTimeout(() => ac.abort(), 20);
-    await assert.rejects(call, (err) => err.message.includes(`follow it with \`${follow}\``));
+    await assert.rejects(call, (err) => err.message.includes(follow));
+  }
+  // `tasks` takes options before its subcommand too. Such a call runs inside the tool call, and
+  // an abort there is followed again the same way.
+  for (const args of [["tasks", "--profile", "work", "wait", TASK], ["tasks", "--profile", "work", "stream", TASK]]) {
+    const follow = `Task ${TASK} keeps running on Meshy; follow it again with the same arguments, \`${JSON.stringify(args)}\``;
+    const inCall = harness({ outcome: silent });
+    const ac = new AbortController();
+    const call = inCall.meshy.execute({ args }, inCall.exec({ signal: ac.signal }));
+    setTimeout(() => ac.abort(), 20);
+    await assert.rejects(call, (err) => err.message.includes(follow));
   }
 });
 
