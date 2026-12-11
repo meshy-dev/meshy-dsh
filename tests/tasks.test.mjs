@@ -329,10 +329,12 @@ test("tasks: a refused task read changes only the entry it took, never another s
   // A fresh read refused after a newer one kept its state leaves that state.
   await refusedAfter({ fresh: true }, async () => assert.equal(await prompt({ fresh: true }), "b5"));
   assert.equal(await prompt(), "b5");
-  // Refused over an entry out of date, a read puts it back: a failure next still shows its task.
+  // Refused over an entry out of date, a read answers with its task and puts the entry back: a
+  // failure next still shows the task.
   clock += 2000;
   answer = REFUSED;
-  assert.match((await states.get("text-to-3d", "0190chest12345")).failed, /refused/);
+  const refused = await states.get("text-to-3d", "0190chest12345");
+  assert.deepEqual([refused.view?.prompt, refused.failed], ["b5", "The API refused the credential."]);
   answer = { ok: false, error: { code: "network", message: "offline" } };
   const failed = await states.get("text-to-3d", "0190chest12345");
   assert.deepEqual([failed.view?.prompt, failed.failed], ["b5", "offline"]);
