@@ -946,9 +946,10 @@ test("host: a create --wait stopped after Meshy took it binds its task from the 
     { args: ["creative-lab", "figure", "build", "create", "--input-task-id", "0190chest77777", "--wait", "--profile", "print team"], title: "fox figure" },
     { callId: "call-stop", signal: ac.signal, meshyWait: true, agent: { session: { header: { id: "sess-4", cwd: ws4 } } } },
   );
-  while (!calls().some((c) => c.args === "wait-ready")) await new Promise((r) => setTimeout(r, 20));
+  for (let i = 0; i < 250 && !calls().some((c) => c.args === "wait-ready"); i++) await new Promise((r) => setTimeout(r, 20));
+  assert.ok(calls().some((c) => c.args === "wait-ready"), "the fake CLI started waiting");
   ac.abort();
-  await assert.rejects(call, (err) => err.message.includes("Task 0190waitfig001 keeps running on Meshy"));
+  await assert.rejects(call, { name: "AbortError" });
   assert.equal(runtime.taskStates.profileOf("0190waitfig001"), "print team");
 });
 

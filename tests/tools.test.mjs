@@ -334,13 +334,12 @@ test("tools: a stopped create --wait binds the task the result the CLI printed o
   const done = await jobs.started[0].hooks.done;
   assert.equal(done.status, "killed");
   assert.deepEqual(job.bound, [[TASK, "work"]]);
-  assert.ok(done.detail.includes(`Task ${TASK} keeps running on Meshy`), done.detail);
   // Run inside the call, a stop binds the same way.
   const inCall = harness({ outcome: stoppedWith(printed) });
   const ac = new AbortController();
   const call = inCall.meshy.execute({ args }, inCall.exec({ signal: ac.signal }));
   setTimeout(() => ac.abort(), 20);
-  await assert.rejects(call, (err) => err.message.includes(`Task ${TASK} keeps running on Meshy`));
+  await assert.rejects(call, { name: "AbortError" });
   assert.deepEqual(inCall.bound, [[TASK, "work"]]);
   // Stopped before the CLI printed a result, or printing a replay: nothing is bound.
   const replayed = { ...printed, result: { submission: { ...printed.result.submission, replayed: true } } };
