@@ -118,6 +118,15 @@ else if (argv[0] === "auth" && argv[1] === "login") {
 else if (args.startsWith("auth logout")) {
   out({ ok: true, command: "auth.logout", result: { status: "removed", profile: "default", revoked: ["default"] } });
 }
+else if (argv[0] === "creative-lab" && argv[3] === "create" && argv.includes("--wait")) {
+  // A wait that is stopped: Meshy took the create, and the CLI prints that before it exits.
+  process.on("SIGTERM", () => {
+    process.stdout.write(JSON.stringify({ event: "result", sequence: 2, schema_version: "meshy.cli/v2", ok: false, command: "creative-lab.figure.build.create", result: { submission: { state: "accepted", operation_id: "op-wait", task_id: "0190waitfig001" } }, error: { code: "interrupted", message: "stopped" } }) + "\\n");
+    process.exit(4);
+  });
+  fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ args: "wait-ready" }) + "\\n");
+  setInterval(() => {}, 1000);
+}
 else if (argv[0] === "creative-lab" && argv[3] === "create") {
   out({ ok: true, command: "creative-lab.figure.build.create", result: { task: { id: "0190figure00001", type: "creative-lab.figure.build", status: "PENDING", progress: 0, created_at: 1795660001000, input: {}, output: null }, submission: { state: "accepted", operation_id: "op-figure", task_id: "0190figure00001" } } });
 }
@@ -920,6 +929,27 @@ test("host: a task the native tool submitted with a stored profile is read with 
     globalThis.fetch = realFetch;
     rmSync(join(dir, "print-team-gone"), { force: true });
   }
+});
+
+test("host: a create --wait stopped after Meshy took it binds its task from the result the CLI printed on its way out", { skip: process.platform === "win32" }, async () => {
+  const ws4 = join(dir, "workspace-stop");
+  mkdirSync(ws4, { recursive: true });
+  await signedIn();
+  const ctx = {
+    sessions: { get: (id) => (id === "sess-4" ? { header: { id, cwd: ws4, createdAt: 0 } } : undefined) },
+    approval: { request: async () => "allowed-once" },
+  };
+  const runtime = createHostRuntime(ctx, { currentOrigin: () => "https://api.meshy.ai" });
+  const meshyTool = runtime.tools.find((t) => t.name === "meshy");
+  const ac = new AbortController();
+  const call = meshyTool.execute(
+    { args: ["creative-lab", "figure", "build", "create", "--input-task-id", "0190chest77777", "--wait", "--profile", "print team"], title: "fox figure" },
+    { callId: "call-stop", signal: ac.signal, meshyWait: true, agent: { session: { header: { id: "sess-4", cwd: ws4 } } } },
+  );
+  while (!calls().some((c) => c.args === "wait-ready")) await new Promise((r) => setTimeout(r, 20));
+  ac.abort();
+  await assert.rejects(call, (err) => err.message.includes("Task 0190waitfig001 keeps running on Meshy"));
+  assert.equal(runtime.taskStates.profileOf("0190waitfig001"), "print team");
 });
 
 test("host: strict Cordis proxy throws on un-injected direct property access and host safely uses ctx.get()", async () => {

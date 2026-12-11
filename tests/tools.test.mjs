@@ -318,6 +318,42 @@ test("tools: only Meshy's acceptance of the call's own create binds its profile,
   assert.deepEqual(bound, []);
 });
 
+test("tools: a stopped create --wait binds the task the result the CLI printed on its way out says Meshy took", async () => {
+  // As the CLI prints a create whose wait was stopped: its submission beside the error.
+  const printed = { ok: false, command: "image-to-3d.create", result: { submission: { state: "accepted", operation_id: "op-1", task_id: TASK } }, error: { code: "interrupted", message: "stopped" } };
+  const stoppedWith = (envelope) => (_argv, opts) => new Promise((_resolve, reject) => {
+    const stop = () => reject(Object.assign(new Error("aborted"), { name: "AbortError" }, envelope ? { envelope } : {}));
+    if (opts.signal.aborted) return stop();
+    opts.signal.addEventListener("abort", stop);
+  });
+  const args = ["image-to-3d", "create", "--image-url", "meshy_input/fox.png", "--wait", "--profile", "work"];
+  const jobs = fakeJobs();
+  const job = harness({ jobs, outcome: stoppedWith(printed) });
+  await job.meshy.execute({ args }, job.exec());
+  jobs.started[0].hooks.cancel();
+  const done = await jobs.started[0].hooks.done;
+  assert.equal(done.status, "killed");
+  assert.deepEqual(job.bound, [[TASK, "work"]]);
+  assert.ok(done.detail.includes(`Task ${TASK} keeps running on Meshy`), done.detail);
+  // Run inside the call, a stop binds the same way.
+  const inCall = harness({ outcome: stoppedWith(printed) });
+  const ac = new AbortController();
+  const call = inCall.meshy.execute({ args }, inCall.exec({ signal: ac.signal }));
+  setTimeout(() => ac.abort(), 20);
+  await assert.rejects(call, (err) => err.message.includes(`Task ${TASK} keeps running on Meshy`));
+  assert.deepEqual(inCall.bound, [[TASK, "work"]]);
+  // Stopped before the CLI printed a result, or printing a replay: nothing is bound.
+  const replayed = { ...printed, result: { submission: { ...printed.result.submission, replayed: true } } };
+  for (const envelope of [null, replayed]) {
+    const quiet = fakeJobs();
+    const h = harness({ jobs: quiet, outcome: stoppedWith(envelope) });
+    await h.meshy.execute({ args }, h.exec());
+    quiet.started[0].hooks.cancel();
+    await quiet.started[0].hooks.done;
+    assert.deepEqual(h.bound, []);
+  }
+});
+
 test("tools: the task make reports is bound to make's profile", async () => {
   const jobs = fakeJobs();
   // make reports its create's submission beside the task it waited for.
@@ -524,8 +560,11 @@ test("tools: killing a job stops the CLI and says the task keeps running", async
   assert.ok(done.detail.includes(`Task ${TASK} keeps running on Meshy; follow it with \`${JSON.stringify(["tasks", "stream", TASK, "--profile", "work account"])}\``), done.detail);
   // A wait or a stream stopped before any frame is followed again with its own arguments, which
   // name the same task and account however they are written; the notice still names the task.
+  // A stop that comes before the CLI starts stops it at once, as `run` does.
   const silent = (_argv, opts) => new Promise((_resolve, reject) => {
-    opts.signal.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" })));
+    const stop = () => reject(Object.assign(new Error("aborted"), { name: "AbortError" }));
+    if (opts.signal.aborted) return stop();
+    opts.signal.addEventListener("abort", stop);
   });
   for (const args of [
     ["tasks", "wait", TASK],

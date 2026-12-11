@@ -11,14 +11,18 @@
   repeated `--operation-id` does not. The tool asks the agent to write `--profile` right after the
   command words; one after another option, which may take it as its value, binds nothing. The
   plugin keeps the profile's name in memory, never its credential, so after a restart such a task
-  is read with the active sign-in again, and so is a task whose wait was stopped before the CLI
-  reported it. Such a task is read with its profile each time the Studio or a model preview asks
-  for it, finished or not. When the profile no longer reads the task (a revoked key, a removed
-  profile), the Studio shows what the active sign-in reads of it, if it can; if neither can, it no
-  longer shows or previews what the profile read before.
+  is read with the active sign-in again. A stopped wait binds the task too when the CLI printed on
+  its way out that Meshy took the create; stopped before that, it binds nothing. Such a task is
+  read with its profile each time the Studio or a model preview asks for it, finished or not. When
+  the profile no longer reads the task (a revoked key, a removed profile), the Studio shows what
+  the active sign-in reads of it, if it can; if neither can, it no longer shows or serves what the
+  profile read before. A model the page already loaded can still be shown there until the page is
+  reloaded.
 - A task the Meshy API no longer knows leaves each GLB or 3MF it saved that is still in the
-  workspace in the Studio as a file it opens. A chat card whose own file was deleted no longer
-  opens; the task's other saved models stay in the grid.
+  workspace in the Studio as a file it opens, also when the Studio showed it finished earlier
+  while the plugin was running. Its chat card opens the task's best saved model (the newest of equals) while
+  that file is still there; once it is deleted the card no longer opens, and the task's other
+  saved models stay in the grid.
 
 ## [0.5.2] - 2026-12-10
 

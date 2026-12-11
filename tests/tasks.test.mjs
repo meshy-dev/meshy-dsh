@@ -228,6 +228,33 @@ test("tasks: a bound task whose profile and active sign-in both stop reading it 
   assert.match(after.failed, /not accepted/);
 });
 
+test("tasks: a task the API answers 404 for no longer shows the state it had; another failed read keeps it", async () => {
+  let clock = 1000;
+  let answer = "ok";
+  const states = createTaskStates({
+    catalog: createCatalog({ cli: async () => SCHEMA }),
+    now: () => clock,
+    cli: async (args) => answer === "ok"
+      ? { ok: true, result: { task: { id: args[2], type: "text-to-3d", status: "SUCCEEDED", progress: 100 } } }
+      : answer === "gone"
+        ? { ok: false, error: { code: "not_found", message: "Task not found", http_status: 404 } }
+        : { ok: false, error: { code: "network", message: "connection reset" } },
+  });
+  assert.equal((await states.get("text-to-3d", "0190expired01")).view?.status, "SUCCEEDED");
+  // A passing failure keeps the finished state.
+  answer = "flaky";
+  clock += 11 * 60_000;
+  const flaky = await states.get("text-to-3d", "0190expired01");
+  assert.equal(flaky.view?.status, "SUCCEEDED");
+  assert.match(flaky.failed, /connection reset/);
+  // Past the API's retention the task answers 404: no view, so the Studio falls back to its files.
+  answer = "gone";
+  clock += 11 * 60_000;
+  const gone = await states.get("text-to-3d", "0190expired01");
+  assert.equal(gone.view, undefined);
+  assert.equal(gone.notFound, true);
+});
+
 test("tasks: a read the active sign-in started before the task was bound is not shared with a read under its profile", async () => {
   let release;
   const states = createTaskStates({
