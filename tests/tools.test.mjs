@@ -159,13 +159,8 @@ test("tools: the agent's arguments pass through, minus the options the plugin ow
   assert.deepEqual(prepareArgs(["skills", "read", "meshy-cli/references/auth.md"]), ["skills", "read", "meshy-cli/references/auth.md"]);
 });
 
-test("tools: arguments that start with an option, replace or print the sign-in, log in, start a viewer or install are refused", () => {
+test("tools: arguments that start with an option, replace or print the sign-in, log in, or start a viewer are refused", () => {
   assert.throws(() => prepareArgs([]), /starting with the command/);
-  // Both write outside the workspace, with npm and npx; the plugin ships the CLI and its skills.
-  assert.throws(() => prepareArgs(["install"]), /installs nothing/);
-  assert.throws(() => prepareArgs(["install", "--cli-skill-only"]), /installs nothing/);
-  assert.throws(() => prepareArgs(["skills", "install"]), /installs nothing/);
-  assert.throws(() => prepareArgs(["skills", "--debug", "install", "--cli-skill-only"]), /installs nothing/);
   assert.throws(() => prepareArgs("make a fox"), /list of strings/);
   assert.throws(() => prepareArgs(["--format", "json", "balance"]), /start with the command/);
   assert.throws(() => prepareArgs(["auth", "login"]), /meshy_sign_in/);

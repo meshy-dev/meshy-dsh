@@ -45,7 +45,7 @@ shell, and the plugin does not pass it on either.
 
 - **`meshy`** runs the bundled Meshy CLI, signed in as you, with the arguments the agent passes —
   the commands the skills document, unchanged. It runs in the chat's workspace and writes nowhere
-  else, so the CLI's `install` and `skills install` do not run there. A command that spends credits (`make`, an API `create`, a non-GET `api` call) first asks
+  else. A command that spends credits (`make`, an API `create`, a non-GET `api` call) first asks
   for your approval, showing the agent's estimate and where it comes from (`make --dry-run` or the
   published price list) next to your balance, or "price unknown" when there is none; declining
   costs nothing. A `create` returns as soon as Meshy accepts the task; `make` and following a task
