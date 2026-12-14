@@ -2,18 +2,23 @@
 // (what it refuses, what it owns), which commands ask for approval and what the dialog says, the
 // background-job path and its inline fallback, the CLI envelope becoming the card and the Studio's
 // rows and files, and `meshy_sign_in` / `meshy_preview_model`. The CLI is a stand-in answering as
-// Meshy CLI 1.x does (v2 tasks, `meshy.cli/v2` envelopes); no network, no credits.
+// Meshy CLI 1.x does (v2 tasks, `meshy.cli/v2` envelopes), except where the bundled CLI reads back
+// the skill it carries, which needs no sign-in; no network, no credits.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { createCatalog } from "../lib/catalog.js";
 import { createEventBus } from "../lib/events.js";
+import { hostCommand, nativeBinary } from "../lib/index.js";
 import { readAssetIndex, sessionStateDir } from "../lib/tasks.js";
 import { collectFiles, collectTasks, createTools, displayOf, prepareArgs } from "../lib/tools.js";
 import { withSchema } from "./fixtures/schema.mjs";
+
+const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
 
 const dir = mkdtempSync(join(tmpdir(), "meshy-dsh-tools-"));
 const ws = join(dir, "workspace");
@@ -149,10 +154,18 @@ test("tools: the agent's arguments pass through, minus the options the plugin ow
   // After `--` everything is the agent's, as given.
   assert.deepEqual(prepareArgs(["make", "--", "--format", "a red fox"]), ["make", "--", "--format", "a red fox"]);
   assert.deepEqual(prepareArgs(["auth", "status"]), ["auth", "status"]);
+  // The skills read the meshy-cli skill from the CLI.
+  assert.deepEqual(prepareArgs(["skills", "list"]), ["skills", "list"]);
+  assert.deepEqual(prepareArgs(["skills", "read", "meshy-cli/references/auth.md"]), ["skills", "read", "meshy-cli/references/auth.md"]);
 });
 
-test("tools: arguments that start with an option, replace or print the sign-in, log in, or start a viewer are refused", () => {
+test("tools: arguments that start with an option, replace or print the sign-in, log in, start a viewer or install are refused", () => {
   assert.throws(() => prepareArgs([]), /starting with the command/);
+  // Both write outside the workspace, with npm and npx; the plugin ships the CLI and its skills.
+  assert.throws(() => prepareArgs(["install"]), /installs nothing/);
+  assert.throws(() => prepareArgs(["install", "--cli-skill-only"]), /installs nothing/);
+  assert.throws(() => prepareArgs(["skills", "install"]), /installs nothing/);
+  assert.throws(() => prepareArgs(["skills", "--debug", "install", "--cli-skill-only"]), /installs nothing/);
   assert.throws(() => prepareArgs("make a fox"), /list of strings/);
   assert.throws(() => prepareArgs(["--format", "json", "balance"]), /start with the command/);
   assert.throws(() => prepareArgs(["auth", "login"]), /meshy_sign_in/);
@@ -293,7 +306,7 @@ test("tools: a Creative Lab create under a profile named like a verb returns its
 
 test("tools: only Meshy's acceptance of the call's own create binds its profile, never a replay or a conflict", async () => {
   const receipt = (submission) => ({ ok: true, command: "image-to-3d.create", result: { task: { ...taskView("PENDING", 0), type: "image-to-3d" }, submission: { operation_id: "op-1", task_id: TASK, ...submission } } });
-  // As CLI 1.0.1 prints a refused create: the journal's earlier submission, quoted.
+  // As CLI 1.1.1 prints a refused create: the journal's earlier submission, quoted.
   const refused = (code, extra) => ({ ok: false, command: "image-to-3d.create", result: { submission: { state: "accepted", operation_id: "op-1", task_id: TASK }, ...extra }, error: { code, message: "refused", http_status: null, retryable: false, recovery: null } });
   for (const [label, envelope, binds] of [
     ["accepted", receipt({ state: "accepted" }), true],
@@ -374,17 +387,57 @@ test("tools: a profile the plugin cannot read for certain binds nothing; one rig
   assert.match(first.meshy.description, /--profile <name>` right after the command words/);
 });
 
-test("tools: a command's schema reaches the agent whole, other results are cut at 16,000 characters", async () => {
-  // Text to 3D's create schema is about 17,000 characters in CLI 1.0.1.
+test("tools: a command's schema and a skill file reach the agent whole, other results are cut at 16,000 characters", async () => {
+  // In CLI 1.1.1 Text to 3D's create schema is about 17,000 characters, and the meshy-cli skill's
+  // references/auth.md about 20,500 as `skills read` prints it.
   const flags = Array.from({ length: 200 }, (_, i) => ({ name: `--flag-${i}`, description: "x".repeat(80) }));
   const schema = { ok: true, command: "schema", result: { command: "text-to-3d.create", flags } };
   const big = { ok: true, command: "tasks.list", result: { flags } };
-  const { meshy, exec } = harness({ outcome: (argv) => (argv[0] === "schema" ? schema : big) });
+  let size = 30_000;
+  const skillFile = () => ({ ok: true, command: "skills.read", result: { skill: "meshy-cli", path: "references/auth.md", content: "y".repeat(size) } });
+  const { meshy, exec } = harness({ outcome: (argv) => (argv[0] === "schema" ? schema : argv[0] === "skills" ? skillFile() : big) });
   const text = (v) => meshy.output.render({}, v)[0].text;
+  const cut = /… \(cut; \d+ characters\)$/;
   const whole = text(await meshy.execute({ args: ["schema", "text-to-3d", "create"] }, exec()));
   assert.ok(whole.length > 17_000);
   assert.deepEqual(JSON.parse(whole).result.flags.length, 200);
-  assert.match(text(await meshy.execute({ args: ["tasks", "list"] }, exec())), /… \(cut; \d+ characters\)$/);
+  const read = { args: ["skills", "read", "meshy-cli/references/auth.md"] };
+  assert.equal(JSON.parse(text(await meshy.execute(read, exec()))).result.content.length, 30_000);
+  assert.match(text(await meshy.execute({ args: ["tasks", "list"] }, exec())), cut);
+  // Past 64,000 characters a skill file is cut as well, as a schema is.
+  size = 70_000;
+  assert.match(text(await meshy.execute(read, exec())), cut);
+});
+
+test("tools: every file of the skill the bundled CLI carries reaches the agent whole", async (t) => {
+  if (!nativeBinary()) return t.skip("no meshy binary package for this platform is installed");
+  // The CLI the host runs, reading only what it carries: a throwaway home and configuration, no
+  // sign-in, no network.
+  const home = join(dir, "cli-home");
+  const env = { PATH: process.env.PATH, HOME: home, USERPROFILE: home, MESHY_CONFIG_DIR: join(dir, "cli-config"), MESHY_KEYRING_SERVICE: "meshy-dsh-test", MESHY_CLI_NO_UPDATE_NOTIFIER: "1" };
+  const real = (argv) => {
+    const command = hostCommand([...argv, "--format", "json", "--no-update-check"]);
+    return JSON.parse(execFileSync(command.cmd, command.args, { env: { ...env, ...command.env }, encoding: "utf8" }));
+  };
+  const list = real(["skills", "list"]);
+  assert.equal(list.result.version, pkg.dependencies["meshy-cli"], "the CLI the plugin pins");
+  assert.ok(list.result.skills.some((s) => s.name === "meshy-cli"));
+  const { meshy, runs, exec } = harness({ outcome: (argv) => real(argv) });
+  let files = 0;
+  for (const skill of list.result.skills) {
+    for (const file of skill.files) {
+      const args = ["skills", "read", `${skill.name}/${file}`];
+      const value = await meshy.execute({ args }, exec());
+      assert.deepEqual(runs.at(-1).argv, args);
+      assert.equal(value.status, "ok");
+      const text = meshy.output.render({}, value)[0].text;
+      assert.doesNotMatch(text, /… \(cut; \d+ characters\)$/, `${args[2]} came back cut`);
+      assert.ok(value.envelope.result.content.length > 0);
+      assert.equal(JSON.parse(text).result.content, value.envelope.result.content, `${args[2]} came back whole`);
+      files++;
+    }
+  }
+  assert.ok(files >= 5, "SKILL.md and its references");
 });
 
 test("tools: a dry run the CLI surely takes as one runs at once, without asking and without a job", async () => {

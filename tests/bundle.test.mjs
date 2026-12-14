@@ -66,7 +66,8 @@ test("dsh package: npm pack ships the patch, display resources, studio HDR and e
   assert.ok(![...packed].some((path) => /^(tests|scripts|src|\.github)\/|^tsdown\.config/.test(path)), "sources and repository tooling must not ship");
   assert.ok(![...packed].some((path) => /^assets\/screenshots\//.test(path)), "README screenshots must not bloat the npm tarball");
   for (const skill of SKILLS) {
-    for (const ref of ["SKILL.md", "references/setup.md", "references/troubleshooting.md"]) {
+    // The host page sits a level deeper; the skills read it whenever they run in DeepSeek Harness.
+    for (const ref of ["SKILL.md", "references/setup.md", "references/troubleshooting.md", "references/hosts/deepseek-harness.md"]) {
       assert.ok(packed.has(`skills/${skill}/${ref}`), `skills/${skill}/${ref} is not packed`);
     }
   }

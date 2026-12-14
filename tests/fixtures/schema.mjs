@@ -1,4 +1,4 @@
-// What `meshy schema --format json` prints (meshy-cli 1.0.1, built-in catalog), trimmed to the
+// What `meshy schema --format json` prints (meshy-cli 1.1.1, built-in catalog), trimmed to the
 // fields the plugin reads: which API commands exist, their method and whether they may spend credits.
 export const SCHEMA = {
   "schema_version": "meshy.cli/v2",

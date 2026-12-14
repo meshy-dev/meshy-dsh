@@ -11,8 +11,8 @@ multi-color prints), and the
 Meshy page lists your recent generations. Every
 generation is the agent's: the Studio's **New** menu, the `/meshy` command and the Meshy page only
 put a request in the message box for you to finish and send. The `meshy-3d-generation` and
-`meshy-3d-printing` skills teach the agent the CLI, and Cordis services let other plugins build on
-all of it.
+`meshy-3d-printing` skills teach the agent to make models and prints, on top of the `meshy-cli`
+skill the CLI itself carries, and Cordis services let other plugins build on all of it.
 
 ![A Meshy model delivered in a DeepSeek Harness chat, with the GLB open in the 3D preview](assets/screenshots/chat-and-3d-preview.png)
 
@@ -45,7 +45,7 @@ shell, and the plugin does not pass it on either.
 
 - **`meshy`** runs the bundled Meshy CLI, signed in as you, with the arguments the agent passes —
   the commands the skills document, unchanged. It runs in the chat's workspace and writes nowhere
-  else. A command that spends credits (`make`, an API `create`, a non-GET `api` call) first asks
+  else, so the CLI's `install` and `skills install` do not run there. A command that spends credits (`make`, an API `create`, a non-GET `api` call) first asks
   for your approval, showing the agent's estimate and where it comes from (`make --dry-run` or the
   published price list) next to your balance, or "price unknown" when there is none; declining
   costs nothing. A `create` returns as soon as Meshy accepts the task; `make` and following a task
@@ -246,9 +246,11 @@ and loads the package itself:
 - **Skills & metadata** — a skill of the same name in your project's `.dsh/skills` or
   `.agents/skills` takes precedence. `locale/` and `icon.svg` are what dsh's Plugin Manager shows.
 
-`skills/` is a copy of the CLI skills in
+`skills/` is a copy of the 3D skills in
 [meshy-3d-agent](https://github.com/meshy-dev/meshy-3d-agent), which owns them and serves every
-other agent host. Change them there.
+other agent host. Change them there. They build on the `meshy-cli` skill, which comes with the
+bundled CLI rather than with `skills/`: the agent reads it through the `meshy` tool
+(`["skills", "read", "meshy-cli"]`), whole, so it always matches the CLI the plugin ships.
 
 ## Development
 

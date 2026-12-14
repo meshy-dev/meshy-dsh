@@ -2,7 +2,7 @@
 
 [English](README.md) | 中文
 
-为 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（dsh）提供原生 3D 生成与 3D 打印能力。agent 通过一个原生 `meshy` 工具运行内置的 [`meshy-cli`](https://www.npmjs.com/package/meshy-cli)，每次运行都有聊天卡片，花积分前先等你确认。右侧栏 **Meshy Studio** 展示每个对话生成的内容，`.glb`、`.fbx`、`.obj`、`.stl` 和 `.3mf` 文件都用完整的 3D 查看器打开（绑骨模型可播放动画，多色打印文件显示耗材颜色），Meshy 页面列出你最近的生成。所有生成都由 agent 完成：Studio 的**新建**菜单、`/meshy` 命令和 Meshy 页面只会把请求放进输入框，由你补充后发送。`meshy-3d-generation` 和 `meshy-3d-printing` skill 教 agent 使用 CLI，Cordis 服务让其他插件可以在这一切之上扩展。
+为 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（dsh）提供原生 3D 生成与 3D 打印能力。agent 通过一个原生 `meshy` 工具运行内置的 [`meshy-cli`](https://www.npmjs.com/package/meshy-cli)，每次运行都有聊天卡片，花积分前先等你确认。右侧栏 **Meshy Studio** 展示每个对话生成的内容，`.glb`、`.fbx`、`.obj`、`.stl` 和 `.3mf` 文件都用完整的 3D 查看器打开（绑骨模型可播放动画，多色打印文件显示耗材颜色），Meshy 页面列出你最近的生成。所有生成都由 agent 完成：Studio 的**新建**菜单、`/meshy` 命令和 Meshy 页面只会把请求放进输入框，由你补充后发送。`meshy-3d-generation` 和 `meshy-3d-printing` skill 在 CLI 自带的 `meshy-cli` skill 之上，教 agent 做模型和打印文件，Cordis 服务让其他插件可以在这一切之上扩展。
 
 ![DeepSeek Harness 对话里交付的 Meshy 模型，右侧是 GLB 的 3D 预览](assets/screenshots/chat-and-3d-preview.png)
 
@@ -22,7 +22,7 @@ dsh plugin --profile web add github:meshy-dev/meshy-dsh
 
 ### 原生工具
 
-- **`meshy`**：以你的登录身份运行内置 Meshy CLI，参数就是 agent 传入的那些——skill 里写的命令，原样执行。它在当前对话的 workspace 里运行，也只写这个目录。会花积分的命令（`make`、API 的 `create`、非 GET 的 `api` 调用）会先请你确认：显示 agent 给出的预估及其来源（`make --dry-run` 或公开价格表）和你的余额，没有预估时显示"价格未知，以实际扣费为准"；拒绝不花任何积分。`create` 在 Meshy 受理任务后立即返回；`make` 和跟进任务的命令（`tasks wait`、`tasks stream`、带等待的 `create`）作为 dsh 后台任务运行：可以同时跑多个，你可以继续聊天，每个结束时 agent 都会收到通知。agent 用 `tasks stream` 跟进任务，卡片上会显示进度。等待超时后任务仍在 Meshy 上继续，agent 会接着跟进（Creative Lab 用它所属阶段自己的 wait），并带上原命令的账号和保存选项，不会重新提交。Creative Lab 需要 API key：浏览器登录时，只有你说出一个已经存好的 API key profile，才会用它来跑。
+- **`meshy`**：以你的登录身份运行内置 Meshy CLI，参数就是 agent 传入的那些——skill 里写的命令，原样执行。它在当前对话的 workspace 里运行，也只写这个目录，所以 CLI 的 `install` 和 `skills install` 不在这里运行。会花积分的命令（`make`、API 的 `create`、非 GET 的 `api` 调用）会先请你确认：显示 agent 给出的预估及其来源（`make --dry-run` 或公开价格表）和你的余额，没有预估时显示"价格未知，以实际扣费为准"；拒绝不花任何积分。`create` 在 Meshy 受理任务后立即返回；`make` 和跟进任务的命令（`tasks wait`、`tasks stream`、带等待的 `create`）作为 dsh 后台任务运行：可以同时跑多个，你可以继续聊天，每个结束时 agent 都会收到通知。agent 用 `tasks stream` 跟进任务，卡片上会显示进度。等待超时后任务仍在 Meshy 上继续，agent 会接着跟进（Creative Lab 用它所属阶段自己的 wait），并带上原命令的账号和保存选项，不会重新提交。Creative Lab 需要 API key：浏览器登录时，只有你说出一个已经存好的 API key profile，才会用它来跑。
 - **`meshy_sign_in`**：在聊天里登录。
 - **`meshy_preview_model`**：在 Studio 中打开某个模型或图片。
 
@@ -143,7 +143,7 @@ dsh 不会自动更新已安装的插件，重新安装之前一直是你当初�
 - **浏览器端（`lib/client.js`，由 `src/client/` 构建）**：提供 `meshyUi` Cordis 服务、右侧栏 Meshy Studio 标签页、`/meshy` 命令、三个工具的聊天卡片、带最近生成的左侧栏 Meshy 页面、**设置 → Meshy** 以及 3D 模型预览（`.glb`、`.fbx`、`.obj`、`.stl`、`.3mf`）；three.js 单独拆在首次使用时才加载的 `lib/client.viewer.js` 中。
 - **Skill 与元数据**：项目里 `.dsh/skills` 或 `.agents/skills` 下的同名 skill 优先。`locale/` 和 `icon.svg` 是 dsh 插件管理页显示的名称、简介和图标。
 
-`skills/` 是 [meshy-3d-agent](https://github.com/meshy-dev/meshy-3d-agent) 里 CLI skill 的副本；那个仓库负责维护，也服务其他所有 agent 宿主。修改请提到那边。
+`skills/` 是 [meshy-3d-agent](https://github.com/meshy-dev/meshy-3d-agent) 里 3D skill 的副本；那个仓库负责维护，也服务其他所有 agent 宿主。修改请提到那边。它们建立在 `meshy-cli` skill 之上，这个 skill 随内置 CLI 提供，不在 `skills/` 里：agent 通过 `meshy` 工具（`["skills", "read", "meshy-cli"]`）完整读取，所以它总与插件内置的 CLI 版本一致。
 
 ## 开发与发布
 
