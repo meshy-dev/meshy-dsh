@@ -75,7 +75,7 @@ if (heldBy && holding()) fs.appendFileSync(${JSON.stringify(log)}, JSON.stringif
 while (heldBy && holding()) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
 if (args === "--version") process.stdout.write("1.0.1\\n");
 else if (args === "schema --format json --no-update-check") process.stdout.write(${JSON.stringify(JSON.stringify(SCHEMA))});
-// As CLI 1.0.1 does, a stored profile is refused while a host hands over a credential.
+// As CLI 1.1.1 does, a stored profile is refused while a host hands over a credential.
 else if (process.env.DSH_MESHY_CREDENTIAL && argv.some((a) => a === "--profile" || a.startsWith("--profile="))) {
   out({ ok: false, command: argv.slice(0, 2).join("."), result: null, error: { code: "usage", message: "--profile cannot be used: DSH_MESHY_CREDENTIAL is set" } });
   process.exitCode = 2;
