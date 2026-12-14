@@ -9,7 +9,9 @@
   recovering from a failure, written for that CLI version. The skills read it through the `meshy`
   tool (`["skills", "list"]`, `["skills", "read", "meshy-cli"]`), so it always matches the CLI the
   plugin ships. A skill file comes back whole, as a command's schema does (up to 64,000
-  characters); other results are still cut at 16,000.
+  characters); other results are still cut at 16,000. The CLI's new `install` and `skills install`
+  do not run through the tool: they install with npm and npx into your home directory, outside
+  the workspace.
 - The skills come from meshy-3d-agent 1.1.0 (were 1.0.2). They now build on the `meshy-cli` skill
   and read it before the first Meshy command, and keep only what a 3D job adds. What they do
   differently in DeepSeek Harness is in a page of its own (`references/hosts/deepseek-harness.md`):
@@ -20,6 +22,11 @@
   tool, and stops, asking you to remove it, only with a plugin that cannot return the whole skill.
   The [1.1.0](https://github.com/meshy-dev/meshy-3d-agent/releases/tag/v1.1.0) release notes list
   the rest.
+- The plugin tells the agent that it runs in DeepSeek Harness, so the skills' page for it applies
+  from the start, also in a chat with no shell: before the first Meshy command the agent reads the
+  `meshy-cli` skill through the `meshy` tool. It also says that `--help` prints text the tool does
+  not return, on every command, and that Creative Lab's commands are in meshy-3d-printing's
+  `references/creative-lab.md`.
 
 ## [0.5.5] - 2026-12-11
 

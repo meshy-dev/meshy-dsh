@@ -2,7 +2,7 @@
 // adaptive `meshy:compose` system prompt section).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -121,6 +121,19 @@ test("compose: guides the meshy tool and the skills' cost rule, adapts only to i
   // Parameters come from the schema: a native call's `--help` is plain text the tool drops.
   assert.match(base, /\["schema", "image-to-3d", "create"\]/);
   assert.ok(!/\["image-to-3d", "create", "--help"\]/.test(base));
+  // That holds for every command, the ones without a schema too, whose usage is in the skills.
+  assert.match(base, /`--help` prints plain text this tool does not return, on every command: where the skills say `meshy COMMAND --help` \(such as `meshy creative-lab --help`\), look the command up in its schema or in the skills instead/);
+  assert.match(base, /Creative Lab's in meshy-3d-printing's `references\/creative-lab\.md`/);
+  // The skills' DeepSeek Harness case hangs on a variable only a shell shows: the prompt names the
+  // host and the first read, so a session without a shell starts there too.
+  assert.match(base, /This is DeepSeek Harness with the Meshy plugin, so the Meshy skills' DeepSeek Harness case applies/);
+  assert.match(base, /Before the first Meshy command, read the meshy-cli skill through this tool with `\["skills", "read", "meshy-cli"\]`, and follow the skills' `references\/hosts\/deepseek-harness\.md` in place of their shell and install steps/);
+  // Every skill file the prompt names is one the bundled skills carry.
+  const named = [...base.matchAll(/`(references\/[\w/.-]+\.md)`/g)].map((m) => m[1]);
+  assert.deepEqual(named, ["references/hosts/deepseek-harness.md", "references/creative-lab.md"]);
+  for (const [file, skills] of [[named[0], ["meshy-3d-generation", "meshy-3d-printing"]], [named[1], ["meshy-3d-printing"]]]) {
+    for (const skill of skills) assert.ok(existsSync(new URL(`../skills/${skill}/${file}`, import.meta.url)), `${skill}/${file}`);
+  }
   // No CLI flag, model or price lives in the prompt: the skills teach those.
   assert.ok(!/--image-url|meshy-7|meshy-6|credits\b.*\d/.test(base));
   assert.ok(!/canvas_write/.test(base));
