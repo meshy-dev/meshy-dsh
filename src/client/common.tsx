@@ -1,5 +1,5 @@
 // Shared browser infrastructure: brand glyphs, the host API, GLB and workspace image loading,
-// the lazy three.js viewer chunk, one SSE channel and one task snapshot per session, the
+// the lazy three.js viewer chunk, one event cursor and task snapshot per session, the
 // Studio opener (dsh's `sidebarRight.openTab` with navigation params) and the stylesheet.
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives'
@@ -208,11 +208,11 @@ export function insertPrompt(
 // ---------------------------------------------------------------------------
 // Host HTTP API and model/image loading
 // ---------------------------------------------------------------------------
-export async function api(path: string, body?: object): Promise<{ status: number; data: any }> {
+export async function api(path: string, body?: object, signal?: AbortSignal): Promise<{ status: number; data: any }> {
   const res = await fetch(
     `api/${path}`,
     body === undefined
-      ? { cache: 'no-store' }
+      ? { cache: 'no-store', signal }
       : { method: 'POST', cache: 'no-store', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) },
   )
   return { status: res.status, data: await res.json().catch(() => ({})) }
@@ -380,7 +380,7 @@ export function loadViewer(): Promise<typeof import('./viewer.ts')> {
 }
 
 // ---------------------------------------------------------------------------
-// One SSE channel and one task snapshot per session
+// One event cursor and task snapshot per session
 // ---------------------------------------------------------------------------
 export type TaskEventPayload = {
   type: 'task'
@@ -411,17 +411,14 @@ type SessionData = { tasks: TaskRow[]; models: ModelFile[]; loaded: boolean; loa
 
 type Channel = {
   sessionId: string
-  es: EventSource | null
-  listeners: Set<(event: MeshyEvent) => void>
-  holders: number
+  cursor?: string
+  wake?: () => void
+  signal?: AbortSignal
   live: Map<string, TaskEventPayload>
   data: SessionData
   dataListeners: Set<() => void>
   fetching: Promise<void> | null
   poll: ReturnType<typeof setInterval> | null
-  reconnect: ReturnType<typeof setTimeout> | null
-  close: ReturnType<typeof setTimeout> | null
-  backoff: number
   opened: boolean
 }
 
@@ -466,10 +463,12 @@ function mergeLive(rows: TaskRow[], ev: TaskEventPayload): TaskRow[] {
 }
 
 function refreshData(ch: Channel): Promise<void> {
+  const signal = ch.signal
   ch.fetching ??= (async () => {
     emitData(ch, { loading: true })
     try {
-      const { status, data } = await api(`meshy.tasks?session=${encodeURIComponent(ch.sessionId)}`)
+      const { status, data } = await api(`meshy.tasks?session=${encodeURIComponent(ch.sessionId)}`, undefined, signal)
+      if (signal?.aborted) return
       if (status === 200 && data) {
         let tasks: TaskRow[] = Array.isArray(data.tasks) ? data.tasks : []
         // Live events newer than the snapshot win until the snapshot catches up.
@@ -482,6 +481,7 @@ function refreshData(ch: Channel): Promise<void> {
         emitData(ch, { loaded: true, failed: true })
       }
     } catch {
+      if (signal?.aborted) return
       // Keep the last snapshot; `failed` lets an empty view offer a retry instead of loading forever.
       emitData(ch, { loaded: true, failed: true })
     } finally {
@@ -494,117 +494,137 @@ function refreshData(ch: Channel): Promise<void> {
 }
 
 function schedulePoll(ch: Channel): void {
-  const running = ch.data.tasks.some((r) => phaseOf(r) === 'active')
-  if (running && !ch.poll && ch.holders > 0) {
+  // Only journal rows can advance through a snapshot. Live-only rows
+  // (such as a stopped watch of an external task) advance through events.
+  const running = ch.data.tasks.some((r) => r.journal && phaseOf(r) === 'active')
+  if (running && !ch.poll && ch.wake) {
     ch.poll = setInterval(() => { void refreshData(ch) }, 5000)
-  } else if ((!running || ch.holders === 0) && ch.poll) {
+  } else if ((!running || !ch.wake) && ch.poll) {
     clearInterval(ch.poll)
     ch.poll = null
   }
 }
 
-function connect(ch: Channel): void {
-  if (typeof EventSource === 'undefined' || ch.es) return
-  const es = new EventSource(`api/meshy.events?session=${encodeURIComponent(ch.sessionId)}`)
-  ch.es = es
-  es.onopen = () => { ch.backoff = 2000 }
-  es.onmessage = (msg) => {
-    let event: MeshyEvent
-    try {
-      event = JSON.parse(msg.data) as MeshyEvent
-    } catch {
-      return
-    }
-    if (!event || typeof event !== 'object') return
-    if (event.type === 'task') {
-      const key = event.taskId ?? event.callId
-      if (key) ch.live.set(key, event)
-      if (event.callId) ch.live.set(`call:${event.callId}`, event)
-      emitData(ch, { tasks: mergeLive(ch.data.tasks, event) })
-      schedulePoll(ch)
-      if (TERMINAL.has(event.status.toUpperCase())) void refreshData(ch)
-      if (!ch.opened) {
-        ch.opened = true
-        openStudio(ch.sessionId, event.taskId ? { taskId: event.taskId, resource: event.resource } : null)
-      }
-    } else if (event.type === 'model' || event.type === 'asset') {
-      void refreshData(ch)
-    } else if (event.type === 'open') {
-      ch.opened = true
-      openStudio(ch.sessionId, event.target)
-    }
-    for (const listener of ch.listeners) {
-      try { listener(event) } catch { /* isolate listener errors */ }
-    }
-  }
-  es.onerror = () => {
-    if (es.readyState !== EventSource.CLOSED) return
-    ch.es = null
-    if (ch.holders === 0) return
-    const delay = ch.backoff
-    ch.backoff = Math.min(ch.backoff * 2, 15_000)
-    ch.reconnect = setTimeout(() => {
-      ch.reconnect = null
-      if (ch.holders > 0) connect(ch)
-    }, delay)
-  }
-}
-
-function hold(sessionId: string): () => void {
+function channel(sessionId: string): Channel {
   let ch = channels.get(sessionId)
   if (!ch) {
     ch = {
-      sessionId, es: null, listeners: new Set(), holders: 0, live: new Map(),
-      data: { tasks: [], models: [], loaded: false, loading: false }, dataListeners: new Set(),
-      fetching: null, poll: null, reconnect: null, close: null, backoff: 2000, opened: false,
+      sessionId, live: new Map(), dataListeners: new Set(),
+      data: { tasks: [], models: [], loaded: false, loading: false },
+      fetching: null, poll: null, opened: false,
     }
     channels.set(sessionId, ch)
   }
-  const channel = ch
-  channel.holders++
-  if (channel.close) {
-    clearTimeout(channel.close)
-    channel.close = null
-  }
-  connect(channel)
-  return () => {
-    channel.holders--
-    if (channel.holders > 0) return
-    schedulePoll(channel)
-    channel.close = setTimeout(() => {
-      channel.close = null
-      if (channel.holders > 0) return
-      if (channel.reconnect) clearTimeout(channel.reconnect)
-      channel.reconnect = null
-      channel.es?.close()
-      channel.es = null
-    }, 5000)
+  return ch
+}
+
+function receive(ch: Channel, event: MeshyEvent, allowOpen: boolean): void {
+  if (event.type === 'task') {
+    const key = event.taskId ?? event.callId
+    if (key) ch.live.set(key, event)
+    if (event.callId) ch.live.set(`call:${event.callId}`, event)
+    emitData(ch, { tasks: mergeLive(ch.data.tasks, event) })
+    schedulePoll(ch)
+    if (allowOpen && !ch.opened) {
+      ch.opened = true
+      openStudio(ch.sessionId, event.taskId ? { taskId: event.taskId, resource: event.resource } : null)
+    }
+  } else if (allowOpen && event.type === 'open') {
+    ch.opened = true
+    openStudio(ch.sessionId, event.target)
   }
 }
 
-/** Subscribe to this session's Meshy events (one EventSource per session). */
-export function onSessionEvents(sessionId: string | undefined, listener: (event: MeshyEvent) => void): () => void {
-  if (!sessionId) return () => {}
-  const release = hold(sessionId)
-  const ch = channels.get(sessionId)!
-  ch.listeners.add(listener)
+export function checkSession(sessionId?: string): void {
+  if (sessionId) channels.get(sessionId)?.wake?.()
+}
+
+// Only the session on screen follows changes. Job and tool notifications wake
+// it early. Other plugins can request a preview without creating a job, so
+// check the host's in-memory cursor occasionally even when there are no cards.
+export function followSession(sessionId: string): () => void {
+  const ch = channel(sessionId)
+  const lifetime = new AbortController()
+  const { signal } = lifetime
+  ch.signal = signal
+  let initial = true
+  let active = false
+  let checking = false
+  let pending = false
+  let timer: ReturnType<typeof setTimeout>
+
+  // If a snapshot predates a save, take another after that read settles.
+  const refresh = async () => {
+    if (ch.fetching) await ch.fetching
+    if (!signal.aborted) void refreshData(ch)
+  }
+
+  async function check() {
+    if (signal.aborted) return
+    clearTimeout(timer)
+    if (checking) {
+      pending = true
+      return
+    }
+    checking = true
+    try {
+      const { status, data } = await api(
+        `meshy.tasks?session=${encodeURIComponent(sessionId)}&changes=${encodeURIComponent(ch.cursor ?? '')}`,
+        undefined, AbortSignal.any([signal, AbortSignal.timeout(3000)]),
+      )
+      if (signal.aborted || status !== 200 || !data?.cursor || !Array.isArray(data.events)) return
+      const ended = active && !data.active
+      active = data.active
+      // The first successful read after a switch catches up on data only.
+      // Never let a missed preview or a task from that batch take focus.
+      const allowOpen = !initial && !data.reset
+      ch.cursor = data.cursor
+      let dirty = ended || data.reset || (initial && active)
+      initial = false
+      if (data.reset) {
+        // A host restart or a history gap may have lost a completion. A
+        // snapshot cannot correct progress for tasks outside the journal.
+        for (const [key, ev] of ch.live) {
+          if (phaseOf(ev) === 'active') ch.live.delete(key)
+        }
+        emitData(ch, { tasks: ch.data.tasks.filter(row => row.journal || phaseOf(row) !== 'active') })
+      }
+      for (const event of data.events as MeshyEvent[]) {
+        receive(ch, event, allowOpen)
+        if (event.type === 'asset' || event.type === 'model') dirty = true
+        if (event.type === 'task' && (TERMINAL.has(event.status.toUpperCase()) || !active)) dirty = true
+      }
+      if (dirty) void refresh()
+    } catch {
+      // Keep the last cursor across a transient failure.
+    } finally {
+      checking = false
+      if (!signal.aborted) timer = setTimeout(check, pending ? 0 : active ? 750 : 5000)
+      pending = false
+    }
+  }
+
+  ch.wake = check
+  void check()
+  if (ch.data.loaded || ch.fetching) void refresh()
   return () => {
-    ch.listeners.delete(listener)
-    release()
+    lifetime.abort()
+    clearTimeout(timer)
+    ch.wake = undefined
+    ch.signal = undefined
+    schedulePoll(ch)
   }
 }
 
 const EMPTY_DATA: SessionData = { tasks: [], models: [], loaded: false, loading: false }
 
-/** The session's Meshy tasks and workspace models, kept live by SSE and polled while running. */
+/** The session's Meshy tasks and workspace models, shared by the Studio and its cards. */
 export function useSessionData(sessionId: string | undefined): SessionData & { refresh(): void } {
   useEffect(() => {
     if (!sessionId) return
-    const release = hold(sessionId)
-    const ch = channels.get(sessionId)!
+    const ch = channel(sessionId)
     if (!ch.data.loaded && !ch.fetching) void refreshData(ch)
     else schedulePoll(ch)
-    return release
   }, [sessionId])
   const data = useSyncExternalStore(
     (notify) => {
