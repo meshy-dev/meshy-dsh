@@ -18,7 +18,7 @@ async function until(condition, message, timeout = 1500) {
   assert.ok(condition(), message)
 }
 
-async function fixture(t, withJobs = true) {
+async function fixture(t, withJobs = true, onChanges) {
   const cwd = mkdtempSync(join(tmpdir(), 'meshy-stream-'))
   writeFileSync(join(cwd, 'model.glb'), 'glTF')
   const agent = { session: { header: { id: 's', cwd } } }
@@ -69,7 +69,10 @@ async function fixture(t, withJobs = true) {
   const request = async (url, init) => {
     paths.push(url)
     const response = await fetch('http://[::1]:' + server.address().port + '/' + url, init)
-    if (url.includes('changes=') && response.ok) checked = true
+    if (url.includes('changes=') && response.ok) {
+      checked = true
+      if (onChanges) return { status: response.status, json: async () => onChanges(await response.json(), init.signal) }
+    }
     return response
   }
   const streams = []
@@ -240,6 +243,90 @@ test('switch and unload stop checks while work continues, and never replay old o
   assert.equal(f.streams.length, 0)
   f.jobs[0].cancel()
   await f.jobs[0].done
+})
+
+test('a watched task outside the journal finishes away from the chat despite a late progress response', async t => {
+  const late = Promise.withResolvers()
+  let signal
+  const f = await fixture(t, true, async (data, requestSignal) => {
+    if (!signal && data.events.some(e => e.progress === 70)) {
+      signal = requestSignal
+      await late.promise
+    }
+    return data
+  })
+  t.after(() => late.resolve())
+  f.views['sidebar.right.pane.tab.title']({ sessionId: 's', t: key => key })
+  const task = { id: '0190aaaa-bbbb-cccc-dddd-eeeeeeeeeeee', type: 'image-to-3d', status: 'IN_PROGRESS', progress: 45 }
+  const row = () => f.snapshots.find(get => get()?.tasks)().tasks.find(r => r.taskId === task.id)
+  await f.start()
+  f.runs[0].opts.onEvent({ result: { task } })
+  await until(() => row()?.progress === 45, 'live progress')
+  assert.equal(row().journal, undefined)
+  f.runs[0].opts.onEvent({ result: { task: { ...task, progress: 70 } } })
+  await until(() => signal, 'progress response in flight')
+  f.switchTo('other')
+  assert.ok(signal.aborted)
+  writeFileSync(join(f.agent.session.header.cwd, 'saved.glb'), 'glTF')
+  f.runs[0].resolve({ ok: true, result: {
+    task: { ...task, status: 'SUCCEEDED', progress: 100 },
+    downloads: { state: 'completed', files: [{ key: 'model.glb', path: join(f.agent.session.header.cwd, 'saved.glb'), status: 'written' }] },
+  } })
+  await f.jobs[0].done
+  f.switchTo('s')
+  await until(() => row()?.status === 'SUCCEEDED', 'missed completion replaces 45%')
+  late.resolve()
+  await until(() => f.snapshots.some(get => get()?.models?.some(m => m.file === 'saved.glb')), 'saved file visible')
+  await wait(120)
+  assert.equal(row().progress, 100)
+  assert.equal(row().localFile, 'saved.glb')
+  assert.equal(f.opened.length, 1)
+  await f.drain()
+})
+
+test('catch-up retries a missing cursor in its own chat and leaves the first live auto-open available', async t => {
+  let missedReads = 0
+  const f = await fixture(t, false, data => {
+    if (data.events.some(e => e.taskId === 'missed') && ++missedReads === 1) return { events: [] }
+    return data
+  })
+  f.views['sidebar.right.pane.tab.title']({ sessionId: 's', t: key => key })
+  await until(() => f.snapshots.some(get => get()?.loaded), 'first snapshot')
+  f.switchTo('other')
+  const emit = (sessionId, taskId) => f.host.events.emit({
+    type: 'task', sessionId, workspace: f.agent.session.header.cwd, taskId, status: 'SUCCEEDED', progress: 100,
+  })
+  emit('s', 'missed')
+  f.host.service.ui.openTasks('s')
+  f.switchTo(null)
+  emit('other', 'foreign')
+  f.switchTo('s')
+  const tasks = () => f.snapshots.find(get => get()?.tasks)().tasks
+  await until(() => tasks().some(r => r.taskId === 'missed'), 'recovered the first task')
+  assert.equal(missedReads, 2)
+  assert.equal(tasks().length, 1)
+  assert.equal(f.opened.length, 0)
+  emit('s', 'live')
+  await until(() => f.opened.length === 1, 'live auto-open')
+  assert.equal(f.opened[0].taskId, 'live')
+})
+
+test('a cursor gap discards unverified progress without replaying opens', async t => {
+  const f = await fixture(t, false)
+  f.views['sidebar.right.pane.tab.title']({ sessionId: 's', t: key => key })
+  const tasks = () => f.snapshots.find(get => get()?.tasks)().tasks
+  f.host.events.emit({ type: 'task', sessionId: 's', taskId: 'lost', status: 'IN_PROGRESS', progress: 45 })
+  await until(() => tasks().some(r => r.progress === 45), 'live progress')
+  f.switchTo('other')
+  f.host.events.emit({ type: 'task', sessionId: 's', taskId: 'lost', status: 'SUCCEEDED', progress: 100 })
+  for (let i = 0; i < 260; i++) f.host.service.ui.openTasks('s')
+  f.switchTo('s')
+  await until(() => !tasks().some(r => r.progress === 45), 'expired progress cleared')
+  assert.equal(f.opened.length, 1)
+  f.host.service.ui.openModel('s', { file: 'new.glb' })
+  await until(() => f.opened.length === 2, 'new cursor works')
+  assert.equal(f.opened[1].file, 'new.glb')
+  assert.equal(tasks().some(r => r.progress === 45), false)
 })
 
 test('cursor reads filter routes, signal gaps and count overlapping inline calls', { timeout: 5000 }, async t => {

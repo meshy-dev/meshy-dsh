@@ -411,6 +411,7 @@ type SessionData = { tasks: TaskRow[]; models: ModelFile[]; loaded: boolean; loa
 
 type Channel = {
   sessionId: string
+  cursor?: string
   wake?: () => void
   signal?: AbortSignal
   live: Map<string, TaskEventPayload>
@@ -517,18 +518,18 @@ function channel(sessionId: string): Channel {
   return ch
 }
 
-function receive(ch: Channel, event: MeshyEvent): void {
+function receive(ch: Channel, event: MeshyEvent, allowOpen: boolean): void {
   if (event.type === 'task') {
     const key = event.taskId ?? event.callId
     if (key) ch.live.set(key, event)
     if (event.callId) ch.live.set(`call:${event.callId}`, event)
     emitData(ch, { tasks: mergeLive(ch.data.tasks, event) })
     schedulePoll(ch)
-    if (!ch.opened) {
+    if (allowOpen && !ch.opened) {
       ch.opened = true
       openStudio(ch.sessionId, event.taskId ? { taskId: event.taskId, resource: event.resource } : null)
     }
-  } else if (event.type === 'open') {
+  } else if (allowOpen && event.type === 'open') {
     ch.opened = true
     openStudio(ch.sessionId, event.target)
   }
@@ -546,7 +547,7 @@ export function followSession(sessionId: string): () => void {
   const lifetime = new AbortController()
   const { signal } = lifetime
   ch.signal = signal
-  let cursor = ''
+  let initial = true
   let active = false
   let checking = false
   let pending = false
@@ -568,17 +569,28 @@ export function followSession(sessionId: string): () => void {
     checking = true
     try {
       const { status, data } = await api(
-        `meshy.tasks?session=${encodeURIComponent(sessionId)}&changes=${encodeURIComponent(cursor)}`,
+        `meshy.tasks?session=${encodeURIComponent(sessionId)}&changes=${encodeURIComponent(ch.cursor ?? '')}`,
         undefined, AbortSignal.any([signal, AbortSignal.timeout(3000)]),
       )
-      if (signal.aborted || status !== 200 || !Array.isArray(data?.events)) return
+      if (signal.aborted || status !== 200 || !data?.cursor || !Array.isArray(data.events)) return
       const ended = active && !data.active
       active = data.active
-      const initial = !cursor
-      cursor = data.cursor
+      // The first successful read after a switch catches up on data only.
+      // Never let a missed preview or a task from that batch take focus.
+      const allowOpen = !initial && !data.reset
+      ch.cursor = data.cursor
       let dirty = ended || data.reset || (initial && active)
+      initial = false
+      if (data.reset) {
+        // A host restart or a history gap may have lost a completion. A
+        // snapshot cannot correct progress for tasks outside the journal.
+        for (const [key, ev] of ch.live) {
+          if (phaseOf(ev) === 'active') ch.live.delete(key)
+        }
+        emitData(ch, { tasks: ch.data.tasks.filter(row => row.journal || phaseOf(row) !== 'active') })
+      }
       for (const event of data.events as MeshyEvent[]) {
-        receive(ch, event)
+        receive(ch, event, allowOpen)
         if (event.type === 'asset' || event.type === 'model') dirty = true
         if (event.type === 'task' && (TERMINAL.has(event.status.toUpperCase()) || !active)) dirty = true
       }
