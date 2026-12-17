@@ -242,7 +242,7 @@ test('switch and unload stop checks while work continues, and never replay old o
   await f.jobs[0].done
 })
 
-test('cursor reads filter routes, signal gaps and count overlapping inline calls', async t => {
+test('cursor reads filter routes, signal gaps and count overlapping inline calls', { timeout: 5000 }, async t => {
   const f = await fixture(t, false)
   const route = f.host.routes.find(([path]) => path === '/api/meshy.tasks')[2]
   const read = async (after = '') => (await route(new Request('http://host/api/meshy.tasks?session=s&changes=' + after))).json()
@@ -250,12 +250,17 @@ test('cursor reads filter routes, signal gaps and count overlapping inline calls
   const calls = ['a', 'b'].map(callId => f.host.service.run({
     agent: f.agent, callId, args: ['tasks', 'stream', '0190aaaa-bbbb-cccc-dddd-eeeeeeeeeeee'],
   }))
+  t.after(() => {
+    for (const run of f.runs) run.resolve({ ok: true })
+  })
   await until(() => f.runs.length === 2, 'inline calls started')
+  assert.equal((await read(cursor)).active, true)
+  // The title lookups can finish in either order, so either call can reach the CLI first.
   f.runs[0].resolve({ ok: true })
-  await calls[0]
+  await Promise.race(calls)
   assert.equal((await read(cursor)).active, true)
   f.runs[1].resolve({ ok: true })
-  await calls[1]
+  await Promise.all(calls)
   await f.host.service.models.announce(f.agent.session.header.cwd, 'model.glb')
   const batch = await read(cursor)
   assert.equal(batch.active, false)
