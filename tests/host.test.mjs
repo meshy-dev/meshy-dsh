@@ -1225,6 +1225,28 @@ test("host: strict Cordis proxy throws on un-injected direct property access and
   );
 });
 
+test("host: releasing the connection closes open event responses before the browser disconnects", async () => {
+  const cleanups = [];
+  let stream;
+  const ctx = {
+    // Only activate connection effects. No session refresh for this route test.
+    effect: (fn, label) => { if (label !== "meshy-dsh: session refresh") cleanups.push(fn()); },
+    inject: ([key], fn) => { if (key === "connection") fn(ctx); },
+    connection: { fetch: { register(route) {
+      if (route.path === "/api/meshy.events") stream = route.fetch;
+      return () => {};
+    } } },
+  };
+  apply(ctx);
+  const request = new Request("http://host/api/meshy.events?session=s");
+  const reader = (await stream(request)).body.getReader();
+  await reader.read();
+  for (const cleanup of cleanups.reverse()) cleanup();
+  const end = await Promise.race([reader.read(), new Promise(resolve => setTimeout(resolve, 200))]);
+  await reader.cancel();
+  assert.equal(end?.done, true);
+});
+
 test("host: unloading the plugin stops its session read and its sign-in, and nothing starts one afterwards", async () => {
   const cleanups = [];
   const ctx = { effect: (execute) => { cleanups.push(execute()); }, provide: () => {}, inject: () => {} };

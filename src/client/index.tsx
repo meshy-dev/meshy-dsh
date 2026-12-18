@@ -3,7 +3,7 @@
 // command, the cards of the three Meshy tools, and the `meshyUi` service. The UI only shows and
 // hands off: every generation is the agent's, started from a request put in the composer.
 import {
-  ensureStyles, MeshyGlyph, MeshyIcon, mountedSession, onSessionEvents, openMeshyPage, openStudio,
+  ensureStyles, MeshyGlyph, MeshyIcon, mountedSession, checkSession, followSession, openMeshyPage, openStudio,
   readPlugin, setOpenBundle, setSelectPanel, setSidebarRight, setStartSession, setWorkspaceFiles,
   GLB_ID, PAGE_ID, TASKS_ID, TASKS_KIND, UPDATE_POLL_MS,
   type SidebarRight, type StudioTarget, type WorkspaceFiles,
@@ -37,6 +37,13 @@ type Ctx = {
   documentPreviews: { register(definition: object): () => void }
   sidebarRightTabs: { register(definition: object): () => void }
   sidebarRight: SidebarRight
+  jobs: {
+    watchRows(sessionId: string): () => void
+    state: {
+      getSnapshot(): { rows: Record<string, readonly { kind: string; id: string; status: string }[]> }
+      subscribe(fn: () => void): () => void
+    }
+  }
   remote: { workspaceFiles: WorkspaceFiles }
   pluginNavigation: { openBundle(packageName: string): void }
   layout: { selectPanel(id: string): void }
@@ -45,11 +52,7 @@ type Ctx = {
   provide?(serviceName: string, value: unknown): void
 }
 
-/**
- * Keep the on-screen Session's Meshy event stream open, so the first Meshy task of a page load
- * (from a tool or from the CLI in a shell) opens the Studio even before any Meshy card mounts.
- */
-function followMountedSession(sidebarRight: SidebarRight): () => void {
+function followMountedSession(sidebarRight: SidebarRight, watch = followSession): () => void {
   const mounted = sidebarRight.mounted
   if (!mounted) return () => {}
   let current: string | undefined
@@ -59,7 +62,7 @@ function followMountedSession(sidebarRight: SidebarRight): () => void {
     if (next === current) return
     release()
     current = next
-    release = next ? onSessionEvents(next, () => {}) : () => {}
+    release = next ? watch(next) : () => {}
   }
   const unsubscribe = mounted.subscribe(follow)
   follow()
@@ -258,6 +261,26 @@ export function apply(ctx: Ctx) {
       'meshy-dsh: sidebar tab title',
     )
     c.effect(() => followMountedSession(c.sidebarRight), 'meshy-dsh: follow the on-screen session')
+  })
+
+  // Reuse the optional dsh roster. It coalesces short jobs and omits inline
+  // calls, so use it only as a wake-up, never as the source of task events.
+  ctx.inject(['jobs', 'sidebarRight'], (c) => {
+    const { jobs, sidebarRight } = c
+    if (!jobs.watchRows || !jobs.state?.subscribe || !jobs.state.getSnapshot) return
+    c.effect(() => followMountedSession(sidebarRight, sessionId => {
+      const release = jobs.watchRows(sessionId)
+      let previous = ''
+      const update = () => {
+        const rows = jobs.state.getSnapshot().rows[sessionId] ?? []
+        const current = rows.filter(row => row.kind === 'meshy').map(row => row.id + ':' + row.status).join(',')
+        if (current !== previous) checkSession(sessionId)
+        previous = current
+      }
+      const unsubscribe = jobs.state.subscribe(update)
+      update()
+      return () => { unsubscribe(); release() }
+    }), 'meshy-dsh: observe background jobs')
   })
 
   // Cards for the three Meshy tools

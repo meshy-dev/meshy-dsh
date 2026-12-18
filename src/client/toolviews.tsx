@@ -2,13 +2,13 @@
 // `result.meta` (presentation only). A `meshy` run that makes something (a task or saved files)
 // gets a result card, kept live from the session's task stream while it runs in the background;
 // any other command is one row showing the command and the CLI's JSON envelope.
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   Button, DisclosureRow, StateDot, TextShimmer, Toast, Tooltip, writeClipboard,
   IconCheckOutlineRegular, IconCopyOutlineRegular, IconInspectOutlineRegular,
   IconRightUpOutlineRegular, IconWarningOutlineRegular,
 } from '@deepseek-ai/dsh-client-ui-primitives'
-import { insertPrompt, MeshyGlyph, openStudio, useTask, useWorkspaceImage } from './common.tsx'
+import { checkSession, insertPrompt, MeshyGlyph, openStudio, useTask, useWorkspaceImage } from './common.tsx'
 import { detectLocale, type T } from './locales.ts'
 import {
   actionPrompt, agoText, cardOf, displayPath, kindOf, phaseOf, titleOf,
@@ -429,6 +429,10 @@ export function MeshyToolView(props: MeshyToolViewProps) {
   const draftEmpty = props.useInput ? props.useInput((s) => !s.draft.trim()) : undefined
   // Hooks run on every render, whatever the card turns out to be.
   const live = useTask(sessionId, toolName === 'meshy' ? callId : null, null)
+
+  useEffect(() => {
+    if (toolName !== 'meshy_sign_in') checkSession(sessionId)
+  }, [sessionId, toolName, callId, phase])
 
   if (phase === 'preparing') {
     return (

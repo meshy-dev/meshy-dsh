@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.6.1] - 2026-12-17
+
+### Fixed
+
+- Meshy no longer keeps a browser event stream open in idle or busy chats. This lets Desktop
+  finish waiting for plugin requests during an update. The Studio and cards share short checks
+  for progress and saved files. An open request from another plugin in an idle chat can take
+  up to one check interval (five seconds) to appear.
+- Switching chats stops the previous chat's checks. Unloading the plugin closes any event
+  streams still open from an older client.
+
 ## [0.6.0] - 2026-12-14
 
 ### Changed
