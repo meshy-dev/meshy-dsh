@@ -374,13 +374,17 @@ test('showcase: each work keeps its files in its own folder, and the host fetche
     assert.ok(dir, `${w.id}: its still is its folder's cover.webp`)
     if (w.video) assert.equal(w.video, `meshy-connectors/dsh/works/${dir}/demo.mp4`, `${w.id}: its turntable sits beside it`)
     // A work's preview ends on its model, or else on its film as delivered.
-    assert.equal(w.film, w.model ? '' : `meshy-connectors/dsh/works/${dir}/demo-hd.mp4`, `${w.id}: a film exactly when there is no model`)
-    assert.equal(WORK_MODELS.get(w.id), w.model ? dir : undefined, `${w.id}: the host knows its model folder only when it has one`)
-    if (w.model) assert.equal(workModelUrl(w.id, 'cn'), `https://cdn.meshy.cn/meshy-connectors/dsh/works/${dir}/model-full.glb`)
+    assert.equal(w.film, w.models.length ? '' : `meshy-connectors/dsh/works/${dir}/demo-hd.mp4`, `${w.id}: a film exactly when there is no model`)
+    const host = WORK_MODELS.get(w.id)
+    if (w.models.length) {
+      assert.equal(host?.dir, dir, `${w.id}: the host knows its model folder`)
+      assert.deepEqual([...host.models.keys()], w.models.map((m) => m.id), `${w.id}: the host knows the same models, in the same order`)
+      for (const m of w.models) assert.match(workModelUrl(w.id, 'cn', m.id), new RegExp(`^https://cdn\\.meshy\\.cn/meshy-connectors/dsh/works/${dir}/model-[a-z0-9-]+\\.glb$`))
+    } else assert.equal(host, undefined, `${w.id}: the host knows no model for a work shown by its film`)
     assert.equal(WORK_FILMS.get(w.id), w.film ? dir : undefined, `${w.id}: the host knows its film folder only when it has one`)
     if (w.film) assert.equal(workFilmUrl(w.id, 'global'), `https://cdn.meshy.ai/${w.film}`)
   }
-  assert.equal(WORK_MODELS.size, WORKS.filter((w) => w.model).length, 'no model the page does not show')
+  assert.equal(WORK_MODELS.size, WORKS.filter((w) => w.models.length).length, 'no model the page does not show')
   assert.equal(WORK_FILMS.size, WORKS.filter((w) => w.film).length, 'no film the page does not show')
 })
 
@@ -396,11 +400,172 @@ test('showcase: two parts told apart by the data, models then films, together al
   const { WORKS, WORK_GROUPS } = await import('../src/client/home.ts')
   const [models, videos] = WORK_GROUPS
   assert.deepEqual(WORK_GROUPS.map((g) => g.id), ['models', 'videos'])
-  assert.ok(models.works.every((w) => w.model) && videos.works.every((w) => !w.model))
-  assert.deepEqual([...models.works.map((w) => w.id)], ['mouseRanger', 'girlKnight', 'poetMerman', 'oldKnight', 'oldWoman', 'gildedOwl', 'jadeDisc'])
+  assert.ok(models.works.every((w) => w.models.length > 0) && videos.works.every((w) => w.models.length === 0))
+  assert.deepEqual([...models.works.map((w) => w.id)], ['mouseRanger', 'girlKnight', 'poetMerman', 'oldWoman', 'gildedOwl', 'jadeDisc'])
   assert.deepEqual([...videos.works.map((w) => w.id)], ['iceQueen', 'ladyM', 'goblinKid', 'detectiveRoom', 'zenCorner'])
   const all = [...models.works, ...videos.works].map((w) => w.id)
   assert.equal(all.length, WORKS.length)
   assert.deepEqual([...all].sort(), WORKS.map((w) => w.id).sort())
   for (const g of WORK_GROUPS) for (const [lang, copy] of [['en', en], ['zh', zh]]) assert.ok(copy[`home.work.group.${g.id}`], `${lang} home.work.group.${g.id}`)
+})
+
+test('showcase: a work with several models opens on its first unless told otherwise; each has its still and its name in both languages', async () => {
+  const { WORKS, firstModel } = await import('../src/client/home.ts')
+  const oldWoman = WORKS.find((w) => w.id === 'oldWoman')
+  // Listed as the four moods are said, and it opens on joy, the first (model-full.glb).
+  assert.deepEqual(oldWoman.models.map((m) => m.id), ['xi', 'nu', 'ai', 'le'])
+  assert.equal(firstModel(oldWoman), 'xi')
+  for (const w of WORKS) {
+    const ids = w.models.map((m) => m.id)
+    if (!ids.length) { assert.equal(firstModel(w), undefined, `${w.id}: no model to open on`); continue }
+    assert.ok(ids.includes(firstModel(w)), `${w.id}: it opens on one of its own models`)
+    if (ids.length === 1) { assert.deepEqual(ids, ['full'], `${w.id}: a single model is the folder's model-full.glb`); continue }
+    const dir = /works\/([a-z0-9-]+)\//.exec(w.image)[1]
+    for (const [lang, copy] of [['en', en], ['zh', zh]]) {
+      assert.ok(copy[`home.work.${w.id}.models`], `${lang} home.work.${w.id}.models`)
+      for (const m of w.models) assert.ok(copy[`home.work.${w.id}.model.${m.id}`], `${lang} home.work.${w.id}.model.${m.id}`)
+    }
+    for (const m of w.models) assert.match(m.thumb, new RegExp(`^meshy-connectors/dsh/works/${dir}/result-\\d{2}\\.webp$`), `${w.id}/${m.id}: its still sits beside it`)
+  }
+})
+
+test("showcase: a model's card names no video and shows no player control; a film's card keeps both", async () => {
+  const { readFileSync } = await import('node:fs')
+  const src = readFileSync(new URL('../src/client/studio-page.tsx', import.meta.url), 'utf8')
+  assert.match(src, /const control = !!video && !hasModel/)
+  assert.match(src, /\{control && \(\s*<span className="meshy-work-play"/)
+  assert.ok(en['home.work.withModel'] && zh['home.work.withModel'])
+  assert.doesNotMatch(en['home.work.withModel'], /video/i)
+  assert.doesNotMatch(zh['home.work.withModel'], /视频/)
+})
+
+test("showcase: the old woman's moods are ordered once: the buttons and the description name them alike, in the same order", async () => {
+  const { WORKS, listModels } = await import('../src/client/home.ts')
+  const oldWoman = WORKS.find((w) => w.id === 'oldWoman')
+  const fill = (copy) => (key, params = {}) => copy[key].replace(/\{(\w+)\}/g, (_, k) => String(params[k]))
+  for (const [lang, copy, list, body] of [
+    ['zh', zh, '喜、怒、哀、乐', '同一位老人的喜、怒、哀、乐四种表情，每种一个 Meshy 7 模型。'],
+    ['en', en, 'joy, anger, sorrow and delight', 'One old woman in joy, anger, sorrow and delight, each a Meshy 7 model.'],
+  ]) {
+    const t = fill(copy)
+    const buttons = oldWoman.models.map((m) => t(`home.work.oldWoman.model.${m.id}`))
+    assert.equal(listModels(oldWoman, t), list, lang)
+    assert.equal(t('home.work.oldWoman.body', { models: listModels(oldWoman, t) }), body, lang)
+    // The copy itself names no mood: the order comes only from WORKS.
+    for (const name of buttons) assert.ok(!copy['home.work.oldWoman.body'].includes(name), `${lang}: ${name} is not written into the description`)
+    const at = buttons.map((name) => body.indexOf(name))
+    assert.deepEqual([...at].sort((a, b) => a - b), at, `${lang}: the description lists them in the buttons' order`)
+  }
+})
+
+test('showcase: the mood buttons show only their stills; each is named, and its tooltip says so, from the same list', async () => {
+  const { readFileSync } = await import('node:fs')
+  const src = readFileSync(new URL('../src/client/studio-page.tsx', import.meta.url), 'utf8')
+  const picker = src.slice(src.indexOf('function ModelPicker'), src.indexOf('\n}\n', src.indexOf('function ModelPicker')))
+  assert.match(picker, /const word = t\(`home\.work\.\$\{work\}\.model\.\$\{m\.id\}`\)/)
+  assert.match(picker, /aria-label=\{name\} title=\{name\}/)
+  assert.doesNotMatch(picker, /<span>/, 'no words beside the stills')
+})
+
+test('showcase models: the shown one comes down first, the rest one at a time in order; a pick jumps the queue; closing cancels all', async () => {
+  const { createModelQueue } = await import('../src/client/model-queue.ts')
+  const runs = []
+  const states = {}
+  // How many are coming down at once, counted as the downloads start and end.
+  let active = 0
+  let most = 0
+  const queue = createModelQueue({
+    ids: ['xi', 'nu', 'ai', 'le'],
+    first: 'xi',
+    load: (id, signal, report) => new Promise((resolve, reject) => {
+      most = Math.max(most, ++active)
+      let ended = false
+      const end = (fn) => (value) => { if (!ended) { ended = true; active-- } fn(value) }
+      runs.push({ id, signal, resolve: end(resolve), reject: end(reject), report })
+      signal.addEventListener('abort', () => end(reject)(new DOMException('aborted', 'AbortError')))
+    }),
+    onChange: (id, state) => { states[id] = state },
+  })
+  const settle = () => new Promise((r) => setTimeout(r, 0))
+  const order = () => runs.map((r) => r.id)
+  const status = () => Object.fromEntries(Object.entries(states).map(([id, s]) => [id, s.status]))
+
+  // The shown one alone first: the others wait, so they do not slow it down.
+  assert.deepEqual(order(), ['xi'])
+  assert.deepEqual(status(), { xi: 'loading', nu: 'queued', ai: 'queued', le: 'queued' })
+  runs[0].report.progress(28, 135)
+  assert.deepEqual(states.xi.progress, [28, 135])
+  runs[0].report.preparing()
+  assert.equal(states.xi.preparing, true)
+  runs[0].resolve()
+  await settle()
+  // Then the rest, in their order, one at a time.
+  assert.equal(states.xi.status, 'ready')
+  assert.deepEqual(order(), ['xi', 'nu'])
+
+  // Picking one still waiting: it goes first, and the one coming down is cancelled to wait right behind it.
+  queue.want('le')
+  await settle()
+  assert.equal(runs[1].signal.aborted, true, 'the background download is cancelled')
+  assert.equal(states.nu.status, 'queued')
+  assert.deepEqual(order(), ['xi', 'nu', 'le'])
+  assert.equal(states.le.status, 'loading')
+  // A ready one, or the one coming down, changes nothing.
+  queue.want('xi')
+  queue.want('le')
+  assert.equal(runs.length, 3)
+  runs[2].resolve()
+  await settle()
+  assert.deepEqual(order(), ['xi', 'nu', 'le', 'nu'], 'the one put back comes next')
+
+  // A failure does not stop the others; a retry goes first.
+  runs[3].reject(new Error('HTTP 502'))
+  await settle()
+  assert.equal(states.nu.status, 'failed')
+  assert.deepEqual(order().at(-1), 'ai')
+  queue.retry('nu')
+  await settle()
+  assert.equal(runs[4].signal.aborted, true)
+  assert.deepEqual(order().at(-1), 'nu')
+
+  // Closing: the one coming down is cancelled, nothing more starts, and a late answer changes nothing.
+  queue.close()
+  await settle()
+  assert.equal(runs[5].signal.aborted, true)
+  assert.equal(runs.length, 6)
+  runs[5].resolve()
+  await settle()
+  assert.equal(states.nu.status, 'loading')
+  assert.equal(states.ai.status, 'queued')
+  // At no time were two coming down at once, and none is left running.
+  assert.equal(most, 1)
+  assert.equal(active, 0)
+})
+
+test('showcase models: a single model loads alone as before, and one put back never turns ready late', async () => {
+  const { createModelQueue } = await import('../src/client/model-queue.ts')
+  const runs = []
+  const seen = []
+  const queue = createModelQueue({
+    ids: ['full'], first: 'full',
+    load: (id, signal) => new Promise((resolve) => runs.push({ id, signal, resolve })),
+    onChange: (id, state) => seen.push(`${id}:${state.status}`),
+  })
+  assert.deepEqual(seen, ['full:queued', 'full:loading'])
+  runs[0].resolve()
+  await new Promise((r) => setTimeout(r, 0))
+  assert.deepEqual(seen, ['full:queued', 'full:loading', 'full:ready'])
+  queue.close()
+
+  const late = []
+  const two = createModelQueue({
+    ids: ['a', 'b'], first: 'a',
+    load: (id, signal) => new Promise((resolve) => late.push({ id, signal, resolve })),
+    onChange: (id, state) => seen.push(`${id}:${state.status}`),
+  })
+  two.want('b')
+  late[0].resolve()
+  await new Promise((r) => setTimeout(r, 0))
+  assert.ok(!seen.includes('a:ready'), 'a put back does not turn ready when its old download answers')
+  two.close()
 })

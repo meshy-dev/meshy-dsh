@@ -275,8 +275,8 @@ export type ModelSource =
   | { kind: 'address'; address: string }
   | { kind: 'file'; sessionId: string; file: string }
   | { kind: 'task'; resource: string; taskId: string; variant?: string }
-  /** A Showcase work's model, from the site's CDN through the host; never kept once its preview closes. */
-  | { kind: 'work'; work: string; site: Site }
+  /** One of a Showcase work's models by its id (home.ts WorkModel), from the site's CDN through the host; never kept: switching to another or closing the preview lets it go. */
+  | { kind: 'work'; work: string; model: string; site: Site }
   /** A Showcase work's film, the same way (`/api/meshy.film`); taken whole, never kept. */
   | { kind: 'film'; work: string; site: Site }
 
@@ -309,7 +309,9 @@ export async function fetchModelBytes(
   }
   const query = source.kind === 'file'
     ? `session=${encodeURIComponent(source.sessionId)}&file=${encodeURIComponent(source.file)}`
-    : source.kind === 'work' || source.kind === 'film'
+    : source.kind === 'work'
+      ? `work=${encodeURIComponent(source.work)}&variant=${encodeURIComponent(source.model)}&site=${source.site}`
+    : source.kind === 'film'
       ? `work=${encodeURIComponent(source.work)}&site=${source.site}`
       : `resource=${encodeURIComponent(source.resource)}&task=${encodeURIComponent(source.taskId)}${source.variant ? `&variant=${encodeURIComponent(source.variant)}` : ''}`
   const res = await fetch(`api/${source.kind === 'film' ? 'meshy.film' : 'meshy.model'}?${query}`, { cache: 'no-store', signal })
@@ -1082,6 +1084,8 @@ body[data-ds-dark-theme] .meshy-root .meshy-slider{--meshy-slider-on:var(--meshy
 .meshy-work-preview-media{position:relative;display:flex;align-items:center;justify-content:center;aspect-ratio:16/9;max-height:calc(100dvh - 220px);background:#111318;color:rgba(255,255,255,.35)}
 .meshy-video :is(.meshy-work-backdrop>:is(img,video),.meshy-work-film){position:absolute;inset:0;width:100%;height:100%;max-height:none;object-fit:contain;border-radius:0;background:none;box-shadow:none}
 .meshy-work-model{position:absolute;inset:0;cursor:grab;touch-action:none}
+/* A work's other models, ready or coming, wait unseen under the shown one (and out of the pointer's way). */
+.meshy-work-model[data-hidden]{visibility:hidden}
 .meshy-work-backdrop{position:absolute;inset:0;pointer-events:none;transition:opacity .3s}
 .meshy-work-backdrop[data-gone]{opacity:0}
 /* The film's loading overlay, fading out as the film takes over. */
@@ -1096,6 +1100,22 @@ body[data-ds-dark-theme] .meshy-root .meshy-slider{--meshy-slider-on:var(--meshy
 .meshy-work-preview-media .meshy-overlay .meshy-muted{color:rgba(255,255,255,.66)}
 .meshy-work-preview-media .meshy-progress{background:rgba(255,255,255,.2)}
 .meshy-work-preview-media .meshy-progress>span{background:#fff}
+/*
+ * The row to switch a work's models, along the bottom of its preview over the model, centred: each one's still only,
+ * in a pill like the cards' play control. The others dimmed, the shown one at full light and ringed in white.
+ * Its own box only, so the model turns everywhere else.
+ */
+.meshy-model-picker{position:absolute;left:50%;bottom:12px;display:flex;gap:6px;max-width:calc(100% - 24px);padding:6px;border-radius:12px;background:rgba(18,20,32,.6);backdrop-filter:blur(12px);transform:translateX(-50%)}
+.meshy-model-picker button{appearance:none;position:relative;display:block;flex:none;margin:0;padding:0;border:0;border-radius:8px;background:none;cursor:pointer}
+.meshy-model-picker img{display:block;width:40px;height:40px;border-radius:8px;object-fit:cover;opacity:.55;box-shadow:inset 0 0 0 1px rgba(255,255,255,.12);transition:opacity .15s,box-shadow .15s}
+.meshy-model-picker button:hover img{opacity:.85}
+.meshy-model-picker button[aria-pressed=true] img{opacity:1;box-shadow:0 0 0 2px #fff}
+.meshy-model-picker button:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color);outline-offset:3px}
+/* Where each model stands: in colour once ready, grey until then; a bar filling as it comes down, a clock while it waits, "!" if it failed. */
+.meshy-model-picker button:not([data-status=ready]) img{filter:grayscale(1)}
+.meshy-model-bar{position:absolute;left:5px;right:5px;bottom:5px;height:3px;border-radius:2px;background:rgba(255,255,255,.3);overflow:hidden;pointer-events:none}
+.meshy-model-bar>span{display:block;height:100%;background:#fff;transform:scaleX(0);transform-origin:left;transition:transform .2s linear}
+.meshy-model-mark{position:absolute;right:-4px;bottom:-4px;display:flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;background:#30333d;color:#fff;font-size:11px;font-weight:700;line-height:1;box-shadow:0 0 0 1.5px rgba(18,20,32,.9);pointer-events:none}
 .meshy-work-preview-text{display:flex;flex-direction:column;gap:6px;padding:16px 20px 20px}
 .meshy-work-preview-text h3{margin:0;font-size:18px;font-weight:600;line-height:26px}
 .meshy-work-preview-text p{margin:0;color:var(--meshy-soft);font-size:14px;line-height:22px}
@@ -1109,7 +1129,7 @@ body[data-ds-dark-theme] .meshy-root .meshy-slider{--meshy-slider-on:var(--meshy
 .meshy-video-close{appearance:none;position:absolute;top:8px;right:8px;z-index:2;display:flex;align-items:center;justify-content:center;width:36px;height:36px;margin:0;padding:0;border:0;border-radius:50%;background:rgba(0,0,0,.6);color:#fff;cursor:pointer}
 .meshy-video-close:hover{background:rgba(0,0,0,.8)}
 /* Full-round shapes stay circles and pills under the host's superellipse corners (its corner-shape.css) */
-.meshy-step-n,.meshy-pill-btn,.meshy-video-close,.meshy-recent-action,.meshy-badge,.meshy-dot,.meshy-progress,.meshy-progress>span,.meshy-skeleton[data-round],.meshy-slider-track,.meshy-slider-thumb,.meshy-tile-badge,.meshy-work-track,.meshy-bar-tabs button[aria-current=page]::after{corner-shape:round}
+.meshy-step-n,.meshy-pill-btn,.meshy-video-close,.meshy-recent-action,.meshy-badge,.meshy-dot,.meshy-progress,.meshy-progress>span,.meshy-skeleton[data-round],.meshy-slider-track,.meshy-slider-thumb,.meshy-tile-badge,.meshy-work-track,.meshy-model-bar,.meshy-model-mark,.meshy-bar-tabs button[aria-current=page]::after{corner-shape:round}
 @container (max-width:767px){.meshy-page-inner{gap:48px;padding:40px 16px}.meshy-h2{font-size:18px;line-height:22px}.meshy-home-hero h2{font-size:26px}.meshy-suggest{justify-content:flex-start}.meshy-suggest>li{flex:0 0 calc(50% - 4px);max-width:none}.meshy-page .meshy-recent{grid-template-columns:repeat(3,minmax(0,1fr))}.meshy-page .meshy-steps,.meshy-page .meshy-tips{grid-template-columns:1fr}.meshy-step{flex-direction:row;gap:16px;padding:16px}.meshy-step-title{font-size:14px;line-height:20px}.meshy-start>img{object-position:70% center}.meshy-start-copy{max-width:none;padding:28px 24px}.meshy-start h2{font-size:24px}.meshy-start p{font-size:14px}.meshy-presets-body{flex-direction:column;align-items:stretch;gap:16px}.meshy-rail{position:static;flex-direction:row;gap:8px;width:auto;overflow-x:auto}.meshy-rail-item{width:auto;border-radius:999px;corner-shape:round}.meshy-preset-cover{width:240px}}
 @container (max-width:639px){.meshy-page .meshy-recent{grid-template-columns:repeat(2,minmax(0,1fr))}.meshy-preset{flex-direction:column}.meshy-preset-cover{width:100%;aspect-ratio:16/10}.meshy-preset-text{padding:4px 0}.meshy-video-layer{padding:16px}.meshy-video video{max-height:calc(100dvh - 32px)}}
 /* The Meshy page's header, after the DrawAI plugin's: the logo and name, the tabs in the middle, the account at the right. */

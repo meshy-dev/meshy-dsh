@@ -9,8 +9,9 @@
   The credits pill opens pricing on your own Meshy site (meshy.ai or meshy.cn). The avatar menu
   holds your profile, plugin info, a GitHub star, About us and sign out. The labelled account
   card stays in Settings → Meshy.
-- Showcase shows Meshy's best work in two groups: Meshy models, which open as 3D, and rendered
-  model videos. A card plays the work's turntable while the pointer is on it. Opening a work
+- Showcase shows Meshy's best work in two groups: Meshy models, which open as 3D, and model
+  renders, which play as video. A work with several models opens on its first and loads the rest
+  one at a time, so switching between them is instant once they are in. Closing frees them all. A card plays the work's turntable while the pointer is on it. Opening a work
   plays the turntable in the background and loads the full 3D model, with the same progress as
   the Studio preview. A work without a model plays an HD video instead.
   The pictures and videos come from Meshy's CDN. The plugin host fetches the models and HD

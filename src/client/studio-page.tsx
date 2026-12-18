@@ -1,6 +1,6 @@
 // Settings -> Meshy and Plugins -> Meshy (account and sign-in), and the left-sidebar Meshy page:
 // the account, then examples that start a session and recent generations on the account.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import {
   Button, ImageLightbox, Modal, SegmentedControl, StateDot, TextShimmer, Tooltip, writeClipboard,
   IconCheckOutlineRegular, IconCopyOutlineRegular, IconNewChatOutlineRegular, IconRefreshOutlineRegular,
@@ -18,11 +18,12 @@ import { handOffToNewSession, NoticeToast, pickImages } from './handoff.tsx'
 import { readForSignIn } from './sign-in-reads.ts'
 import { HomeIcon } from './home-icons.tsx'
 import {
-  filterPresets, introVideoUrl, mediaUrl, useCaseRequest, workMediaUrl,
+  filterPresets, firstModel, introVideoUrl, listModels, mediaUrl, useCaseRequest, workMediaUrl,
   BANNER_ART, NEW_ACCOUNT_CREDITS, NEW_ACCOUNT_MODELS, PRESET_FILTERS, PRESETS, SUGGESTIONS, WORK_GROUPS, WORKS,
-  type PresetFilter, type PresetId, type SuggestionId,
+  type PresetFilter, type PresetId, type SuggestionId, type WorkModel as WorkModelChoice,
 } from './home.ts'
 import { detectLocale, type T } from './locales.ts'
+import { createModelQueue, type ModelQueue, type ModelState } from './model-queue.ts'
 import { StageViewer, ViewerFailed, ViewerLoading, viewerError } from './stage.tsx'
 import type { Viewer } from './viewer.ts'
 import { actionPrompt, kindOf, phaseOf, resourceLabel, titleOf, type LibraryItem } from './workbench.ts'
@@ -1357,11 +1358,16 @@ function useVideoLength(src: string | null): number | undefined {
   return length
 }
 
-/** One work: only its still, and the turntable over it while the pointer is on it. */
+/**
+ * One work: only its still, and the turntable over it while the pointer is on it. A work with a model shows no
+ * player control (it is not a video to watch, its preview turns the model); a film's card keeps DrawAI's.
+ */
 function WorkCard({ t, site, work, onOpen }: { t: T; site: Site; work: ShowcaseWork; onOpen(): void }) {
   const title = t(`home.work.${work.id}.title`)
   const video = workMediaUrl(site, work.video)
-  const length = useVideoLength(video)
+  const hasModel = work.models.length > 0
+  const control = !!video && !hasModel
+  const length = useVideoLength(control ? video : null)
   const [playing, setPlaying] = useState(false)
   const videoRef = useRef<HTMLVideoElement>(null)
   const fillRef = useRef<HTMLSpanElement>(null)
@@ -1369,7 +1375,7 @@ function WorkCard({ t, site, work, onOpen }: { t: T; site: Site; work: ShowcaseW
   const [elapsed, setElapsed] = useState('0:00')
   // While it plays, the bar follows every frame.
   useEffect(() => {
-    if (!playing) return
+    if (!playing || !control) return
     let frame = 0
     const tick = () => {
       const v = videoRef.current
@@ -1385,13 +1391,13 @@ function WorkCard({ t, site, work, onOpen }: { t: T; site: Site; work: ShowcaseW
       if (fillRef.current) fillRef.current.style.transform = ''
       setElapsed('0:00')
     }
-  }, [playing])
+  }, [playing, control])
   return (
     <li>
       <button
         type="button"
         className="meshy-work-open"
-        aria-label={video ? t('home.work.withTurntable', { title }) : title}
+        aria-label={hasModel ? t('home.work.withModel', { title }) : video ? t('home.work.withTurntable', { title }) : title}
         onClick={() => {
           setPlaying(false)
           onOpen()
@@ -1409,9 +1415,9 @@ function WorkCard({ t, site, work, onOpen }: { t: T; site: Site; work: ShowcaseW
             One control in the corner. At rest, DrawAI's card mark: play and the turntable's length (held hidden
             until the length is read). On hover play turns to pause, the bar opens between them and pushes the
             length to the right end, where it becomes "0:00 / 0:06"; leaving folds it back. The card's name says
-            it has a turntable.
+            it has a turntable. A model's card has none.
           */}
-          {video && (
+          {control && (
             <span className="meshy-work-play" data-on={playing ? '' : undefined} aria-hidden="true">
               <span className="meshy-work-pill">
                 <span className="meshy-work-mark"><PlayMark name="play" /><PlayMark name="pause" /></span>
@@ -1436,24 +1442,84 @@ function WorkCard({ t, site, work, onOpen }: { t: T; site: Site; work: ShowcaseW
   )
 }
 
-/** A work opened large: its model to turn, else its turntable looping, else its still, with what it is and how it was made. */
+/**
+ * A work opened large: its model to turn, else its turntable looping, else its still, with what it is and how it was
+ * made. A work with several models opens on its first, with a row along the bottom to switch; all of them come down
+ * while it is open (WorkModel), and the row shows where each one stands.
+ */
 function WorkPreview({ t, site, work, onClose }: { t: T; site: Site; work: ShowcaseWork; onClose(): void }) {
   const title = t(`home.work.${work.id}.title`)
+  const models: readonly WorkModelChoice[] = work.models
+  const [shown, setShown] = useState(() => firstModel(work))
+  const [states, setStates] = useState<Readonly<Record<string, ModelState>>>({})
+  const onState = useCallback((id: string, state: ModelState) => setStates((all) => ({ ...all, [id]: state })), [])
   return (
     <MediaLayer t={t} label={title} onClose={onClose}>
       <div className="meshy-work-preview">
         <div className="meshy-work-preview-media">
-          {work.model ? <WorkModel t={t} site={site} work={work} title={title} />
+          {shown ? <WorkModel t={t} site={site} work={work} shown={shown} states={states} onState={onState} title={title} />
             : work.film ? <WorkFilm t={t} site={site} work={work} title={title} />
             : <WorkBackdrop site={site} work={work} title={title} />}
+          {shown && models.length > 1 && (
+            <ModelPicker t={t} site={site} work={work.id} models={models} states={states} picked={shown} onPick={setShown} />
+          )}
         </div>
         <div className="meshy-work-preview-text">
           <h3>{title}</h3>
-          <p>{t(`home.work.${work.id}.body`)}</p>
+          <p>{t(`home.work.${work.id}.body`, { models: listModels(work, t) })}</p>
           {/* The tags are off for now; to show them again, put back a .meshy-work-tags row of work.tags as .meshy-tag chips here. */}
         </div>
       </div>
     </MediaLayer>
+  )
+}
+
+/** A small clock: a model waiting its turn to come down. */
+function WaitMark() {
+  return (
+    <svg width={10} height={10} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7v5l3 2" />
+    </svg>
+  )
+}
+
+/**
+ * The row to switch between a work's models, along the bottom of its preview: each model's still only (its name is
+ * its accessible name and tooltip), the shown one ringed. Where each one stands shows on its still: in colour once it
+ * is ready; grey with a bar filling while it comes down; grey with a clock while it waits; grey with "!" if it
+ * failed (and said to screen readers). It stays above the loading overlay (later in the media box), so a model can
+ * be switched while one loads.
+ */
+function ModelPicker({ t, site, work, models, states, picked, onPick }: {
+  t: T; site: Site; work: string; models: readonly WorkModelChoice[]; states: Readonly<Record<string, ModelState>>
+  picked: string; onPick(id: string): void
+}) {
+  const uid = useId()
+  return (
+    <div className="meshy-model-picker" role="group" aria-label={t(`home.work.${work}.models`)}>
+      {models.map((m) => {
+        const thumb = m.thumb ? workMediaUrl(site, m.thumb) : null
+        // Its name, the word the description uses, is for screen readers and the tooltip only; capitalised there ("Joy").
+        const word = t(`home.work.${work}.model.${m.id}`)
+        const name = word.charAt(0).toLocaleUpperCase() + word.slice(1)
+        const state = states[m.id] ?? { status: 'queued' }
+        const share = state.status === 'loading' && state.progress && state.progress[1] > 0 ? Math.min(1, state.progress[0] / state.progress[1]) : 0
+        const note = state.status === 'loading' ? t('home.work.modelLoading', { percent: Math.round(share * 100) }) : t(`home.work.model.${state.status}`)
+        return (
+          <button
+            key={m.id} type="button" aria-pressed={m.id === picked} aria-label={name} title={name} aria-describedby={`${uid}-${m.id}`}
+            data-status={state.status} onClick={() => onPick(m.id)}
+          >
+            {thumb && <img src={thumb} alt="" draggable={false} />}
+            {state.status === 'loading' && <span className="meshy-model-bar" aria-hidden="true"><span style={{ transform: `scaleX(${share})` }} /></span>}
+            {state.status === 'queued' && <span className="meshy-model-mark" aria-hidden="true"><WaitMark /></span>}
+            {state.status === 'failed' && <span className="meshy-model-mark" aria-hidden="true">!</span>}
+            <span id={`${uid}-${m.id}`} className="meshy-sr-only">{note}</span>
+          </button>
+        )
+      })}
+    </div>
   )
 }
 
@@ -1556,55 +1622,80 @@ function WorkFilm({ t, site, work, title }: { t: T; site: Site; work: ShowcaseWo
 }
 
 /**
- * A work's model, turning slowly and by dragging. Until it is drawn its turntable plays behind the 3D
- * preview's own loading and failure overlays (stage.tsx), dimmed so they read; then the turntable fades
- * out over the model.
+ * A work's models, turning slowly and by dragging, each in its own 3D view over the others: only the shown one is
+ * visible and turning, the others wait where they stopped. They come down one at a time while the preview is open
+ * (model-queue.ts): the shown one first, then the rest in order, and one picked before its turn jumps the queue; a
+ * ready one shows at once. Until the shown one is drawn its turntable plays behind the 3D preview's own loading and
+ * failure overlays (stage.tsx), dimmed so they read; then the turntable fades out over the model. Closing the preview
+ * cancels the download under way and lets every model go; nothing is kept.
  */
-function WorkModel({ t, site, work, title }: { t: T; site: Site; work: ShowcaseWork; title: string }) {
-  const host = useRef<HTMLDivElement>(null)
-  const [ready, setReady] = useState(false)
-  /** The backdrop has faded out over the model and can go. */
-  const [faded, setFaded] = useState(false)
-  const [error, setError] = useState<string>()
-  const [progress, setProgress] = useState<[number, number]>()
-  const [preparing, setPreparing] = useState(false)
-  const [retry, setRetry] = useState(0)
+function WorkModel({ t, site, work, shown, states, onState, title }: {
+  t: T; site: Site; work: ShowcaseWork; shown: string; states: Readonly<Record<string, ModelState>>
+  onState(id: string, state: ModelState): void; title: string
+}) {
+  const hosts = useRef(new Map<string, HTMLDivElement>())
+  const viewers = useRef(new Map<string, Viewer>())
+  const queue = useRef<ModelQueue | undefined>(undefined)
+  const shownRef = useRef(shown)
+  shownRef.current = shown
   useEffect(() => {
-    const el = host.current
-    if (!el) return
-    const abort = new AbortController()
-    let viewer: Viewer | undefined
-    setReady(false)
-    setFaded(false)
-    setError(undefined)
-    setProgress(undefined)
-    setPreparing(false)
-    fetchModelBytes({ kind: 'work', work: work.id, site }, abort.signal, (read, total) => setProgress([read, total]))
-      .then(async ({ data }) => {
-        if (abort.signal.aborted) return
-        setPreparing(true)
+    const views = viewers.current
+    const loads = createModelQueue({
+      ids: work.models.map((m) => m.id),
+      first: shownRef.current,
+      async load(id, signal, report) {
+        const { data } = await fetchModelBytes({ kind: 'work', work: work.id, model: id, site }, signal, report.progress)
+        signal.throwIfAborted()
+        report.preparing()
         const mod = await loadViewer()
-        const v = await mod.mountViewer(el, data, { autoRotate: true })
-        if (abort.signal.aborted) return v.dispose()
-        viewer = v
-        setReady(true)
-        // Without motion there is no fade to wait for.
-        if (reducedMotion()) setFaded(true)
-      })
-      .catch((err) => {
-        if (!abort.signal.aborted) setError(viewerError(err, t))
-      })
+        const host = hosts.current.get(id)
+        if (!host) throw new Error('no view for this model')
+        const v = await mod.mountViewer(host, data, { autoRotate: shownRef.current === id })
+        if (signal.aborted) {
+          v.dispose()
+          signal.throwIfAborted()
+        }
+        // The shown one may have changed while this one was prepared.
+        v.setView({ autoRotate: shownRef.current === id })
+        views.set(id, v)
+      },
+      onChange: onState,
+    })
+    queue.current = loads
     return () => {
-      abort.abort()
-      viewer?.dispose()
+      loads.close()
+      for (const v of views.values()) v.dispose()
+      views.clear()
+      queue.current = undefined
     }
-  }, [work.id, site, retry])
+  }, [work.id, site, onState])
+  useEffect(() => {
+    queue.current?.want(shown)
+    for (const [id, v] of viewers.current) v.setView({ autoRotate: id === shown })
+  }, [shown])
+  const state = states[shown]
+  const ready = state?.status === 'ready'
+  /** The backdrop has faded out over the shown model and can go. */
+  const [faded, setFaded] = useState(false)
+  // A switch to one not ready yet brings the turntable back behind the loading overlay; without motion there is no fade.
+  useEffect(() => {
+    if (!ready) setFaded(false)
+    else if (reducedMotion()) setFaded(true)
+  }, [shown, ready])
   return (
     <>
-      <div ref={host} className="meshy-work-model" role="img" aria-label={title} />
+      {work.models.map((m) => (
+        <div
+          key={m.id}
+          ref={(el) => { if (el) hosts.current.set(m.id, el); else hosts.current.delete(m.id) }}
+          className="meshy-work-model" data-hidden={m.id === shown ? undefined : ''} role="img" aria-label={title} aria-hidden={m.id === shown ? undefined : true}
+        />
+      ))}
       {!faded && <WorkBackdrop site={site} work={work} title={title} gone={ready} onGone={() => setFaded(true)} />}
-      {!ready && !error && <ViewerLoading t={t} preparing={preparing} progress={progress} />}
-      {error && <ViewerFailed t={t} error={error} onRetry={() => setRetry((n) => n + 1)} />}
+      {!ready && state?.status !== 'failed' && (
+        <ViewerLoading t={t} preparing={state?.status === 'loading' && !!state.preparing} progress={state?.status === 'loading' ? state.progress : undefined} />
+      )}
+      {state?.status === 'failed' && <ViewerFailed t={t} error={viewerError(state.error, t)} onRetry={() => queue.current?.retry(shown)} />}
     </>
   )
 }
