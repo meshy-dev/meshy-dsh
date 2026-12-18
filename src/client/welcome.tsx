@@ -79,19 +79,10 @@ const TOOLS = [
 /** Every plugin: the integrations page. */
 const ALL_TOOLS = '/integrations'
 
-/**
- * A picture from the CDN in a box of its final size: without network the box keeps its colour and the picture stays out.
- * `whole` shows all of it, over a blurred copy that fills the rest of the box in the picture's own colours.
- */
-function Media({ src, className, whole }: { src: string; className: string; whole?: boolean }) {
+/** A picture from the CDN in a box of its final size: without network the box keeps its colour and the picture stays out. */
+function Media({ src, className }: { src: string; className: string }) {
   const [failed, setFailed] = useState(false)
-  const lost = () => setFailed(true)
-  return (
-    <span className={className}>
-      {!failed && whole && <img className="meshy-welcome-blur" src={src} alt="" draggable={false} onError={lost} />}
-      {!failed && <img src={src} alt="" draggable={false} onError={lost} />}
-    </span>
-  )
+  return <span className={className}>{!failed && <img src={src} alt="" draggable={false} onError={() => setFailed(true)} />}</span>
 }
 
 function StarMark() {
@@ -178,7 +169,7 @@ export function WelcomeDialog({ t, site, linkTo, version, signedIn, onDismiss, o
             <div className="meshy-welcome-tries">
               {TRIES.map((item) => (
                 <button key={item.id} type="button" className="meshy-welcome-card" data-kind={item.id} onClick={then(() => onExample(item.preset))}>
-                  <Media className="meshy-welcome-card-media" src={mediaUrl(site, item.media)} whole />
+                  <Media className="meshy-welcome-card-media" src={mediaUrl(site, item.media)} />
                   <span className="meshy-welcome-card-copy">
                     <strong>
                       {t(`welcome.try.${item.id}`)}
@@ -266,15 +257,15 @@ dialog.meshy-welcome{--mw-ink:var(--dsw-alias-label-primary,#18181b);--mw-muted:
 .meshy-welcome .meshy-welcome-card{--mw-hue:#86c51d;display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:0;overflow:hidden;border-radius:14px;background:color-mix(in srgb,var(--mw-hue) 13%,var(--dsw-alias-bg-base,#fff))}
 .meshy-welcome-card[data-kind=games]{--mw-hue:#8b6cf0}
 .meshy-welcome-card[data-kind=print]{--mw-hue:#e8a332}
-.meshy-welcome-card-media{position:relative;display:block;aspect-ratio:16/9;overflow:hidden;background:color-mix(in srgb,var(--mw-hue) 24%,var(--dsw-alias-bg-base,#fff))}
-.meshy-welcome-card-media img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;transition:transform .3s}
-.meshy-welcome-card-media img.meshy-welcome-blur{object-fit:cover;filter:blur(16px) saturate(1.1);transform:scale(1.3);transition:none}
+.meshy-welcome-card-media{position:relative;display:block;aspect-ratio:1/1;overflow:hidden;background:color-mix(in srgb,var(--mw-hue) 24%,var(--dsw-alias-bg-base,#fff))}
+/* The cards' pictures are square, and so is their box: each fills it whole, nothing cut and nothing padded. */
+.meshy-welcome-card-media img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transition:transform .3s}
 .meshy-welcome-card-copy{display:flex;flex-direction:column;gap:2px;padding:9px 12px 11px}
 .meshy-welcome-card strong{display:flex;align-items:center;justify-content:space-between;gap:6px;color:var(--mw-ink);font-size:14px;font-weight:600;line-height:20px}
 .meshy-welcome-card strong svg{color:color-mix(in srgb,var(--mw-hue) 70%,var(--mw-ink))}
 .meshy-welcome-card small{color:var(--mw-muted);font-size:13px;font-weight:400;line-height:20px}
 .meshy-welcome-card:hover{transform:translateY(-2px)}
-.meshy-welcome-card:hover .meshy-welcome-card-media img:not(.meshy-welcome-blur){transform:scale(1.03)}
+.meshy-welcome-card:hover .meshy-welcome-card-media img{transform:scale(1.03)}
 .meshy-welcome-tools{grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
 .meshy-welcome .meshy-welcome-tools a{justify-content:flex-start;gap:10px;min-width:0;padding:9px 10px;border:1px solid var(--mw-edge);border-radius:12px}
 .meshy-welcome-tools a:hover{background:var(--mw-wash)}
@@ -296,7 +287,7 @@ dialog.meshy-welcome{--mw-ink:var(--dsw-alias-label-primary,#18181b);--mw-muted:
 @media (max-width:690px){.meshy-welcome-title h2{font-size:21px}.meshy-welcome-title{gap:8px}.meshy-welcome-title .meshy-logo{width:26px;height:26px}.meshy-welcome-hero{padding:18px 18px 16px}.meshy-welcome-body{padding:14px 18px 16px}.meshy-welcome-hero p{max-width:60%;margin:6px 0 12px;font-size:13px}.meshy-welcome-hero-art{width:62%}.meshy-welcome-foot{padding:10px 18px}.meshy-welcome-card small{font-size:12px;line-height:18px}.meshy-welcome-tries,.meshy-welcome-tools{gap:8px}.meshy-welcome-tries{margin-bottom:16px}}
 @media (max-width:545px){dialog.meshy-welcome{border-radius:18px}.meshy-welcome-tries{grid-template-columns:1fr;margin-bottom:14px}.meshy-welcome .meshy-welcome-card{flex-direction:row;align-items:center}.meshy-welcome-card-media{flex:none;width:104px;align-self:stretch;aspect-ratio:auto}.meshy-welcome-card-copy{flex:1;min-width:0}.meshy-welcome-hero p{max-width:none}.meshy-welcome-hero-art{width:100%;opacity:.35;-webkit-mask-image:none;mask-image:none}}
 @media (max-width:385px){.meshy-welcome .meshy-welcome-more{font-size:12px}.meshy-welcome-title span{display:none}.meshy-welcome .meshy-welcome-star{gap:4px;padding:6px 9px;font-size:12px}}
-@media (prefers-reduced-motion:reduce){.meshy-welcome :is(button,a),.meshy-welcome-card-media img{transition:none}.meshy-welcome :is(button,a):hover,.meshy-welcome-card:hover .meshy-welcome-card-media img:not(.meshy-welcome-blur){transform:none}}
+@media (prefers-reduced-motion:reduce){.meshy-welcome :is(button,a),.meshy-welcome-card-media img{transition:none}.meshy-welcome :is(button,a):hover,.meshy-welcome-card:hover .meshy-welcome-card-media img{transform:none}}
 .meshy-preset{transition:box-shadow .3s}
 .meshy-preset[data-focus]{box-shadow:0 0 0 2px var(--meshy-accent,#beef54)}
 button.meshy-textlink{appearance:none;margin:0;padding:0;border:0;background:none;font:inherit;cursor:pointer}
