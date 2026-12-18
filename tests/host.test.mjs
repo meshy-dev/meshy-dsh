@@ -1348,3 +1348,38 @@ test("host: unloading the plugin stops the status page's version check and the s
     }
   }
 });
+
+test("host: a Showcase model is asked by its work and model ids, one not listed is refused, and switching cancels the download under way", async () => {
+  const model = createHostRuntime({}).routes.find(([p]) => p === "/api/meshy.model")[2];
+  const realFetch = globalThis.fetch;
+  const asked = [];
+  // The CDN answers with a body that keeps coming, as a 140 MB model would.
+  globalThis.fetch = async (url, init) => {
+    asked.push({ url: String(url), signal: init.signal });
+    return new Response(new ReadableStream({ pull: () => new Promise(() => {}) }), { headers: { "content-length": "142078460" } });
+  };
+  try {
+    const ask = (query, signal) => model(new Request(`http://host/api/meshy.model?${query}`, { signal }));
+    for (const query of ["work=oldWoman&variant=sad", "work=oldWoman&variant=__proto__", "work=oldWoman&variant=", "work=gildedOwl&variant=nu", "work=iceQueen&variant=full"]) {
+      assert.equal((await ask(query)).status, 404, query);
+    }
+    assert.deepEqual(asked, [], "nothing is fetched for a model not listed");
+
+    const first = new AbortController();
+    const nu = await ask("work=oldWoman&variant=nu&site=global", first.signal);
+    assert.equal(nu.status, 200);
+    assert.equal(nu.headers.get("x-model-size"), "142078460");
+    // The page switches to another mood: it lets go of the first request, and the host stops that download.
+    first.abort();
+    const ai = await ask("work=oldWoman&variant=ai&site=cn", new AbortController().signal);
+    assert.equal(ai.status, 200);
+    assert.deepEqual(asked.map((a) => a.url), [
+      "https://cdn.meshy.ai/meshy-connectors/dsh/works/old-woman/model-nu.glb",
+      "https://cdn.meshy.cn/meshy-connectors/dsh/works/old-woman/model-ai.glb",
+    ]);
+    assert.equal(asked[0].signal.aborted, true, "the first mood's download is cancelled");
+    assert.equal(asked[1].signal.aborted, false, "the one switched to goes on");
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

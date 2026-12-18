@@ -683,6 +683,21 @@ test("tasks: a Showcase model address comes only from a known work, on the asked
   for (const work of ["iceQueen", "constructor", "__proto__", "../gilded-owl", "gilded-owl", ""]) assert.equal(workModelUrl(work, "global"), null, work);
 });
 
+test("tasks: a Showcase work's other models come only by their listed ids; any other is refused", () => {
+  const W = "meshy-connectors/dsh/works";
+  assert.equal(workModelUrl("oldWoman", "global", "nu"), `https://cdn.meshy.ai/${W}/old-woman/model-nu.glb`);
+  assert.equal(workModelUrl("oldWoman", "cn", "ai"), `https://cdn.meshy.cn/${W}/old-woman/model-ai.glb`);
+  assert.equal(workModelUrl("oldWoman", "global", "le"), `https://cdn.meshy.ai/${W}/old-woman/model-le.glb`);
+  assert.equal(workModelUrl("oldWoman", "global", "xi"), `https://cdn.meshy.ai/${W}/old-woman/model-full.glb`);
+  // None named: the work's first.
+  assert.equal(workModelUrl("oldWoman", "global"), `https://cdn.meshy.ai/${W}/old-woman/model-full.glb`);
+  assert.equal(workModelUrl("goblinKid", "global", "full"), null, "the goblin kid is shown by its film");
+  for (const variant of ["", "NU", "model-nu.glb", "../model-nu", "constructor", "__proto__", "toString", "hasOwnProperty", "full"]) {
+    assert.equal(workModelUrl("oldWoman", "global", variant), null, variant);
+  }
+  for (const variant of ["nu", "xi", "constructor"]) assert.equal(workModelUrl("gildedOwl", "global", variant), null, variant);
+});
+
 test("tasks: a Showcase film address comes only from a work without a model, on the asked site's CDN", () => {
   assert.equal(workFilmUrl("zenCorner", "cn"), "https://cdn.meshy.cn/meshy-connectors/dsh/works/zen-corner/demo-hd.mp4");
   assert.equal(workFilmUrl("ladyM", undefined), "https://cdn.meshy.ai/meshy-connectors/dsh/works/lady-m/demo-hd.mp4");

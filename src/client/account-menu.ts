@@ -1,6 +1,5 @@
-// The Meshy page's avatar menu (studio-page.tsx AvatarMenu), after the website header's
-// (meshy-webapp components/shared/Header/AvatarMenu.tsx) and its mobile account menu
-// (components/shared/SidebarAccountMenu.tsx): the rows in order, and where its links go.
+// The Meshy page's avatar menu (studio-page.tsx AvatarMenu), after the website header's avatar
+// menu and its mobile account menu: the rows in order, and where its links go.
 import { SITES, type Site } from './sites.ts'
 
 /** The rows under the head, in order; plugin info opens DSH's page for the plugin, and Log out ends the menu. */
@@ -19,7 +18,7 @@ export function menuLinks(site: Site): { profile: string; about: string } {
 }
 
 /**
- * The Meshy site the page's links go to (the avatar menu, the credits pill, the welcome's site and plugins):
+ * The Meshy site the page's links go to (the avatar menu, the credits pill, the welcome's site and plugins, the footer's docs and website):
  * the account's own once signed in, whatever the time zone suggests; before that, the one guessed from it.
  */
 export function linkSite(auth: { authenticated: boolean; region: Site } | null | undefined, guessed: Site): Site {

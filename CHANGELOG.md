@@ -9,18 +9,29 @@
   The credits pill opens pricing on your own Meshy site (meshy.ai or meshy.cn). The avatar menu
   holds your profile, plugin info, a GitHub star, About us and sign out. The labelled account
   card stays in Settings → Meshy.
-- Showcase shows Meshy's best work. A card plays the work's turntable while the pointer is on
-  it. Opening a work plays the turntable in the background and loads the full 3D model, with
-  the same progress as the Studio preview. A work without a model plays an HD video instead.
-  The pictures and videos come from Meshy's CDN. The plugin host fetches the models and HD
-  videos, so the page only names a work and a closed preview stops its download.
+- Showcase shows Meshy's best work in two groups: Meshy models, which open as 3D, and model
+  renders, which play as video. A work with several models opens on its first and loads the rest
+  one at a time, so switching between them is instant once they are in. Closing frees them all. A
+  card plays the work's turntable while the pointer is on it. Opening a work plays the turntable
+  in the background and loads the full 3D model, with the same progress as the Studio preview. A
+  work without a model plays an HD video instead. The pictures and videos come from Meshy's CDN.
+  The plugin host fetches the models and HD videos, so the page only names a work and a closed
+  preview stops its download.
 - Loading placeholders cover only the part that is still unknown, at its final size. The last
   account status and asset list show at once while they are read again, so the page no longer
   shifts as it loads.
 - In a chat set to Full access, paid commands run without asking, and their card says "Full
-  access, not asked". A session that never asks for any other reason (a sub-agent, an
-  unattended run) still spends nothing.
+  access, not asked". Each time the chat's estimated spend passes another 100 credits, that
+  command's card says so instead (a command with no estimate counts as 50). It is a notice, not
+  a question. A session that never asks for any other reason (a sub-agent, an unattended run)
+  still spends nothing.
 - Round controls and placeholders stay round under DeepSeek Harness's superellipse corners.
+- Links to Meshy's site (footer, welcome dialog, credits, avatar menu) follow the signed-in
+  account's site, and the time zone only when signed out.
+- A status or asset read that started before a sign-in or sign-out is dropped, so the previous
+  account's credits or assets no longer come back.
+- An opened Showcase model is freed when its preview closes, instead of filling the Studio's
+  model cache.
 
 ### Added
 

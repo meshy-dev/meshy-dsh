@@ -1,6 +1,5 @@
-// The left-sidebar Meshy page's use cases, after the ChatGPT app's home (meshy-webapp
-// features/chatgpt-app/components/studio/home) without its prompt box: the same pictures and
-// requests, game assets first and 3D printing last. The pictures are the ones that app publishes on Meshy's CDN; meshy.cn
+// The left-sidebar Meshy page's use cases, after the ChatGPT app's home without its prompt box:
+// the same pictures and requests, game assets first and 3D printing last. The pictures are the ones that app publishes on Meshy's CDN; meshy.cn
 // serves the same files, for a China-site user whose network cannot reach meshy.ai. A use case
 // opens a new session with its request in the composer, where the agent runs it once it is sent.
 import type { Site } from './common.tsx'
@@ -12,7 +11,7 @@ export function mediaUrl(site: Site, name: string): string {
   return `${CDN[site]}/webapp-build-assets/chatgpt-app/media/${name}.webp`
 }
 
-/** The "What can I make?" video the ChatGPT app plays (its WHAT_CAN_I_MAKE_VIDEO), on the same CDN. */
+/** The "What can I make?" video the ChatGPT app plays, on the same CDN. */
 export function introVideoUrl(site: Site): string {
   return `${CDN[site]}/open-platform/chatgpt/20260924_meshy_intro.mp4`
 }
@@ -78,7 +77,7 @@ export const SUGGESTIONS = [
 ] as const satisfies readonly { id: string; cover: string }[]
 export type SuggestionId = (typeof SUGGESTIONS)[number]['id']
 
-/** What a new Meshy account starts with, for the credits tip (the ChatGPT app's NEW_ACCOUNT_*). */
+/** What a new Meshy account starts with, for the credits tip (as the ChatGPT app says). */
 export const NEW_ACCOUNT_CREDITS = 100
 export const NEW_ACCOUNT_MODELS = 5
 
@@ -105,31 +104,77 @@ type Work = {
    */
   film: string
   /**
-   * Whether its preview shows the model, to turn by dragging. The page asks the host for it by the
-   * work's id (`api/meshy.model?work=`), and the host keeps which works have one (lib/tasks.js WORK_MODELS).
+   * Its models, to turn by dragging, in the order its preview lists them; empty for a work shown by its film. The page
+   * asks the host for one by the work's id and the model's (`api/meshy.model?work=&variant=`), and the host keeps
+   * which exist (lib/tasks.js WORK_MODELS, by the same ids). With more than one, the preview shows a row to pick one:
+   * each model's still and its name (`home.work.<work>.model.<id>`), under the row's name (`home.work.<work>.models`);
+   * its description names them in the same order through `{models}` (listModels).
    */
-  model: boolean
+  models: readonly WorkModel[]
+  /** The model its preview opens on, the one its cover shows; the first when not given. */
+  opensOn?: string
 }
+
+/** One of a work's models. */
+export type WorkModel = {
+  id: string
+  /** Its still on the row to pick it, a CDN path (192 px square); only for a work with several. */
+  thumb?: string
+}
+
+/** The usual case: one model, the folder's model-full.glb. */
+const ONE_MODEL = [{ id: 'full' }] as const satisfies readonly WorkModel[]
 
 const WORK_DIR = 'meshy-connectors/dsh/works'
 
-/** The Showcase tab: the best work made with Meshy (GROW-9505), to show what it can do. Characters, then props and scenes. */
+/** The Showcase tab: the best work made with Meshy, to show what it can do. Characters, then props and scenes. */
 export const WORKS = [
-  { id: 'mouseRanger', tags: ['meshy7'], image: `${WORK_DIR}/mouse-ranger/cover.webp`, video: `${WORK_DIR}/mouse-ranger/demo.mp4`, film: '', model: true },
-  { id: 'iceQueen', tags: ['blender'], image: `${WORK_DIR}/ice-queen/cover.webp`, video: `${WORK_DIR}/ice-queen/demo.mp4`, film: `${WORK_DIR}/ice-queen/demo-hd.mp4`, model: false },
-  { id: 'ladyM', tags: ['blender'], image: `${WORK_DIR}/lady-m/cover.webp`, video: `${WORK_DIR}/lady-m/demo.mp4`, film: `${WORK_DIR}/lady-m/demo-hd.mp4`, model: false },
-  { id: 'girlKnight', tags: ['nativeTexture', 'bake4k'], image: `${WORK_DIR}/girl-knight/cover.webp`, video: `${WORK_DIR}/girl-knight/demo.mp4`, film: '', model: true },
-  { id: 'goblinKid', tags: ['blender'], image: `${WORK_DIR}/goblin-kid/cover.webp`, video: `${WORK_DIR}/goblin-kid/demo.mp4`, film: `${WORK_DIR}/goblin-kid/demo-hd.mp4`, model: false },
-  { id: 'poetMerman', tags: ['bake4k'], image: `${WORK_DIR}/poet-merman/cover.webp`, video: `${WORK_DIR}/poet-merman/demo.mp4`, film: '', model: true },
-  { id: 'oldKnight', tags: ['bake4k'], image: `${WORK_DIR}/old-knight/cover.webp`, video: `${WORK_DIR}/old-knight/demo.mp4`, film: '', model: true },
-  { id: 'oldWoman', tags: ['meshy7'], image: `${WORK_DIR}/old-woman/cover.webp`, video: `${WORK_DIR}/old-woman/demo.mp4`, film: '', model: true },
-  { id: 'gildedOwl', tags: ['meshy7'], image: `${WORK_DIR}/gilded-owl/cover.webp`, video: `${WORK_DIR}/gilded-owl/demo.mp4`, film: '', model: true },
-  { id: 'jadeDisc', tags: ['meshy7'], image: `${WORK_DIR}/jade-disc/cover.webp`, video: `${WORK_DIR}/jade-disc/demo.mp4`, film: '', model: true },
-  { id: 'detectiveRoom', tags: ['unreal'], image: `${WORK_DIR}/detective-room/cover.webp`, video: `${WORK_DIR}/detective-room/demo.mp4`, film: `${WORK_DIR}/detective-room/demo-hd.mp4`, model: false },
-  { id: 'zenCorner', tags: ['threejs'], image: `${WORK_DIR}/zen-corner/cover.webp`, video: `${WORK_DIR}/zen-corner/demo.mp4`, film: `${WORK_DIR}/zen-corner/demo-hd.mp4`, model: false },
+  { id: 'mouseRanger', tags: ['meshy7'], image: `${WORK_DIR}/mouse-ranger/cover.webp`, video: `${WORK_DIR}/mouse-ranger/demo.mp4`, film: '', models: ONE_MODEL },
+  { id: 'iceQueen', tags: ['blender'], image: `${WORK_DIR}/ice-queen/cover.webp`, video: `${WORK_DIR}/ice-queen/demo.mp4`, film: `${WORK_DIR}/ice-queen/demo-hd.mp4`, models: [] },
+  { id: 'ladyM', tags: ['blender'], image: `${WORK_DIR}/lady-m/cover.webp`, video: `${WORK_DIR}/lady-m/demo.mp4`, film: `${WORK_DIR}/lady-m/demo-hd.mp4`, models: [] },
+  { id: 'girlKnight', tags: ['nativeTexture', 'bake4k'], image: `${WORK_DIR}/girl-knight/cover.webp`, video: `${WORK_DIR}/girl-knight/demo.mp4`, film: '', models: ONE_MODEL },
+  { id: 'goblinKid', tags: ['blender'], image: `${WORK_DIR}/goblin-kid/cover.webp`, video: `${WORK_DIR}/goblin-kid/demo.mp4`, film: `${WORK_DIR}/goblin-kid/demo-hd.mp4`, models: [] },
+  { id: 'poetMerman', tags: ['bake4k'], image: `${WORK_DIR}/poet-merman/cover.webp`, video: `${WORK_DIR}/poet-merman/demo.mp4`, film: '', models: ONE_MODEL },
+  { id: 'oldWoman', tags: ['meshy7'], image: `${WORK_DIR}/old-woman/cover.webp`, video: `${WORK_DIR}/old-woman/demo.mp4`, film: '',
+    // One model per mood. This order is the only one: the buttons follow it and so does the description (listModels).
+    // It opens on the first, joy (xi); its cover shows delight (le).
+    models: [
+      { id: 'xi', thumb: `${WORK_DIR}/old-woman/result-01.webp` },
+      { id: 'nu', thumb: `${WORK_DIR}/old-woman/result-02.webp` },
+      { id: 'ai', thumb: `${WORK_DIR}/old-woman/result-03.webp` },
+      { id: 'le', thumb: `${WORK_DIR}/old-woman/result-04.webp` },
+    ] },
+  { id: 'gildedOwl', tags: ['meshy7'], image: `${WORK_DIR}/gilded-owl/cover.webp`, video: `${WORK_DIR}/gilded-owl/demo.mp4`, film: '', models: ONE_MODEL },
+  { id: 'jadeDisc', tags: ['meshy7'], image: `${WORK_DIR}/jade-disc/cover.webp`, video: `${WORK_DIR}/jade-disc/demo.mp4`, film: '', models: ONE_MODEL },
+  { id: 'detectiveRoom', tags: ['unreal'], image: `${WORK_DIR}/detective-room/cover.webp`, video: `${WORK_DIR}/detective-room/demo.mp4`, film: `${WORK_DIR}/detective-room/demo-hd.mp4`, models: [] },
+  { id: 'zenCorner', tags: ['threejs'], image: `${WORK_DIR}/zen-corner/cover.webp`, video: `${WORK_DIR}/zen-corner/demo.mp4`, film: `${WORK_DIR}/zen-corner/demo-hd.mp4`, models: [] },
 ] as const satisfies readonly Work[]
 
 export type WorkId = (typeof WORKS)[number]['id']
+
+/**
+ * The Showcase in two parts, told apart by the data: the works with a model to turn, then those shown by their
+ * turntable film only. Each keeps the order of WORKS.
+ */
+export const WORK_GROUPS = [
+  { id: 'models', works: WORKS.filter((work) => work.models.length > 0) },
+  { id: 'videos', works: WORKS.filter((work) => work.models.length === 0) },
+] as const
+
+/** The model a work's preview opens on (`opensOn`, else its first), or undefined for a work shown by its film. */
+export function firstModel(work: { readonly models: readonly WorkModel[]; readonly opensOn?: string }): string | undefined {
+  return work.opensOn ?? work.models[0]?.id
+}
+
+/**
+ * A work's model names in its own order, as its description lists them (`{models}` in `home.work.<id>.body`): the
+ * order is kept once, in WORKS, and its buttons and its copy both follow it.
+ */
+export function listModels(work: { readonly id: string; readonly models: readonly WorkModel[] }, t: (key: string) => string): string {
+  const names = work.models.map((m) => t(`home.work.${work.id}.model.${m.id}`))
+  if (names.length < 2) return names.join('')
+  return names.slice(0, -1).join(t('home.work.list.sep')) + t('home.work.list.last') + names[names.length - 1]
+}
 
 /** A work's still or turntable: a CDN path on the user's site, or a full URL as it is; null when empty. */
 export function workMediaUrl(site: Site, value: string): string | null {

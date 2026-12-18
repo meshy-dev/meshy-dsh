@@ -1,6 +1,6 @@
 // Settings -> Meshy and Plugins -> Meshy (account and sign-in), and the left-sidebar Meshy page:
 // the account, then examples that start a session and recent generations on the account.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import {
   Button, ImageLightbox, Modal, SegmentedControl, StateDot, TextShimmer, Tooltip, writeClipboard,
   IconCheckOutlineRegular, IconCopyOutlineRegular, IconNewChatOutlineRegular, IconRefreshOutlineRegular,
@@ -8,20 +8,22 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import qrcode from 'qrcode-generator'
 import {
-  api, CreditIcon, docsUrl, fetchModelBytes, getOpenBundle, getStartSession, loadViewer, Logo, MeshyGlyph,
+  api, authRevisionNow, CreditIcon, docsUrl, fetchModelBytes, getOpenBundle, getStartSession, loadViewer, Logo, MeshyGlyph,
   notifyAuthChanged, readPlugin, setSite, useAuthRevision, usePlugin, useSite,
   PACKAGE, RELEASES, REPO, SITES,
   type PluginInfo, type Site,
 } from './common.tsx'
 import { linkSite, menuLinks, MENU_ITEMS } from './account-menu.ts'
 import { handOffToNewSession, NoticeToast, pickImages } from './handoff.tsx'
+import { readForSignIn } from './sign-in-reads.ts'
 import { HomeIcon } from './home-icons.tsx'
 import {
-  filterPresets, introVideoUrl, mediaUrl, useCaseRequest, workMediaUrl,
-  BANNER_ART, NEW_ACCOUNT_CREDITS, NEW_ACCOUNT_MODELS, PRESET_FILTERS, PRESETS, SUGGESTIONS, WORKS,
-  type PresetFilter, type PresetId, type SuggestionId,
+  filterPresets, firstModel, introVideoUrl, listModels, mediaUrl, useCaseRequest, workMediaUrl,
+  BANNER_ART, NEW_ACCOUNT_CREDITS, NEW_ACCOUNT_MODELS, PRESET_FILTERS, PRESETS, SUGGESTIONS, WORK_GROUPS, WORKS,
+  type PresetFilter, type PresetId, type SuggestionId, type WorkModel as WorkModelChoice,
 } from './home.ts'
 import { detectLocale, type T } from './locales.ts'
+import { createModelQueue, type ModelQueue, type ModelState } from './model-queue.ts'
 import { StageViewer, ViewerFailed, ViewerLoading, viewerError } from './stage.tsx'
 import type { Viewer } from './viewer.ts'
 import { actionPrompt, kindOf, phaseOf, resourceLabel, titleOf, type LibraryItem } from './workbench.ts'
@@ -165,13 +167,16 @@ export function MeshyPanel({ t, view, place }: { t: T; view?: 'page' | 'summary'
   }, [status])
 
   // The card stays as it is while the status is read again; only its pill says so.
-  const refresh = useCallback(async () => {
+  const refresh: () => Promise<void> = useCallback(async () => {
     setChecking(true)
     void readPlugin()
     let next: Status
     let problem: Problem | undefined
     try {
-      next = (await api('meshy.status')).data
+      const read = await readForSignIn(authRevisionNow, () => api('meshy.status'))
+      // Signed in or out while it was read: that was the previous account's, so read this one.
+      if (!read) return refresh()
+      next = read.data
       if (!next.cli) problem = { kind: 'cli' }
       rememberStatus(next)
     } catch (err) {
@@ -471,9 +476,8 @@ export function MeshyPanel({ t, view, place }: { t: T; view?: 'page' | 'summary'
 
 // ---------------------------------------------------------------------------
 // The Meshy page's header, after the DrawAI plugin's: the logo and the name, the page's tabs in
-// the middle, the account at the right as the ChatGPT app's studio header shows it (meshy-webapp
-// features/chatgpt-app/components/studio/account-summary.tsx) and the website header: the credits,
-// then the avatar, whose menu holds the update, refresh, sign-out and the versions.
+// the middle, the account at the right as the ChatGPT app's studio header and the website header
+// show it: the credits, then the avatar, whose menu holds the update, refresh, sign-out and the versions.
 // ---------------------------------------------------------------------------
 type PageTab = 'explore' | 'examples' | 'showcase' | 'assets'
 const PAGE_TABS: readonly PageTab[] = ['explore', 'examples', 'showcase', 'assets']
@@ -505,10 +509,12 @@ function usePageStatus(): [Status | undefined, () => void] {
   useEffect(() => {
     readAt.current = Date.now()
     let live = true
-    api('meshy.status')
-      .then(({ data }: { data: Status }) => {
-        rememberStatus(data)
-        if (live) setStatus(data)
+    readForSignIn(authRevisionNow, () => api('meshy.status'))
+      .then((read?: { data: Status }) => {
+        // Read under the previous sign-in: the read under this one follows (authRev).
+        if (!read) return
+        rememberStatus(read.data)
+        if (live) setStatus(read.data)
       })
       .catch(() => { if (live) setStatus({ cli: null }) })
     return () => { live = false }
@@ -517,12 +523,13 @@ function usePageStatus(): [Status | undefined, () => void] {
 }
 
 /**
- * The signed-in account behind the avatar, as the website header's menu (meshy-webapp components/shared/Header/AvatarMenu.tsx):
+ * The signed-in account behind the avatar, as the website header's avatar menu:
  * who (the avatar, the name, the email), the rows in grey outline icons (account-menu.ts), then a secondary Log out button.
  */
-function AvatarMenu({ t, auth, plugin, onSettings, onSignOut }: {
+function AvatarMenu({ t, auth, linkTo, plugin, onSettings, onSignOut }: {
   t: T
   auth: Auth
+  linkTo: Site
   plugin: PluginInfo | undefined
   /** The account and plugin settings, for plugin info where the host cannot open the plugin's page. */
   onSettings(): void
@@ -556,7 +563,7 @@ function AvatarMenu({ t, auth, plugin, onSettings, onSignOut }: {
   }, [open])
   const name = auth.account?.name ?? auth.account?.email ?? t('accountTitle')
   const email = auth.account?.name ? auth.account.email : null
-  const links = menuLinks(linkSite(auth, auth.region))
+  const links = menuLinks(linkTo)
   // Plugin info is DSH's own page for the plugin (Plugins -> Meshy), which holds the version, an update,
   // and this plugin's account panel with its refresh.
   const openBundle = getOpenBundle()
@@ -648,7 +655,7 @@ function AvatarMenu({ t, auth, plugin, onSettings, onSignOut }: {
   )
 }
 
-function PageHeader({ t, tab, onTab, onAccount, onSignOut, status, plugin }: {
+function PageHeader({ t, tab, onTab, onAccount, onSignOut, status, linkTo, plugin }: {
   t: T
   tab: PageTab
   onTab(tab: PageTab): void
@@ -656,6 +663,8 @@ function PageHeader({ t, tab, onTab, onAccount, onSignOut, status, plugin }: {
   onAccount(): void
   onSignOut(): void
   status: Status | undefined
+  /** The site the credits pill and the avatar menu link to (MeshyPage's linkTo). */
+  linkTo: Site
   plugin: PluginInfo | undefined
 }) {
   const auth = status?.auth
@@ -678,12 +687,12 @@ function PageHeader({ t, tab, onTab, onAccount, onSignOut, status, plugin }: {
   } else if (status.cli && auth?.authenticated) {
     account = (
       <>
-        <a className="meshy-bar-credits" href={`${SITES[auth.region].web}/pricing`} target="_blank" rel="noreferrer" title={t('credits.get')}>
+        <a className="meshy-bar-credits" href={`${SITES[linkTo].web}/pricing`} target="_blank" rel="noreferrer" title={t('credits.get')}>
           <CreditIcon />
           <span className="meshy-credit-num">{auth.balance === null ? '—' : auth.balance.toLocaleString()}</span>
           <span className="meshy-credit-plus"><HomeIcon name="plus" size={16} /></span>
         </a>
-        <AvatarMenu t={t} auth={auth} plugin={plugin} onSettings={onAccount} onSignOut={onSignOut} />
+        <AvatarMenu t={t} auth={auth} linkTo={linkTo} plugin={plugin} onSettings={onAccount} onSignOut={onSignOut} />
       </>
     )
   } else {
@@ -746,7 +755,7 @@ function LibraryThumb({ src, title }: { src?: string | null; title: string }) {
 const RECENT_POLL_MS = 6_000
 const RECENT_POLL_FOR_MS = 10 * 60_000
 
-/** My assets' two sections and, for models, their filters, as the ChatGPT app's (utils/asset-filter.ts). */
+/** My assets' two sections and, for models, their filters, as the ChatGPT app's. */
 type AssetSection = 'models' | 'images'
 const ASSET_SECTIONS: readonly AssetSection[] = ['models', 'images']
 const SECTION_ICONS = { models: 'cube', images: 'photo' } as const
@@ -760,20 +769,25 @@ type Library = { authRev: number; items: LibraryItem[]; authenticated: boolean; 
 /** The last list read and the sign-in it was read under, shown at once when My assets opens while it is read afresh. */
 let lastLibrary: Library | undefined
 
-/** Read the account's recent generations, and keep them as `lastLibrary` while the sign-in is still `authRev`'s. */
-async function readLibrary(authRev: number, current: () => number, forceRefresh = false): Promise<Library> {
+/**
+ * Read the account's recent generations and keep them as `lastLibrary`; undefined, with nothing
+ * kept, when the sign-in changed while they were read (they are the previous account's).
+ */
+async function readLibrary(forceRefresh = false): Promise<Library | undefined> {
   const qs = new URLSearchParams({ limit: '30' })
   if (forceRefresh) qs.set('refresh', '1')
-  const { status, data } = await api(`meshy.library?${qs.toString()}`)
+  const authRev = authRevisionNow()
+  const read = await readForSignIn(authRevisionNow, () => api(`meshy.library?${qs.toString()}`))
+  if (!read) return undefined
+  const { status, data } = read
   if (status !== 200) throw new Error(data?.error ?? String(status))
-  const next = {
+  lastLibrary = {
     authRev,
     items: Array.isArray(data?.items) ? data.items : [],
     authenticated: data?.authenticated !== false,
     days: typeof data?.retentionDays === 'number' && data.retentionDays > 0 ? data.retentionDays : RETENTION_DAYS,
   }
-  if (authRev === current()) lastLibrary = next
-  return next
+  return lastLibrary
 }
 
 /**
@@ -786,7 +800,7 @@ function modelTabOf(item: LibraryItem): Exclude<ModelTab, 'all'> {
 }
 
 /**
- * My assets, as the ChatGPT app's (studio/my-assets.tsx, asset-tile.tsx): Models or Images, the
+ * My assets, as the ChatGPT app's: Models or Images, the
  * model filters, then square tiles with their title, state and date, newest first, a page at a
  * time. The list is the account's recent generations, which Meshy keeps for a few days. A finished
  * one opens its preview, and offers to start a new session with it.
@@ -794,8 +808,6 @@ function modelTabOf(item: LibraryItem): Exclude<ModelTab, 'all'> {
 function MyAssets({ t, onCreate }: { t: T; onCreate(): void }) {
   const locale = detectLocale(t)
   const authRev = useAuthRevision()
-  const authRevRef = useRef(authRev)
-  authRevRef.current = authRev
   const [cached] = useState(() => (lastLibrary?.authRev === authRev ? lastLibrary : undefined))
   const [items, setItems] = useState<LibraryItem[]>(cached?.items ?? [])
   const [days, setDays] = useState(cached?.days ?? RETENTION_DAYS)
@@ -815,7 +827,9 @@ function MyAssets({ t, onCreate }: { t: T; onCreate(): void }) {
     setLoading(true)
     setError(false)
     try {
-      const next = await readLibrary(authRevRef.current, () => authRevRef.current, forceRefresh)
+      const next = await readLibrary(forceRefresh)
+      // Read under the previous sign-in: My assets started afresh for this one (MeshyPage keys it by authRev).
+      if (!next) return
       setAuthenticated(next.authenticated)
       setItems(next.items)
       setDays(next.days)
@@ -1020,10 +1034,9 @@ function MyAssets({ t, onCreate }: { t: T; onCreate(): void }) {
 }
 
 // ---------------------------------------------------------------------------
-// The Meshy page: the account as before, then the ChatGPT app's home (meshy-webapp
-// features/chatgpt-app/components/studio/studio-home.tsx) without its prompt box (GROW-9505).
+// The Meshy page: the account as before, then the ChatGPT app's home without its prompt box.
 // Every example opens a new session with its request in the composer; nothing here generates,
-// and the agent asks before it spends credits.
+// and the agent asks before it spends credits unless the user set that chat to Full access.
 // ---------------------------------------------------------------------------
 type HomeNotice = { text: string; warn?: boolean }
 /** What an example does: its request, and how many photos it asks for first (none for words alone). */
@@ -1257,21 +1270,30 @@ type ShowcaseWork = (typeof WORKS)[number]
 
 /**
  * The Showcase tab: the best work made with Meshy, as DrawAI shows its own: a picture and its name,
- * the turntable on hover, and a click opens it large. Nothing here asks for one like it.
+ * the turntable on hover, and a click opens it large. Nothing here asks for one like it. The works with a
+ * model come first, then those shown by their film only (WORK_GROUPS).
  */
 function HomeShowcase({ t, site }: { t: T; site: Site }) {
   const [open, setOpen] = useState<ShowcaseWork>()
+  // One close for the layer's life: a new one on each render would move the focus back to its close button.
+  const close = useCallback(() => setOpen(undefined), [])
   return (
-    <section className="meshy-block" aria-labelledby="meshy-showcase-title">
+    <>
       {/* The tabs already name the page; the heading stays for screen readers. */}
       <h2 id="meshy-showcase-title" className="meshy-sr-only">{t('tabs.showcase')}</h2>
-      <ul className="meshy-works">
-        {WORKS.map((work) => (
-          <WorkCard key={work.id} t={t} site={site} work={work} onOpen={() => setOpen(work)} />
-        ))}
-      </ul>
-      {open && <WorkPreview t={t} site={site} work={open} onClose={() => setOpen(undefined)} />}
-    </section>
+      {/* Two parts, each a section of the page with its usual heading and spacing. */}
+      {WORK_GROUPS.map((group) => (
+        <section key={group.id} className="meshy-block" aria-labelledby={`meshy-works-${group.id}`}>
+          <HomeHeading id={`meshy-works-${group.id}`} title={t(`home.work.group.${group.id}`)} />
+          <ul className="meshy-works">
+            {group.works.map((work) => (
+              <WorkCard key={work.id} t={t} site={site} work={work} onOpen={() => setOpen(work)} />
+            ))}
+          </ul>
+        </section>
+      ))}
+      {open && <WorkPreview t={t} site={site} work={open} onClose={close} />}
+    </>
   )
 }
 
@@ -1336,11 +1358,16 @@ function useVideoLength(src: string | null): number | undefined {
   return length
 }
 
-/** One work: only its still, and the turntable over it while the pointer is on it. */
+/**
+ * One work: only its still, and the turntable over it while the pointer is on it. A work with a model shows no
+ * player control (it is not a video to watch, its preview turns the model); a film's card keeps DrawAI's.
+ */
 function WorkCard({ t, site, work, onOpen }: { t: T; site: Site; work: ShowcaseWork; onOpen(): void }) {
   const title = t(`home.work.${work.id}.title`)
   const video = workMediaUrl(site, work.video)
-  const length = useVideoLength(video)
+  const hasModel = work.models.length > 0
+  const control = !!video && !hasModel
+  const length = useVideoLength(control ? video : null)
   const [playing, setPlaying] = useState(false)
   const videoRef = useRef<HTMLVideoElement>(null)
   const fillRef = useRef<HTMLSpanElement>(null)
@@ -1348,7 +1375,7 @@ function WorkCard({ t, site, work, onOpen }: { t: T; site: Site; work: ShowcaseW
   const [elapsed, setElapsed] = useState('0:00')
   // While it plays, the bar follows every frame.
   useEffect(() => {
-    if (!playing) return
+    if (!playing || !control) return
     let frame = 0
     const tick = () => {
       const v = videoRef.current
@@ -1364,13 +1391,13 @@ function WorkCard({ t, site, work, onOpen }: { t: T; site: Site; work: ShowcaseW
       if (fillRef.current) fillRef.current.style.transform = ''
       setElapsed('0:00')
     }
-  }, [playing])
+  }, [playing, control])
   return (
     <li>
       <button
         type="button"
         className="meshy-work-open"
-        aria-label={video ? t('home.work.withTurntable', { title }) : title}
+        aria-label={hasModel ? t('home.work.withModel', { title }) : video ? t('home.work.withTurntable', { title }) : title}
         onClick={() => {
           setPlaying(false)
           onOpen()
@@ -1388,9 +1415,9 @@ function WorkCard({ t, site, work, onOpen }: { t: T; site: Site; work: ShowcaseW
             One control in the corner. At rest, DrawAI's card mark: play and the turntable's length (held hidden
             until the length is read). On hover play turns to pause, the bar opens between them and pushes the
             length to the right end, where it becomes "0:00 / 0:06"; leaving folds it back. The card's name says
-            it has a turntable.
+            it has a turntable. A model's card has none.
           */}
-          {video && (
+          {control && (
             <span className="meshy-work-play" data-on={playing ? '' : undefined} aria-hidden="true">
               <span className="meshy-work-pill">
                 <span className="meshy-work-mark"><PlayMark name="play" /><PlayMark name="pause" /></span>
@@ -1403,36 +1430,96 @@ function WorkCard({ t, site, work, onOpen }: { t: T; site: Site; work: ShowcaseW
             </span>
           )}
         </span>
-        {/* As DrawAI's cards: the name, and how it was made (its preview's tags, so the two always agree). */}
+        {/*
+          As DrawAI's cards, the name only for now. How it was made (WORKS tags, home.work.tag.* copy) is kept for later:
+          to show it again, put <span>{work.tags.map((tag) => t(`home.work.tag.${tag}`)).join(' · ')}</span> after the name.
+        */}
         <span className="meshy-work-caption">
           <strong>{title}</strong>
-          <span>{work.tags.map((tag) => t(`home.work.tag.${tag}`)).join(' · ')}</span>
         </span>
       </button>
     </li>
   )
 }
 
-/** A work opened large: its model to turn, else its turntable looping, else its still, with what it is and how it was made. */
+/**
+ * A work opened large: its model to turn, else its turntable looping, else its still, with what it is and how it was
+ * made. A work with several models opens on its first, with a row along the bottom to switch; all of them come down
+ * while it is open (WorkModel), and the row shows where each one stands.
+ */
 function WorkPreview({ t, site, work, onClose }: { t: T; site: Site; work: ShowcaseWork; onClose(): void }) {
   const title = t(`home.work.${work.id}.title`)
+  const models: readonly WorkModelChoice[] = work.models
+  const [shown, setShown] = useState(() => firstModel(work))
+  const [states, setStates] = useState<Readonly<Record<string, ModelState>>>({})
+  const onState = useCallback((id: string, state: ModelState) => setStates((all) => ({ ...all, [id]: state })), [])
   return (
     <MediaLayer t={t} label={title} onClose={onClose}>
       <div className="meshy-work-preview">
         <div className="meshy-work-preview-media">
-          {work.model ? <WorkModel t={t} site={site} work={work} title={title} />
+          {shown ? <WorkModel t={t} site={site} work={work} shown={shown} states={states} onState={onState} title={title} />
             : work.film ? <WorkFilm t={t} site={site} work={work} title={title} />
             : <WorkBackdrop site={site} work={work} title={title} />}
+          {shown && models.length > 1 && (
+            <ModelPicker t={t} site={site} work={work.id} models={models} states={states} picked={shown} onPick={setShown} />
+          )}
         </div>
         <div className="meshy-work-preview-text">
           <h3>{title}</h3>
-          <p>{t(`home.work.${work.id}.body`)}</p>
-          <span className="meshy-work-tags">
-            {work.tags.map((tag) => <span key={tag} className="meshy-tag">{t(`home.work.tag.${tag}`)}</span>)}
-          </span>
+          <p>{t(`home.work.${work.id}.body`, { models: listModels(work, t) })}</p>
+          {/* The tags are off for now; to show them again, put back a .meshy-work-tags row of work.tags as .meshy-tag chips here. */}
         </div>
       </div>
     </MediaLayer>
+  )
+}
+
+/** A small clock: a model waiting its turn to come down. */
+function WaitMark() {
+  return (
+    <svg width={10} height={10} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7v5l3 2" />
+    </svg>
+  )
+}
+
+/**
+ * The row to switch between a work's models, along the bottom of its preview: each model's still only (its name is
+ * its accessible name and tooltip), the shown one ringed. Where each one stands shows on its still: in colour once it
+ * is ready; grey with a bar filling while it comes down; grey with a clock while it waits; grey with "!" if it
+ * failed (and said to screen readers). It stays above the loading overlay (later in the media box), so a model can
+ * be switched while one loads.
+ */
+function ModelPicker({ t, site, work, models, states, picked, onPick }: {
+  t: T; site: Site; work: string; models: readonly WorkModelChoice[]; states: Readonly<Record<string, ModelState>>
+  picked: string; onPick(id: string): void
+}) {
+  const uid = useId()
+  return (
+    <div className="meshy-model-picker" role="group" aria-label={t(`home.work.${work}.models`)}>
+      {models.map((m) => {
+        const thumb = m.thumb ? workMediaUrl(site, m.thumb) : null
+        // Its name, the word the description uses, is for screen readers and the tooltip only; capitalised there ("Joy").
+        const word = t(`home.work.${work}.model.${m.id}`)
+        const name = word.charAt(0).toLocaleUpperCase() + word.slice(1)
+        const state = states[m.id] ?? { status: 'queued' }
+        const share = state.status === 'loading' && state.progress && state.progress[1] > 0 ? Math.min(1, state.progress[0] / state.progress[1]) : 0
+        const note = state.status === 'loading' ? t('home.work.modelLoading', { percent: Math.round(share * 100) }) : t(`home.work.model.${state.status}`)
+        return (
+          <button
+            key={m.id} type="button" aria-pressed={m.id === picked} aria-label={name} title={name} aria-describedby={`${uid}-${m.id}`}
+            data-status={state.status} onClick={() => onPick(m.id)}
+          >
+            {thumb && <img src={thumb} alt="" draggable={false} />}
+            {state.status === 'loading' && <span className="meshy-model-bar" aria-hidden="true"><span style={{ transform: `scaleX(${share})` }} /></span>}
+            {state.status === 'queued' && <span className="meshy-model-mark" aria-hidden="true"><WaitMark /></span>}
+            {state.status === 'failed' && <span className="meshy-model-mark" aria-hidden="true">!</span>}
+            <span id={`${uid}-${m.id}`} className="meshy-sr-only">{note}</span>
+          </button>
+        )
+      })}
+    </div>
   )
 }
 
@@ -1535,55 +1622,80 @@ function WorkFilm({ t, site, work, title }: { t: T; site: Site; work: ShowcaseWo
 }
 
 /**
- * A work's model, turning slowly and by dragging. Until it is drawn its turntable plays behind the 3D
- * preview's own loading and failure overlays (stage.tsx), dimmed so they read; then the turntable fades
- * out over the model.
+ * A work's models, turning slowly and by dragging, each in its own 3D view over the others: only the shown one is
+ * visible and turning, the others wait where they stopped. They come down one at a time while the preview is open
+ * (model-queue.ts): the shown one first, then the rest in order, and one picked before its turn jumps the queue; a
+ * ready one shows at once. Until the shown one is drawn its turntable plays behind the 3D preview's own loading and
+ * failure overlays (stage.tsx), dimmed so they read; then the turntable fades out over the model. Closing the preview
+ * cancels the download under way and lets every model go; nothing is kept.
  */
-function WorkModel({ t, site, work, title }: { t: T; site: Site; work: ShowcaseWork; title: string }) {
-  const host = useRef<HTMLDivElement>(null)
-  const [ready, setReady] = useState(false)
-  /** The backdrop has faded out over the model and can go. */
-  const [faded, setFaded] = useState(false)
-  const [error, setError] = useState<string>()
-  const [progress, setProgress] = useState<[number, number]>()
-  const [preparing, setPreparing] = useState(false)
-  const [retry, setRetry] = useState(0)
+function WorkModel({ t, site, work, shown, states, onState, title }: {
+  t: T; site: Site; work: ShowcaseWork; shown: string; states: Readonly<Record<string, ModelState>>
+  onState(id: string, state: ModelState): void; title: string
+}) {
+  const hosts = useRef(new Map<string, HTMLDivElement>())
+  const viewers = useRef(new Map<string, Viewer>())
+  const queue = useRef<ModelQueue | undefined>(undefined)
+  const shownRef = useRef(shown)
+  shownRef.current = shown
   useEffect(() => {
-    const el = host.current
-    if (!el) return
-    const abort = new AbortController()
-    let viewer: Viewer | undefined
-    setReady(false)
-    setFaded(false)
-    setError(undefined)
-    setProgress(undefined)
-    setPreparing(false)
-    fetchModelBytes({ kind: 'work', work: work.id, site }, abort.signal, (read, total) => setProgress([read, total]))
-      .then(async ({ data }) => {
-        if (abort.signal.aborted) return
-        setPreparing(true)
+    const views = viewers.current
+    const loads = createModelQueue({
+      ids: work.models.map((m) => m.id),
+      first: shownRef.current,
+      async load(id, signal, report) {
+        const { data } = await fetchModelBytes({ kind: 'work', work: work.id, model: id, site }, signal, report.progress)
+        signal.throwIfAborted()
+        report.preparing()
         const mod = await loadViewer()
-        const v = await mod.mountViewer(el, data, { autoRotate: true })
-        if (abort.signal.aborted) return v.dispose()
-        viewer = v
-        setReady(true)
-        // Without motion there is no fade to wait for.
-        if (reducedMotion()) setFaded(true)
-      })
-      .catch((err) => {
-        if (!abort.signal.aborted) setError(viewerError(err, t))
-      })
+        const host = hosts.current.get(id)
+        if (!host) throw new Error('no view for this model')
+        const v = await mod.mountViewer(host, data, { autoRotate: shownRef.current === id })
+        if (signal.aborted) {
+          v.dispose()
+          signal.throwIfAborted()
+        }
+        // The shown one may have changed while this one was prepared.
+        v.setView({ autoRotate: shownRef.current === id })
+        views.set(id, v)
+      },
+      onChange: onState,
+    })
+    queue.current = loads
     return () => {
-      abort.abort()
-      viewer?.dispose()
+      loads.close()
+      for (const v of views.values()) v.dispose()
+      views.clear()
+      queue.current = undefined
     }
-  }, [work.id, site, retry])
+  }, [work.id, site, onState])
+  useEffect(() => {
+    queue.current?.want(shown)
+    for (const [id, v] of viewers.current) v.setView({ autoRotate: id === shown })
+  }, [shown])
+  const state = states[shown]
+  const ready = state?.status === 'ready'
+  /** The backdrop has faded out over the shown model and can go. */
+  const [faded, setFaded] = useState(false)
+  // A switch to one not ready yet brings the turntable back behind the loading overlay; without motion there is no fade.
+  useEffect(() => {
+    if (!ready) setFaded(false)
+    else if (reducedMotion()) setFaded(true)
+  }, [shown, ready])
   return (
     <>
-      <div ref={host} className="meshy-work-model" role="img" aria-label={title} />
+      {work.models.map((m) => (
+        <div
+          key={m.id}
+          ref={(el) => { if (el) hosts.current.set(m.id, el); else hosts.current.delete(m.id) }}
+          className="meshy-work-model" data-hidden={m.id === shown ? undefined : ''} role="img" aria-label={title} aria-hidden={m.id === shown ? undefined : true}
+        />
+      ))}
       {!faded && <WorkBackdrop site={site} work={work} title={title} gone={ready} onGone={() => setFaded(true)} />}
-      {!ready && !error && <ViewerLoading t={t} preparing={preparing} progress={progress} />}
-      {error && <ViewerFailed t={t} error={error} onRetry={() => setRetry((n) => n + 1)} />}
+      {!ready && state?.status !== 'failed' && (
+        <ViewerLoading t={t} preparing={state?.status === 'loading' && !!state.preparing} progress={state?.status === 'loading' ? state.progress : undefined} />
+      )}
+      {state?.status === 'failed' && <ViewerFailed t={t} error={viewerError(state.error, t)} onRetry={() => queue.current?.retry(shown)} />}
     </>
   )
 }
@@ -1598,14 +1710,15 @@ export function MeshyPage({ t }: { t: T }) {
   const pageRef = useRef<HTMLDivElement>(null)
   const [settings, setSettings] = useState(false)
   const [status] = usePageStatus()
+  // Where the page's links go, its one source (account-menu.ts linkSite): the account's site once
+  // signed in. The pictures stay on `site`, the CDN guessed near the user.
+  const linkTo = linkSite(status?.auth, site)
   const [confirmOut, setConfirmOut] = useState(false)
   const plugin = usePlugin()
   const authRev = useAuthRevision()
-  const authRevRef = useRef(authRev)
-  authRevRef.current = authRev
   // My assets reads its list ahead, so the tab opens on it rather than on a spinner.
   useEffect(() => {
-    readLibrary(authRev, () => authRevRef.current).catch(() => {})
+    readLibrary().catch(() => {})
   }, [authRev])
   const closeVideo = useCallback(() => setVideo(false), [])
   const presetsRef = useRef<HTMLElement>(null)
@@ -1676,6 +1789,7 @@ export function MeshyPage({ t }: { t: T }) {
           onAccount={() => setSettings(true)}
           onSignOut={() => setConfirmOut(true)}
           status={status}
+          linkTo={linkTo}
           plugin={plugin}
         />
 
@@ -1697,14 +1811,15 @@ export function MeshyPage({ t }: { t: T }) {
         )}
         {tab === 'examples' && <HomePresets key={focus?.seq} t={t} site={site} onUse={startPreset} sectionRef={presetsRef} focus={focus?.id} />}
         {tab === 'showcase' && <HomeShowcase t={t} site={site} />}
-        {tab === 'assets' && <MyAssets t={t} onCreate={() => openTab('explore')} />}
+        {/* A sign-in or sign-out starts My assets afresh: the previous account's list is not shown while the new one is read. */}
+        {tab === 'assets' && <MyAssets key={authRev} t={t} onCreate={() => openTab('explore')} />}
 
         <footer className="meshy-links meshy-small">
-          <a className="meshy-textlink" href={docsUrl(site)} target="_blank" rel="noreferrer">
+          <a className="meshy-textlink" href={docsUrl(linkTo)} target="_blank" rel="noreferrer">
             {t('page.docs')}
             <IconRightUpOutlineRegular size={12} />
           </a>
-          <a className="meshy-textlink" href={SITES[site].web} target="_blank" rel="noreferrer">
+          <a className="meshy-textlink" href={SITES[linkTo].web} target="_blank" rel="noreferrer">
             {t('page.site')}
             <IconRightUpOutlineRegular size={12} />
           </a>
@@ -1738,7 +1853,7 @@ export function MeshyPage({ t }: { t: T }) {
         <WelcomeDialog
           t={t}
           site={site}
-          linkTo={linkSite(status?.auth, site)}
+          linkTo={linkTo}
           version={plugin?.version}
           signedIn={signedIn}
           onDismiss={welcome.dismiss}
