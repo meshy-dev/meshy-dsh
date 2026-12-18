@@ -16,6 +16,7 @@ import {
 import { linkSite, menuLinks, MENU_ITEMS } from './account-menu.ts'
 import { handOffToNewSession, NoticeToast, pickImages } from './handoff.tsx'
 import { readForSignIn } from './sign-in-reads.ts'
+import { hideUpdate, readHiddenUpdate, updateToShow } from './update-line.ts'
 import { HomeIcon } from './home-icons.tsx'
 import {
   filterPresets, firstModel, introVideoUrl, listModels, mediaUrl, useCaseRequest, workMediaUrl,
@@ -120,6 +121,40 @@ function UpdateNotice({ t, plugin, here }: { t: T; plugin: PluginInfo; here: boo
           </Button>
         )}
       </div>
+    </div>
+  )
+}
+
+/**
+ * A newer plugin release, told in one line above the Meshy page's bar, centred in the space already there: what is out,
+ * and "Update plugin", which opens the plugin page (where it is updated: uninstall, then add it again; that is its
+ * tooltip, and the plugin page says it in full). Laid over that space, so the page sits where it does with or without
+ * it. Closing it hides this version's notice until a later one is out.
+ */
+function UpdateLine({ t, plugin }: { t: T; plugin: PluginInfo | undefined }) {
+  const [hidden, setHidden] = useState(() => readHiddenUpdate(globalThis.localStorage))
+  const version = updateToShow(plugin?.update, hidden)
+  const openBundle = getOpenBundle()
+  if (!version || !plugin) return null
+  return (
+    <div className="meshy-update-line">
+      <span className="meshy-dot" data-on aria-hidden="true" />
+      <span className="meshy-update-line-title">{t('update.title', { version })}</span>
+      {openBundle && (
+        <>
+          <span aria-hidden="true">·</span>
+          <button type="button" title={t('update.hint', { current: plugin.version })} onClick={() => openBundle(PACKAGE)}>{t('update.action')}</button>
+        </>
+      )}
+      <button
+        type="button" className="meshy-update-line-close" aria-label={t('update.hide')} title={t('update.hide')}
+        onClick={() => {
+          hideUpdate(globalThis.localStorage, version)
+          setHidden(version)
+        }}
+      >
+        <HomeIcon name="x" size={12} stroke={2} />
+      </button>
     </div>
   )
 }
@@ -708,6 +743,7 @@ function PageHeader({ t, tab, onTab, onAccount, onSignOut, status, linkTo, plugi
   }
   return (
     <header className="meshy-bar">
+      <UpdateLine t={t} plugin={plugin} />
       <span className="meshy-bar-brand">
         <Logo />
         Meshy

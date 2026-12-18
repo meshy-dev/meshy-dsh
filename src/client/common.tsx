@@ -1129,11 +1129,23 @@ body[data-ds-dark-theme] .meshy-root .meshy-slider{--meshy-slider-on:var(--meshy
 .meshy-video-close{appearance:none;position:absolute;top:8px;right:8px;z-index:2;display:flex;align-items:center;justify-content:center;width:36px;height:36px;margin:0;padding:0;border:0;border-radius:50%;background:rgba(0,0,0,.6);color:#fff;cursor:pointer}
 .meshy-video-close:hover{background:rgba(0,0,0,.8)}
 /* Full-round shapes stay circles and pills under the host's superellipse corners (its corner-shape.css) */
-.meshy-step-n,.meshy-pill-btn,.meshy-video-close,.meshy-recent-action,.meshy-badge,.meshy-dot,.meshy-progress,.meshy-progress>span,.meshy-skeleton[data-round],.meshy-slider-track,.meshy-slider-thumb,.meshy-tile-badge,.meshy-work-track,.meshy-model-bar,.meshy-model-mark,.meshy-bar-tabs button[aria-current=page]::after{corner-shape:round}
+.meshy-step-n,.meshy-pill-btn,.meshy-video-close,.meshy-recent-action,.meshy-badge,.meshy-dot,.meshy-progress,.meshy-progress>span,.meshy-skeleton[data-round],.meshy-slider-track,.meshy-slider-thumb,.meshy-tile-badge,.meshy-work-track,.meshy-model-bar,.meshy-model-mark,.meshy-update-line,.meshy-update-line-close,.meshy-bar-tabs button[aria-current=page]::after{corner-shape:round}
 @container (max-width:767px){.meshy-page-inner{gap:48px;padding:40px 16px}.meshy-h2{font-size:18px;line-height:22px}.meshy-home-hero h2{font-size:26px}.meshy-suggest{justify-content:flex-start}.meshy-suggest>li{flex:0 0 calc(50% - 4px);max-width:none}.meshy-page .meshy-recent{grid-template-columns:repeat(3,minmax(0,1fr))}.meshy-page .meshy-steps,.meshy-page .meshy-tips{grid-template-columns:1fr}.meshy-step{flex-direction:row;gap:16px;padding:16px}.meshy-step-title{font-size:14px;line-height:20px}.meshy-start>img{object-position:70% center}.meshy-start-copy{max-width:none;padding:28px 24px}.meshy-start h2{font-size:24px}.meshy-start p{font-size:14px}.meshy-presets-body{flex-direction:column;align-items:stretch;gap:16px}.meshy-rail{position:static;flex-direction:row;gap:8px;width:auto;overflow-x:auto}.meshy-rail-item{width:auto;border-radius:999px;corner-shape:round}.meshy-preset-cover{width:240px}}
 @container (max-width:639px){.meshy-page .meshy-recent{grid-template-columns:repeat(2,minmax(0,1fr))}.meshy-preset{flex-direction:column}.meshy-preset-cover{width:100%;aspect-ratio:16/10}.meshy-preset-text{padding:4px 0}.meshy-video-layer{padding:16px}.meshy-video video{max-height:calc(100dvh - 32px)}}
 /* The Meshy page's header, after the DrawAI plugin's: the logo and name, the tabs in the middle, the account at the right. */
-.meshy-bar{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px;margin:8px 0 -24px}
+.meshy-bar{position:relative;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px;margin:8px 0 -24px}
+/*
+ * A newer release, in one line laid over the space above the bar (the page's top padding and the bar's own margin,
+ * 48px): out of the flow, so the bar and all below sit where they do with or without it. Centred, one line, the name
+ * cut short if the page is too narrow.
+ */
+.meshy-update-line{position:absolute;bottom:100%;left:50%;display:flex;align-items:center;gap:6px;box-sizing:border-box;max-width:100%;height:24px;margin-bottom:12px;padding:0 4px 0 10px;border-radius:12px;background:var(--meshy-surface);color:var(--meshy-soft);font-size:12px;line-height:18px;white-space:nowrap;transform:translateX(-50%)}
+.meshy-update-line-title{min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--dsw-alias-label-primary);font-weight:500}
+.meshy-update-line a,.meshy-update-line button{appearance:none;display:inline-flex;align-items:center;gap:2px;flex:none;margin:0;padding:0;border:0;background:none;color:var(--meshy-soft);font:inherit;text-decoration:none;cursor:pointer}
+.meshy-update-line a:hover,.meshy-update-line button:hover{color:var(--dsw-alias-label-primary)}
+.meshy-update-line .meshy-update-line-close{justify-content:center;width:18px;height:18px;margin-left:2px;border-radius:50%}
+.meshy-update-line .meshy-update-line-close:hover{background:var(--meshy-surface-strong)}
+.meshy-update-line :is(a,button):focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color);outline-offset:2px}
 .meshy-bar-brand{display:inline-flex;align-items:center;gap:9px;justify-self:start;font-size:22px;font-weight:700;line-height:34px;letter-spacing:-.04em}
 .meshy-bar-brand .meshy-logo{width:33px;height:33px;border-radius:10px}
 .meshy-bar-tabs{display:flex;gap:30px}

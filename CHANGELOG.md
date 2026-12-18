@@ -35,6 +35,8 @@
 
 ### Added
 
+- A one-line notice above the header when a newer plugin is out, with Update plugin (opens the
+  plugin's page) and a close button that hides it until the next version.
 - A welcome dialog the first time the Meshy page shows. You can open it again from the page
   footer.
 
