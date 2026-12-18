@@ -690,7 +690,7 @@ function AvatarMenu({ t, auth, linkTo, plugin, onSettings, onSignOut }: {
   )
 }
 
-function PageHeader({ t, tab, onTab, onAccount, onSignOut, status, linkTo, plugin, scrolled }: {
+function PageHeader({ t, tab, onTab, onAccount, onSignOut, status, linkTo, plugin }: {
   t: T
   tab: PageTab
   onTab(tab: PageTab): void
@@ -701,8 +701,6 @@ function PageHeader({ t, tab, onTab, onAccount, onSignOut, status, linkTo, plugi
   /** The site the credits pill and the avatar menu link to (MeshyPage's linkTo). */
   linkTo: Site
   plugin: PluginInfo | undefined
-  /** The page has scrolled: the bar, pinned at the top, draws a line under it. */
-  scrolled: boolean
 }) {
   const auth = status?.auth
   const [lastBalance] = useState(savedBalance)
@@ -744,7 +742,7 @@ function PageHeader({ t, tab, onTab, onAccount, onSignOut, status, linkTo, plugi
     )
   }
   return (
-    <header className="meshy-bar" data-scrolled={scrolled ? '' : undefined}>
+    <header className="meshy-bar">
       <UpdateLine t={t} plugin={plugin} />
       <span className="meshy-bar-brand">
         <Logo />
@@ -1754,16 +1752,6 @@ export function MeshyPage({ t }: { t: T }) {
   const [confirmOut, setConfirmOut] = useState(false)
   const plugin = usePlugin()
   const authRev = useAuthRevision()
-  // Whether the page has scrolled under its pinned bar; the page renders again only when that changes.
-  const [scrolled, setScrolled] = useState(false)
-  useEffect(() => {
-    const el = pageRef.current
-    if (!el) return
-    const read = () => setScrolled(el.scrollTop > 0)
-    read()
-    el.addEventListener('scroll', read, { passive: true })
-    return () => el.removeEventListener('scroll', read)
-  }, [])
   // My assets reads its list ahead, so the tab opens on it rather than on a spinner.
   useEffect(() => {
     readLibrary().catch(() => {})
@@ -1839,7 +1827,6 @@ export function MeshyPage({ t }: { t: T }) {
           status={status}
           linkTo={linkTo}
           plugin={plugin}
-          scrolled={scrolled}
         />
 
         {tab === 'explore' && (

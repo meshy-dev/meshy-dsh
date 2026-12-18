@@ -26,7 +26,6 @@
   a question. A session that never asks for any other reason (a sub-agent, an unattended run)
   still spends nothing.
 - Round controls and placeholders stay round under DeepSeek Harness's superellipse corners.
-- The header and its update notice stay at the top while the page scrolls.
 - Links to Meshy's site (footer, welcome dialog, credits, avatar menu) follow the signed-in
   account's site, and the time zone only when signed out.
 - A status or asset read that started before a sign-in or sign-out is dropped, so the previous
