@@ -139,6 +139,17 @@ function InspectButton({ inspect, t }: { inspect?: () => void; t: T }) {
   )
 }
 
+/** Full access: the run that brought the chat's estimated spend to another 100 credits says so. */
+function SpendNotice({ card, t }: { card: MeshyCard | null; t: T }) {
+  if (!card?.fullAccess || typeof card.fullAccessSpent !== 'number') return null
+  return (
+    <span className="meshy-tool-status" data-warn="">
+      <IconWarningOutlineRegular size={13} />
+      <span className="meshy-ellipsis">{t('tool.fullAccessSpent', { count: card.fullAccessSpent })}</span>
+    </span>
+  )
+}
+
 // ---------------------------------------------------------------------------
 // Model and image results (live while the generation runs in the background)
 // ---------------------------------------------------------------------------
@@ -244,12 +255,7 @@ function AssetCard({
           <span className="meshy-meta">
             {meta.map((m) => <span key={m}>{m}</span>)}
           </span>
-          {card?.fullAccess && typeof card.fullAccessSpent === 'number' && (
-            <span className="meshy-tool-status" data-warn="">
-              <IconWarningOutlineRegular size={13} />
-              <span className="meshy-ellipsis">{t('tool.fullAccessSpent', { count: card.fullAccessSpent })}</span>
-            </span>
-          )}
+          <SpendNotice card={card} t={t} />
           {status && (
             <span className="meshy-tool-status" role={phase === 'failed' ? 'alert' : undefined}>
               {phase === 'active' ? (
@@ -340,10 +346,12 @@ function SignInCard({ card, inspect, t }: { card: MeshyCard | null; inspect?: ()
   )
 }
 
-function UtilityRow({ toolName, summary, children, inspect, t }: {
+function UtilityRow({ toolName, summary, children, after, inspect, t }: {
   toolName: string
   summary: React.ReactNode
   children?: React.ReactNode
+  /** Shown under the row whether or not it is open. */
+  after?: React.ReactNode
   inspect?: () => void
   t: T
 }) {
@@ -368,6 +376,7 @@ function UtilityRow({ toolName, summary, children, inspect, t }: {
           </Button>
         )}
       </DisclosureRow>
+      {after}
     </div>
   )
 }
@@ -389,7 +398,7 @@ function CommandRow({ card, argsRaw, body, inspect, t }: {
     </span>
   )
   return (
-    <UtilityRow toolName="meshy" summary={summary} inspect={inspect} t={t}>
+    <UtilityRow toolName="meshy" summary={summary} after={<SpendNotice card={card} t={t} />} inspect={inspect} t={t}>
       {body && <pre className="meshy-tool-pre">{envelopeBody(body)}</pre>}
     </UtilityRow>
   )
