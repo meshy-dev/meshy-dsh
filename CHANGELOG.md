@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.7.0] - 2026-12-18
+
+### Changed
+
+- The Meshy page is now a plugin home, like the Meshy app in ChatGPT. Its header has the Meshy
+  name, four tabs (Explore, Examples, Showcase, My assets), a credits pill and an avatar menu.
+  The credits pill opens pricing on your own Meshy site (meshy.ai or meshy.cn). The avatar menu
+  holds your profile, plugin info, a GitHub star, About us and sign out. The labelled account
+  card stays in Settings → Meshy.
+- Showcase shows Meshy's best work. A card plays the work's turntable while the pointer is on
+  it. Opening a work plays the turntable in the background and loads the full 3D model, with
+  the same progress as the Studio preview. A work without a model plays an HD video instead.
+  The pictures and videos come from Meshy's CDN. The plugin host fetches the models and HD
+  videos, so the page only names a work and a closed preview stops its download.
+- Loading placeholders cover only the part that is still unknown, at its final size. The last
+  account status and asset list show at once while they are read again, so the page no longer
+  shifts as it loads.
+- In a chat set to Full access, paid commands run without asking, and their card says "Full
+  access, not asked". A session that never asks for any other reason (a sub-agent, an
+  unattended run) still spends nothing.
+- Round controls and placeholders stay round under DeepSeek Harness's superellipse corners.
+
+### Added
+
+- A welcome dialog the first time the Meshy page shows. You can open it again from the page
+  footer.
+
 ## [0.6.1] - 2026-12-17
 
 ### Fixed
