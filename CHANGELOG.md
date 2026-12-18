@@ -10,8 +10,9 @@
   holds your profile, plugin info, a GitHub star, About us and sign out. The labelled account
   card stays in Settings → Meshy.
 - Showcase shows Meshy's best work in two groups: Meshy models, which open as 3D, and rendered
-  model videos. A card plays the work's turntable while the pointer is on it. Opening a work plays the turntable in the background and loads the full 3D model, with
-  the same progress as the Studio preview. A work without a model plays an HD video instead.
+  model videos. A card plays the work's turntable while the pointer is on it. Opening a work
+  plays the turntable in the background and loads the full 3D model, with the same progress as
+  the Studio preview. A work without a model plays an HD video instead.
   The pictures and videos come from Meshy's CDN. The plugin host fetches the models and HD
   videos, so the page only names a work and a closed preview stops its download.
 - Loading placeholders cover only the part that is still unknown, at its final size. The last
