@@ -105,11 +105,6 @@ type Work = {
    */
   film: string
   /**
-   * Width over height of its picture, which its still, turntables and model all share: its preview's frame takes
-   * this shape, so nothing is boxed in and nothing moves when one gives way to the next.
-   */
-  aspect: number
-  /**
    * Whether its preview shows the model, to turn by dragging. The page asks the host for it by the
    * work's id (`api/meshy.model?work=`), and the host keeps which works have one (lib/tasks.js WORK_MODELS).
    */
@@ -120,18 +115,18 @@ const WORK_DIR = 'meshy-connectors/dsh/works'
 
 /** The Showcase tab: the best work made with Meshy (GROW-9505), to show what it can do. Characters, then props and scenes. */
 export const WORKS = [
-  { id: 'mouseRanger', tags: ['meshy7'], image: `${WORK_DIR}/mouse-ranger/cover.webp`, video: `${WORK_DIR}/mouse-ranger/demo.mp4`, film: '', aspect: 4 / 3, model: true },
-  { id: 'iceQueen', tags: ['blender'], image: `${WORK_DIR}/ice-queen/cover.webp`, video: `${WORK_DIR}/ice-queen/demo.mp4`, film: `${WORK_DIR}/ice-queen/demo-hd.mp4`, aspect: 4 / 3, model: false },
-  { id: 'ladyM', tags: ['blender'], image: `${WORK_DIR}/lady-m/cover.webp`, video: `${WORK_DIR}/lady-m/demo.mp4`, film: `${WORK_DIR}/lady-m/demo-hd.mp4`, aspect: 16 / 9, model: false },
-  { id: 'girlKnight', tags: ['nativeTexture', 'bake4k'], image: `${WORK_DIR}/girl-knight/cover.webp`, video: `${WORK_DIR}/girl-knight/demo.mp4`, film: '', aspect: 4 / 3, model: true },
-  { id: 'goblinKid', tags: ['blender'], image: `${WORK_DIR}/goblin-kid/cover.webp`, video: `${WORK_DIR}/goblin-kid/demo.mp4`, film: `${WORK_DIR}/goblin-kid/demo-hd.mp4`, aspect: 4 / 3, model: false },
-  { id: 'poetMerman', tags: ['bake4k'], image: `${WORK_DIR}/poet-merman/cover.webp`, video: `${WORK_DIR}/poet-merman/demo.mp4`, film: '', aspect: 4 / 3, model: true },
-  { id: 'oldKnight', tags: ['bake4k'], image: `${WORK_DIR}/old-knight/cover.webp`, video: `${WORK_DIR}/old-knight/demo.mp4`, film: '', aspect: 4 / 3, model: true },
-  { id: 'oldWoman', tags: ['meshy7'], image: `${WORK_DIR}/old-woman/cover.webp`, video: `${WORK_DIR}/old-woman/demo.mp4`, film: '', aspect: 4 / 3, model: true },
-  { id: 'gildedOwl', tags: ['meshy7'], image: `${WORK_DIR}/gilded-owl/cover.webp`, video: `${WORK_DIR}/gilded-owl/demo.mp4`, film: '', aspect: 4 / 3, model: true },
-  { id: 'jadeDisc', tags: ['meshy7'], image: `${WORK_DIR}/jade-disc/cover.webp`, video: `${WORK_DIR}/jade-disc/demo.mp4`, film: '', aspect: 4 / 3, model: true },
-  { id: 'detectiveRoom', tags: ['unreal'], image: `${WORK_DIR}/detective-room/cover.webp`, video: `${WORK_DIR}/detective-room/demo.mp4`, film: `${WORK_DIR}/detective-room/demo-hd.mp4`, aspect: 3 / 2, model: false },
-  { id: 'zenCorner', tags: ['threejs'], image: `${WORK_DIR}/zen-corner/cover.webp`, video: `${WORK_DIR}/zen-corner/demo.mp4`, film: `${WORK_DIR}/zen-corner/demo-hd.mp4`, aspect: 16 / 9, model: false },
+  { id: 'mouseRanger', tags: ['meshy7'], image: `${WORK_DIR}/mouse-ranger/cover.webp`, video: `${WORK_DIR}/mouse-ranger/demo.mp4`, film: '', model: true },
+  { id: 'iceQueen', tags: ['blender'], image: `${WORK_DIR}/ice-queen/cover.webp`, video: `${WORK_DIR}/ice-queen/demo.mp4`, film: `${WORK_DIR}/ice-queen/demo-hd.mp4`, model: false },
+  { id: 'ladyM', tags: ['blender'], image: `${WORK_DIR}/lady-m/cover.webp`, video: `${WORK_DIR}/lady-m/demo.mp4`, film: `${WORK_DIR}/lady-m/demo-hd.mp4`, model: false },
+  { id: 'girlKnight', tags: ['nativeTexture', 'bake4k'], image: `${WORK_DIR}/girl-knight/cover.webp`, video: `${WORK_DIR}/girl-knight/demo.mp4`, film: '', model: true },
+  { id: 'goblinKid', tags: ['blender'], image: `${WORK_DIR}/goblin-kid/cover.webp`, video: `${WORK_DIR}/goblin-kid/demo.mp4`, film: `${WORK_DIR}/goblin-kid/demo-hd.mp4`, model: false },
+  { id: 'poetMerman', tags: ['bake4k'], image: `${WORK_DIR}/poet-merman/cover.webp`, video: `${WORK_DIR}/poet-merman/demo.mp4`, film: '', model: true },
+  { id: 'oldKnight', tags: ['bake4k'], image: `${WORK_DIR}/old-knight/cover.webp`, video: `${WORK_DIR}/old-knight/demo.mp4`, film: '', model: true },
+  { id: 'oldWoman', tags: ['meshy7'], image: `${WORK_DIR}/old-woman/cover.webp`, video: `${WORK_DIR}/old-woman/demo.mp4`, film: '', model: true },
+  { id: 'gildedOwl', tags: ['meshy7'], image: `${WORK_DIR}/gilded-owl/cover.webp`, video: `${WORK_DIR}/gilded-owl/demo.mp4`, film: '', model: true },
+  { id: 'jadeDisc', tags: ['meshy7'], image: `${WORK_DIR}/jade-disc/cover.webp`, video: `${WORK_DIR}/jade-disc/demo.mp4`, film: '', model: true },
+  { id: 'detectiveRoom', tags: ['unreal'], image: `${WORK_DIR}/detective-room/cover.webp`, video: `${WORK_DIR}/detective-room/demo.mp4`, film: `${WORK_DIR}/detective-room/demo-hd.mp4`, model: false },
+  { id: 'zenCorner', tags: ['threejs'], image: `${WORK_DIR}/zen-corner/cover.webp`, video: `${WORK_DIR}/zen-corner/demo.mp4`, film: `${WORK_DIR}/zen-corner/demo-hd.mp4`, model: false },
 ] as const satisfies readonly Work[]
 
 export type WorkId = (typeof WORKS)[number]['id']

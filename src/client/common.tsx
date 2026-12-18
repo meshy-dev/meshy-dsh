@@ -1058,7 +1058,7 @@ body[data-ds-dark-theme] .meshy-root .meshy-slider{--meshy-slider-on:var(--meshy
 .meshy-work-caption span{color:var(--dsw-alias-label-secondary);font-size:12px}
 .meshy-work-open:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color);outline-offset:4px}
 .meshy-work-preview{display:flex;flex-direction:column;overflow:hidden;border-radius:16px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);box-shadow:0 20px 25px -5px rgba(0,0,0,.1),0 8px 10px -6px rgba(0,0,0,.1)}
-.meshy-work-preview-media{position:relative;display:flex;align-items:center;justify-content:center;aspect-ratio:var(--meshy-ratio,16/9);background:#111318;color:rgba(255,255,255,.35)}
+.meshy-work-preview-media{position:relative;display:flex;align-items:center;justify-content:center;aspect-ratio:16/9;max-height:calc(100dvh - 220px);background:#111318;color:rgba(255,255,255,.35)}
 .meshy-video :is(.meshy-work-backdrop>:is(img,video),.meshy-work-film){position:absolute;inset:0;width:100%;height:100%;max-height:none;object-fit:contain;border-radius:0;background:none;box-shadow:none}
 .meshy-work-model{position:absolute;inset:0;cursor:grab;touch-action:none}
 .meshy-work-backdrop{position:absolute;inset:0;pointer-events:none;transition:opacity .3s}
@@ -1084,8 +1084,6 @@ body[data-ds-dark-theme] .meshy-root .meshy-slider{--meshy-slider-on:var(--meshy
 .meshy-suggest-item:focus-visible,.meshy-pill-btn:focus-visible,.meshy-rail-item:focus-visible,.meshy-video-close:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color);outline-offset:2px}
 .meshy-video-layer{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;padding:32px;background:rgba(0,0,0,.4)}
 .meshy-video{position:relative;width:100%;max-width:960px}
-/* A work's layer is as wide as its picture can be: within 960px and the window, and no taller than 70% of the window. */
-.meshy-video:has(>.meshy-work-preview){width:min(100%,960px,calc(70dvh * var(--meshy-ratio,1.7778)))}
 .meshy-video video{display:block;width:100%;max-height:calc(100dvh - 64px);border-radius:16px;background:#000;box-shadow:0 20px 25px -5px rgba(0,0,0,.1),0 8px 10px -6px rgba(0,0,0,.1)}
 .meshy-video-close{appearance:none;position:absolute;top:8px;right:8px;z-index:2;display:flex;align-items:center;justify-content:center;width:36px;height:36px;margin:0;padding:0;border:0;border-radius:50%;background:rgba(0,0,0,.6);color:#fff;cursor:pointer}
 .meshy-video-close:hover{background:rgba(0,0,0,.8)}
