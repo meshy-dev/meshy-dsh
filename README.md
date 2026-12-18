@@ -50,8 +50,11 @@ shell, and the plugin does not pass it on either.
   for your approval, showing the agent's estimate and where it comes from (`make --dry-run` or the
   published price list) next to your balance, or "price unknown" when there is none; declining
   costs nothing. In a chat you set to **Full access** it runs without asking, and its card says
-  "Full access, not asked"; each time the chat's estimates add up to another 100 or so credits (a
-  command with no estimate counts as 50), that command's card says so once, without stopping it. A
+  "Full access, not asked"; each time the chat's credits add up to another 100 or so, that
+  command's card says so once, without stopping it. The total counts what Meshy actually charged
+  (a refund lowers it); a command Meshy has not reported a charge for yet counts at its estimate,
+  or 50 without one. A charge that arrives after a card showed is noted on the next paid command's
+  card. A
   session that never asks for any other reason (a sub-agent, an
   unattended run) spends nothing. A `create` returns as soon as Meshy accepts the task; `make` and following a task
   (`tasks wait`, `tasks stream`, a create that waits) run as dsh background jobs: several can run

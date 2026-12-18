@@ -139,7 +139,7 @@ function InspectButton({ inspect, t }: { inspect?: () => void; t: T }) {
   )
 }
 
-/** Full access: the run that brought the chat's estimated spend to another 100 credits says so. */
+/** Full access: the first card to show the chat's credits past another 100 says so. */
 function SpendNotice({ card, t }: { card: MeshyCard | null; t: T }) {
   if (!card?.fullAccess || typeof card.fullAccessSpent !== 'number') return null
   return (

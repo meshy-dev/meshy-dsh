@@ -21,9 +21,9 @@
   account status and asset list show at once while they are read again, so the page no longer
   shifts as it loads.
 - In a chat set to Full access, paid commands run without asking, and their card says "Full
-  access, not asked". Each time the chat's estimated spend passes another 100 credits, that
-  command's card says so instead (a command with no estimate counts as 50). It is a notice, not
-  a question. A session that never asks for any other reason (a sub-agent, an unattended run)
+  access, not asked". Each time the chat's credits pass another 100, a card says so instead. The
+  total counts what Meshy charged each command, and its estimate (50 without one) only until the
+  charge is known, so a low estimate cannot hide it. It is a notice, not a question. A session that never asks for any other reason (a sub-agent, an unattended run)
   still spends nothing.
 - Round controls and placeholders stay round under DeepSeek Harness's superellipse corners.
 - Links to Meshy's site (footer, welcome dialog, credits, avatar menu) follow the signed-in
