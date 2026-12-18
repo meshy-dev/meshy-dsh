@@ -48,7 +48,9 @@ shell, and the plugin does not pass it on either.
   else, so the CLI's `install` and `skills install` do not run there. A command that spends credits (`make`, an API `create`, a non-GET `api` call) first asks
   for your approval, showing the agent's estimate and where it comes from (`make --dry-run` or the
   published price list) next to your balance, or "price unknown" when there is none; declining
-  costs nothing. A `create` returns as soon as Meshy accepts the task; `make` and following a task
+  costs nothing. In a chat you set to **Full access** it runs without asking, and its card says
+  "Full access, not asked"; a session that never asks for any other reason (a sub-agent, an
+  unattended run) spends nothing. A `create` returns as soon as Meshy accepts the task; `make` and following a task
   (`tasks wait`, `tasks stream`, a create that waits) run as dsh background jobs: several can run
   at once, you keep chatting, and the agent hears when each ends. The agent follows a task with
   `tasks stream`, so its card shows progress. If a wait gives up, the task keeps running on Meshy

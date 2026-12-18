@@ -219,6 +219,7 @@ function AssetCard({
     typeof credits === 'number' && credits > 0
       ? t('tool.creditsSpent', { count: credits })
       : phase === 'active' && typeof card?.estimate === 'number' ? t('tool.estimate', { count: card.estimate }) : null,
+    card?.fullAccess ? t('tool.fullAccess') : null,
     phase === 'done' && card?.format ? card.format.toUpperCase() : null,
     phase === 'done' && live?.finishedAt ? agoText(live.finishedAt, Date.now(), locale) : null,
   ].filter(Boolean) as string[]

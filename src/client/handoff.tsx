@@ -35,6 +35,27 @@ export function NoticeToast({ notice, anchor, onDone }: { notice: Notice; anchor
 type InputHook = <V>(select: (s: { draft: string }) => V) => V
 type Composer = { actions: InputActions; draftEmpty(): boolean | undefined; focus(): void; notify(notice: Notice): void }
 const composers = new Map<string, Composer>()
+const composerWaiters = new Set<(sessionId: string, composer: Composer) => void>()
+
+/** How long a request started from the Meshy page waits for its new session's composer. */
+const NEW_SESSION_MS = 10_000
+
+/**
+ * The next chat composer to mount, for a request started outside any chat: dsh opens the new
+ * session without naming it, and its composer reports itself as it mounts. Undefined after `ms`.
+ */
+function nextComposer(ms: number): Promise<{ sessionId: string; composer: Composer } | undefined> {
+  return new Promise((resolve) => {
+    const done = (found?: { sessionId: string; composer: Composer }) => {
+      clearTimeout(timer)
+      composerWaiters.delete(waiter)
+      resolve(found)
+    }
+    const waiter = (sessionId: string, composer: Composer) => done({ sessionId, composer })
+    const timer = setTimeout(() => done(), ms)
+    composerWaiters.add(waiter)
+  })
+}
 
 /**
  * An invisible `conversation.input.overlay` entry: it records its chat's input actions, so an
@@ -56,6 +77,7 @@ export function ComposerTracker(props: { meshySession?: string; inputActions?: I
       notify: (n) => setNotice((prev) => ({ ...n, seq: (prev?.seq ?? 0) + 1 })),
     }
     composers.set(id, entry)
+    for (const waiter of [...composerWaiters]) waiter(id, entry)
     return () => {
       if (composers.get(id) === entry) composers.delete(id)
     }
@@ -155,6 +177,39 @@ export function handOffFromCommand(sessionId: string, entry: Entry, locale: 'en'
       if (notice) composers.get(sessionId)?.notify(notice)
     })
   }, 0)
+}
+
+/**
+ * Hand the Meshy page's request to a new session. Words alone go in as the session opens; images
+ * are saved under that session's meshy_input/ once its composer mounts, and the request naming
+ * them goes in then.
+ */
+export async function handOffToNewSession(
+  start: (prompt: string) => void,
+  images: readonly File[],
+  request: (files: readonly string[]) => string,
+): Promise<HandOffResult> {
+  if (images.length === 0) {
+    start(request([]))
+    return { status: 'composer' }
+  }
+  const next = nextComposer(NEW_SESSION_MS)
+  start('')
+  const found = await next
+  if (!found) return { status: 'failed', message: 'the new session did not open' }
+  let files: string[]
+  try {
+    files = await Promise.all(images.map((file) => saveImage(found.sessionId, file)))
+  } catch (err) {
+    return { status: 'failed', message: String((err as Error)?.message ?? err) }
+  }
+  const { composer } = found
+  const outcome = await putInComposer(
+    { inputActions: composer.actions, draftEmpty: composer.draftEmpty(), copy: writeClipboard },
+    request(files),
+  )
+  if (outcome === 'composer') requestAnimationFrame(() => composer.focus())
+  return { status: outcome }
 }
 
 /** Run one entry for a chat; the composer is the chat's own, else the request is copied. */

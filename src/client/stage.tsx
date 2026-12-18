@@ -524,8 +524,47 @@ function AnimationBar({ viewer, width, t }: { viewer: Viewer; width: number; t: 
   )
 }
 
+/**
+ * A model (or `label`'s thing) on its way, over the stage: the pulsing logo, what is happening, and once the download
+ * is past its first window, how far it has got (only the bytes so far when the size is unknown).
+ */
+export function ViewerLoading({ t, preparing, progress, label }: { t: T; preparing: boolean; progress?: [number, number]; label?: string }) {
+  return (
+    <div className="meshy-overlay" role="status">
+      <Logo />
+      <TextShimmer active>{preparing ? t('viewer.preparing') : label ?? t('viewer.loading')}</TextShimmer>
+      {!preparing && progress && (progress[1] > WINDOW || progress[0] > WINDOW) && (
+        progress[1] > 0 ? (
+          <>
+            <span className="meshy-progress meshy-viewer-progress">
+              <span style={{ width: `${Math.min(100, (progress[0] / progress[1]) * 100)}%` }} />
+            </span>
+            <span className="meshy-small meshy-muted">{fileSizeText(progress[0])} / {fileSizeText(progress[1])}</span>
+          </>
+        ) : (
+          <span className="meshy-small meshy-muted">{fileSizeText(progress[0])}</span>
+        )
+      )}
+    </div>
+  )
+}
+
+/** A model that could not be shown, why, and a way to try again. */
+export function ViewerFailed({ t, error, onRetry }: { t: T; error: string; onRetry(): void }) {
+  return (
+    <div className="meshy-overlay" role="alert">
+      <IconWarningOutlineRegular size={20} />
+      <span>{t('viewer.failed')}</span>
+      <span className="meshy-muted meshy-small">{error}</span>
+      <Button variant="outline" size="sm" icon={<IconRefreshOutlineRegular size={14} />} onClick={onRetry}>
+        {t('viewer.retry')}
+      </Button>
+    </div>
+  )
+}
+
 /** Load failures in the user's terms; the raw message only when nothing better is known. */
-function viewerError(err: unknown, t: T): string {
+export function viewerError(err: unknown, t: T): string {
   if (err instanceof TooLarge) return t('viewer.tooLarge', { size: fileSizeText(err.size), limit: fileSizeText(MAX_GLB) })
   const message = String((err as Error)?.message ?? err)
   if (/draco/i.test(message)) return t('viewer.draco')
@@ -584,7 +623,9 @@ export function StageViewer({
       ? `addr:${source.address}`
       : source.kind === 'file'
         ? `file:${source.sessionId}:${source.file}`
-        : `task:${source.resource}:${source.taskId}:${source.variant ?? ''}`
+        : source.kind === 'work' || source.kind === 'film'
+          ? `${source.kind}:${source.work}:${source.site}`
+          : `task:${source.resource}:${source.taskId}:${source.variant ?? ''}`
   const clipTask = task ?? (source.kind === 'task' ? { resource: source.resource, taskId: source.taskId } : undefined)
   const clipKey = clipTask ? `${clipTask.resource}:${clipTask.taskId}:${variants.join(',')}` : ''
 
@@ -685,34 +726,8 @@ export function StageViewer({
       </div>
       <div className="meshy-canvas">
         <div ref={host} className="meshy-stage" role="img" aria-label={t('viewer.title')} />
-        {!viewer && !error && (
-          <div className="meshy-overlay" role="status">
-            <Logo />
-            <TextShimmer active>{preparing ? t('viewer.preparing') : t('viewer.loading')}</TextShimmer>
-            {!preparing && progress && (progress[1] > WINDOW || progress[0] > WINDOW) && (
-              progress[1] > 0 ? (
-                <>
-                  <span className="meshy-progress meshy-viewer-progress">
-                    <span style={{ width: `${Math.min(100, (progress[0] / progress[1]) * 100)}%` }} />
-                  </span>
-                  <span className="meshy-small meshy-muted">{fileSizeText(progress[0])} / {fileSizeText(progress[1])}</span>
-                </>
-              ) : (
-                <span className="meshy-small meshy-muted">{fileSizeText(progress[0])}</span>
-              )
-            )}
-          </div>
-        )}
-        {error && (
-          <div className="meshy-overlay" role="alert">
-            <IconWarningOutlineRegular size={20} />
-            <span>{t('viewer.failed')}</span>
-            <span className="meshy-muted meshy-small">{error}</span>
-            <Button variant="outline" size="sm" icon={<IconRefreshOutlineRegular size={14} />} onClick={() => setRetry((n) => n + 1)}>
-              {t('viewer.retry')}
-            </Button>
-          </div>
-        )}
+        {!viewer && !error && <ViewerLoading t={t} preparing={preparing} progress={progress} />}
+        {error && <ViewerFailed t={t} error={error} onRetry={() => setRetry((n) => n + 1)} />}
         {viewer && stats && <Stats viewer={viewer} size={showSize ? size : 0} t={t} />}
         {viewer && <AnimationBar viewer={viewer} width={width} t={t} />}
       </div>

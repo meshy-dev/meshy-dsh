@@ -205,7 +205,7 @@ const calls = () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\
 const ran = (args) => calls().some((c) => c.args === args);
 const execution = { agent: { session: { header: { id: "s1", cwd: ws } } } };
 
-test("host: apply registers session refresh, meshy service, shellEnv, 3 tools, systemPrompt, and 11 routes", () => {
+test("host: apply registers session refresh, meshy service, shellEnv, 3 tools, systemPrompt, and 12 routes", () => {
   const routes = [];
   const pending = [];
   const effects = [];
@@ -242,6 +242,7 @@ test("host: apply registers session refresh, meshy service, shellEnv, 3 tools, s
     "GET /api/meshy.tasks",
     "GET /api/meshy.library",
     "GET /api/meshy.model",
+    "GET /api/meshy.film",
     "POST /api/meshy.input",
     "GET /api/meshy.events",
     "GET /api/meshy.env.hdr",

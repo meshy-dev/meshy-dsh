@@ -31,6 +31,8 @@ export type TaskRow = {
   formats?: string[]
   localFile?: string | null
   files?: string[]
+  /** The workspace picture an image create started from. */
+  input?: string | null
   parentTaskId?: string | null
   error?: string | null
   readError?: string | null
@@ -84,6 +86,8 @@ export type MeshyCard = {
   tasks?: MeshyCardItem[]
   paid?: boolean
   estimate?: number
+  /** Spent without asking: the user set the chat to Full access. */
+  fullAccess?: boolean
   resource?: string
   stage?: string
   kind?: AssetKind | string
@@ -440,6 +444,8 @@ export type Asset = {
   /** Every workspace file saved for it: a rig's walking GLB as well as the rigged one it shows. */
   files: string[]
   thumbnail: string | null
+  /** The workspace picture it was made from, shown behind its progress. */
+  input: string | null
   progress: number | null
   credits: number | null
   at: number
@@ -550,6 +556,7 @@ export function assetsOf(
       file,
       files,
       thumbnail: row.thumbnail ?? (derived ? parent?.thumbnail ?? null : null),
+      input: row.input ?? null,
       progress: typeof row.progress === 'number' ? Math.max(0, Math.min(100, Math.round(row.progress))) : null,
       credits: typeof row.credits === 'number' ? row.credits : null,
       at: row.createdAt ?? row.startedAt ?? 0,
@@ -593,6 +600,7 @@ export function assetsOf(
       file: rel,
       files: [rel],
       thumbnail: null,
+      input: null,
       progress: null,
       credits: null,
       at: m.mtimeMs,
