@@ -263,9 +263,10 @@ dialog.meshy-welcome{--mw-ink:var(--dsw-alias-label-primary,#18181b);--mw-muted:
 .meshy-welcome .meshy-welcome-card{--mw-hue:#86c51d;display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:0;overflow:hidden;border-radius:14px;background:color-mix(in srgb,var(--mw-hue) 13%,var(--dsw-alias-bg-base,#fff));color:color-mix(in srgb,var(--mw-hue) 58%,var(--mw-ink))}
 .meshy-welcome-card[data-kind=animate]{--mw-hue:#8b6cf0}
 .meshy-welcome-card[data-kind=print]{--mw-hue:#e8a332}
-.meshy-welcome-card-media{display:block;aspect-ratio:16/10;overflow:hidden;background:color-mix(in srgb,var(--mw-hue) 24%,var(--dsw-alias-bg-base,#fff))}
+.meshy-welcome-card-media{display:block;aspect-ratio:2/1;overflow:hidden;background:color-mix(in srgb,var(--mw-hue) 24%,var(--dsw-alias-bg-base,#fff))}
 .meshy-welcome-card-media img{width:100%;height:100%;object-fit:cover;transition:transform .3s}
-.meshy-welcome-card[data-kind=print] .meshy-welcome-card-media img{object-position:center 60%}
+.meshy-welcome-card[data-kind=create] .meshy-welcome-card-media img{object-position:center 22%}
+.meshy-welcome-card[data-kind=print] .meshy-welcome-card-media img{object-position:center 45%}
 .meshy-welcome-card-copy{display:flex;flex-direction:column;gap:4px;padding:11px 13px 13px}
 .meshy-welcome-card small{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12px;font-weight:600;line-height:18px}
 .meshy-welcome-card strong{color:var(--mw-ink);font-size:14px;font-weight:600;line-height:1.45;letter-spacing:-.01em}
