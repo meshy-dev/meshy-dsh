@@ -19,7 +19,7 @@ import { readForSignIn } from './sign-in-reads.ts'
 import { HomeIcon } from './home-icons.tsx'
 import {
   filterPresets, introVideoUrl, mediaUrl, useCaseRequest, workMediaUrl,
-  BANNER_ART, NEW_ACCOUNT_CREDITS, NEW_ACCOUNT_MODELS, PRESET_FILTERS, PRESETS, SUGGESTIONS, WORKS,
+  BANNER_ART, NEW_ACCOUNT_CREDITS, NEW_ACCOUNT_MODELS, PRESET_FILTERS, PRESETS, SUGGESTIONS, WORK_GROUPS, WORKS,
   type PresetFilter, type PresetId, type SuggestionId,
 } from './home.ts'
 import { detectLocale, type T } from './locales.ts'
@@ -1269,23 +1269,30 @@ type ShowcaseWork = (typeof WORKS)[number]
 
 /**
  * The Showcase tab: the best work made with Meshy, as DrawAI shows its own: a picture and its name,
- * the turntable on hover, and a click opens it large. Nothing here asks for one like it.
+ * the turntable on hover, and a click opens it large. Nothing here asks for one like it. The works with a
+ * model come first, then those shown by their film only (WORK_GROUPS).
  */
 function HomeShowcase({ t, site }: { t: T; site: Site }) {
   const [open, setOpen] = useState<ShowcaseWork>()
   // One close for the layer's life: a new one on each render would move the focus back to its close button.
   const close = useCallback(() => setOpen(undefined), [])
   return (
-    <section className="meshy-block" aria-labelledby="meshy-showcase-title">
+    <>
       {/* The tabs already name the page; the heading stays for screen readers. */}
       <h2 id="meshy-showcase-title" className="meshy-sr-only">{t('tabs.showcase')}</h2>
-      <ul className="meshy-works">
-        {WORKS.map((work) => (
-          <WorkCard key={work.id} t={t} site={site} work={work} onOpen={() => setOpen(work)} />
-        ))}
-      </ul>
+      {/* Two parts, each a section of the page with its usual heading and spacing. */}
+      {WORK_GROUPS.map((group) => (
+        <section key={group.id} className="meshy-block" aria-labelledby={`meshy-works-${group.id}`}>
+          <HomeHeading id={`meshy-works-${group.id}`} title={t(`home.work.group.${group.id}`)} />
+          <ul className="meshy-works">
+            {group.works.map((work) => (
+              <WorkCard key={work.id} t={t} site={site} work={work} onOpen={() => setOpen(work)} />
+            ))}
+          </ul>
+        </section>
+      ))}
       {open && <WorkPreview t={t} site={site} work={open} onClose={close} />}
-    </section>
+    </>
   )
 }
 

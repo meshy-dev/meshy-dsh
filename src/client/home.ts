@@ -130,6 +130,15 @@ export const WORKS = [
 
 export type WorkId = (typeof WORKS)[number]['id']
 
+/**
+ * The Showcase in two parts, told apart by the data: the works with a model to turn, then those shown by their
+ * turntable film only. Each keeps the order of WORKS.
+ */
+export const WORK_GROUPS = [
+  { id: 'models', works: WORKS.filter((work) => work.model) },
+  { id: 'videos', works: WORKS.filter((work) => !work.model) },
+] as const
+
 /** A work's still or turntable: a CDN path on the user's site, or a full URL as it is; null when empty. */
 export function workMediaUrl(site: Site, value: string): string | null {
   const v = value.trim()

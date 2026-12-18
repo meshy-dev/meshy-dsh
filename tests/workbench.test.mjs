@@ -391,3 +391,16 @@ test('showcase: a work can be closed while it loads (nothing is stacked over the
   assert.match(rule('.meshy-video-close'), /z-index:2/, 'the close button sits above the layer')
   assert.doesNotMatch(rule('.meshy-work-preview-media .meshy-overlay'), /z-index/, 'the loading overlay does not cover it')
 })
+
+test('showcase: two parts told apart by the data, models then films, together all the works once each', async () => {
+  const { WORKS, WORK_GROUPS } = await import('../src/client/home.ts')
+  const [models, videos] = WORK_GROUPS
+  assert.deepEqual(WORK_GROUPS.map((g) => g.id), ['models', 'videos'])
+  assert.ok(models.works.every((w) => w.model) && videos.works.every((w) => !w.model))
+  assert.deepEqual([...models.works.map((w) => w.id)], ['mouseRanger', 'girlKnight', 'poetMerman', 'oldKnight', 'oldWoman', 'gildedOwl', 'jadeDisc'])
+  assert.deepEqual([...videos.works.map((w) => w.id)], ['iceQueen', 'ladyM', 'goblinKid', 'detectiveRoom', 'zenCorner'])
+  const all = [...models.works, ...videos.works].map((w) => w.id)
+  assert.equal(all.length, WORKS.length)
+  assert.deepEqual([...all].sort(), WORKS.map((w) => w.id).sort())
+  for (const g of WORK_GROUPS) for (const [lang, copy] of [['en', en], ['zh', zh]]) assert.ok(copy[`home.work.group.${g.id}`], `${lang} home.work.group.${g.id}`)
+})
