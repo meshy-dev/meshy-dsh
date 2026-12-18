@@ -257,8 +257,8 @@ dialog.meshy-welcome{--mw-ink:var(--dsw-alias-label-primary,#18181b);--mw-muted:
 .meshy-welcome .meshy-welcome-card{--mw-hue:#86c51d;display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:0;overflow:hidden;border-radius:14px;background:color-mix(in srgb,var(--mw-hue) 13%,var(--dsw-alias-bg-base,#fff))}
 .meshy-welcome-card[data-kind=games]{--mw-hue:#8b6cf0}
 .meshy-welcome-card[data-kind=print]{--mw-hue:#e8a332}
-.meshy-welcome-card-media{position:relative;display:block;aspect-ratio:1/1;overflow:hidden;background:color-mix(in srgb,var(--mw-hue) 24%,var(--dsw-alias-bg-base,#fff))}
-/* The cards' pictures are square, and so is their box: each fills it whole, nothing cut and nothing padded. */
+.meshy-welcome-card-media{position:relative;display:block;aspect-ratio:4/3;overflow:hidden;background:color-mix(in srgb,var(--mw-hue) 24%,var(--dsw-alias-bg-base,#fff))}
+/* As the Examples tab shows these same pictures (.meshy-preset-cover): a 4:3 box the picture fills. */
 .meshy-welcome-card-media img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transition:transform .3s}
 .meshy-welcome-card-copy{display:flex;flex-direction:column;gap:2px;padding:9px 12px 11px}
 .meshy-welcome-card strong{display:flex;align-items:center;justify-content:space-between;gap:6px;color:var(--mw-ink);font-size:14px;font-weight:600;line-height:20px}
