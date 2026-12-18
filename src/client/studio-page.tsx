@@ -16,6 +16,7 @@ import {
 import { linkSite, menuLinks, MENU_ITEMS } from './account-menu.ts'
 import { handOffToNewSession, NoticeToast, pickImages } from './handoff.tsx'
 import { readForSignIn } from './sign-in-reads.ts'
+import { hideUpdate, readHiddenUpdate, updateToShow } from './update-line.ts'
 import { HomeIcon } from './home-icons.tsx'
 import {
   filterPresets, firstModel, introVideoUrl, listModels, mediaUrl, useCaseRequest, workMediaUrl,
@@ -120,6 +121,40 @@ function UpdateNotice({ t, plugin, here }: { t: T; plugin: PluginInfo; here: boo
           </Button>
         )}
       </div>
+    </div>
+  )
+}
+
+/**
+ * A newer plugin release, told in one line above the Meshy page's bar, centred in the space already there: what is out,
+ * and "Update plugin", which opens the plugin page (where it is updated: uninstall, then add it again; that is its
+ * tooltip, and the plugin page says it in full). Laid over that space, so the page sits where it does with or without
+ * it. Closing it hides this version's notice until a later one is out.
+ */
+function UpdateLine({ t, plugin }: { t: T; plugin: PluginInfo | undefined }) {
+  const [hidden, setHidden] = useState(() => readHiddenUpdate(globalThis.localStorage))
+  const version = updateToShow(plugin?.update, hidden)
+  const openBundle = getOpenBundle()
+  if (!version || !plugin) return null
+  return (
+    <div className="meshy-update-line">
+      <span className="meshy-dot" data-on aria-hidden="true" />
+      <span className="meshy-update-line-title">{t('update.title', { version })}</span>
+      {openBundle && (
+        <>
+          <span aria-hidden="true">·</span>
+          <button type="button" title={t('update.hint', { current: plugin.version })} onClick={() => openBundle(PACKAGE)}>{t('update.action')}</button>
+        </>
+      )}
+      <button
+        type="button" className="meshy-update-line-close" aria-label={t('update.hide')} title={t('update.hide')}
+        onClick={() => {
+          hideUpdate(globalThis.localStorage, version)
+          setHidden(version)
+        }}
+      >
+        <HomeIcon name="x" size={12} stroke={2} />
+      </button>
     </div>
   )
 }
@@ -655,7 +690,7 @@ function AvatarMenu({ t, auth, linkTo, plugin, onSettings, onSignOut }: {
   )
 }
 
-function PageHeader({ t, tab, onTab, onAccount, onSignOut, status, linkTo, plugin }: {
+function PageHeader({ t, tab, onTab, onAccount, onSignOut, status, linkTo, plugin, scrolled }: {
   t: T
   tab: PageTab
   onTab(tab: PageTab): void
@@ -666,6 +701,8 @@ function PageHeader({ t, tab, onTab, onAccount, onSignOut, status, linkTo, plugi
   /** The site the credits pill and the avatar menu link to (MeshyPage's linkTo). */
   linkTo: Site
   plugin: PluginInfo | undefined
+  /** The page has scrolled: the bar, pinned at the top, draws a line under it. */
+  scrolled: boolean
 }) {
   const auth = status?.auth
   const [lastBalance] = useState(savedBalance)
@@ -707,7 +744,8 @@ function PageHeader({ t, tab, onTab, onAccount, onSignOut, status, linkTo, plugi
     )
   }
   return (
-    <header className="meshy-bar">
+    <header className="meshy-bar" data-scrolled={scrolled ? '' : undefined}>
+      <UpdateLine t={t} plugin={plugin} />
       <span className="meshy-bar-brand">
         <Logo />
         Meshy
@@ -1716,6 +1754,16 @@ export function MeshyPage({ t }: { t: T }) {
   const [confirmOut, setConfirmOut] = useState(false)
   const plugin = usePlugin()
   const authRev = useAuthRevision()
+  // Whether the page has scrolled under its pinned bar; the page renders again only when that changes.
+  const [scrolled, setScrolled] = useState(false)
+  useEffect(() => {
+    const el = pageRef.current
+    if (!el) return
+    const read = () => setScrolled(el.scrollTop > 0)
+    read()
+    el.addEventListener('scroll', read, { passive: true })
+    return () => el.removeEventListener('scroll', read)
+  }, [])
   // My assets reads its list ahead, so the tab opens on it rather than on a spinner.
   useEffect(() => {
     readLibrary().catch(() => {})
@@ -1791,6 +1839,7 @@ export function MeshyPage({ t }: { t: T }) {
           status={status}
           linkTo={linkTo}
           plugin={plugin}
+          scrolled={scrolled}
         />
 
         {tab === 'explore' && (
