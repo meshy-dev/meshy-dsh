@@ -149,6 +149,10 @@ dsh 不会自动更新已安装的插件，重新安装之前一直是你当初�
 
 命令见 [README.md](README.md#development)。发布方式：更新 `package.json` 版本与 `CHANGELOG.md`，然后建标签为 `v<版本号>` 的 GitHub Release，再从 `main` 手动运行 `publish.yml` 并填入这个标签。它通过 npm trusted publishing（GitHub OIDC）发布并附带 provenance，任何地方都不保存 npm token。不要手动 `npm publish`。
 
+pnpm 可能检查其他平台包的发布时间。CI 和发布前都会运行 `node scripts/check-npm-mirror.mjs`，核对锁定的 `meshy-cli` 及全部平台包在 npm 和 npmmirror 上的版本、发布时间和校验值，并下载镜像归档验证哈希。检查只读，忽略本地 npm 配置，不安装归档，也不触发同步。依赖缺失会阻止发布。
+
+发布后，独立的 `verify-release` 任务按标签检查 `meshy-dsh`，最多等待 10 次，每次 30 秒。已有版本跳过上传，仍会检查。若 npm 已发布但镜像尚未同步，等同步后重跑失败的检查即可，无需重新发布。也可以把 `v<version>` 换成实际标签，运行 `node scripts/check-npm-mirror.mjs --release v<version>`。同步成功后，安装器仍会检查发布时间是否已满一天。
+
 ## 许可
 
 MIT

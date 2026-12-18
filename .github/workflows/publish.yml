@@ -2,7 +2,7 @@ name: publish
 
 # Publishes one release to npm, like meshy-cli and meshy-dcc-core. Create the GitHub
 # Release for the tag first, then run this workflow by hand from main ("Run workflow")
-# with that tag. A rerun for a version already on npm does nothing.
+# with that tag. A rerun for an existing version skips publication and rechecks sync.
 #
 # No npm token is stored anywhere: it publishes through npm trusted publishing (GitHub
 # OIDC), with provenance. On npmjs.com the package trusts meshy-dev/meshy-dsh, this
@@ -18,17 +18,43 @@ on:
 
 permissions:
   contents: read
-  id-token: write
 
 jobs:
-  publish:
+  check-dependencies:
     if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    outputs:
+      commit: ${{ steps.source.outputs.commit }}
+    steps:
+      # Use the workflow's checker even for a tag that predates it.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        id: source
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          path: source
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 22
+      - name: Verify the tag's locked dependencies on npmmirror
+        working-directory: source
+        run: node ../scripts/check-npm-mirror.mjs
+
+  publish:
+    needs: check-dependencies
+    permissions:
+      contents: read
+      id-token: write
     runs-on: ubuntu-latest
     environment: release
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
-          ref: ${{ inputs.tag }}
+          ref: ${{ needs.check-dependencies.outputs.commit }}
           persist-credentials: false
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
@@ -60,14 +86,34 @@ jobs:
       # here, so the checks above run on the stock npm.
       - run: npm install -g npm@^11.5.1
 
-      # npm accepts the tarball before it is installable, so a green run is not yet "live":
-      # confirm against https://registry.npmjs.org/meshy-dsh afterwards.
+      # A failed lookup must never be treated as an unpublished version.
       - name: Publish to npm
+        shell: bash
         env:
           TAG: ${{ inputs.tag }}
         run: |
-          if npm view "meshy-dsh@${TAG#v}" version > /dev/null 2>&1; then
+          exists=$(npm view meshy-dsh versions --json --prefer-online --registry=https://registry.npmjs.org |
+            jq -r --arg version "${TAG#v}" 'if type == "array" and length > 0 then index($version) != null else error("Invalid npm versions") end')
+          if [ "$exists" = true ]; then
             echo "meshy-dsh@${TAG#v} is already on npm; skipping"
-          else
+          elif [ "$exists" = false ]; then
             npm publish --access public --provenance
+          else
+            exit 1
           fi
+
+  verify-release:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 22
+      - name: Confirm publication and mirror sync (also on reruns)
+        env:
+          TAG: ${{ inputs.tag }}
+        run: node scripts/check-npm-mirror.mjs --release "$TAG"

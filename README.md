@@ -257,6 +257,7 @@ bundled CLI rather than with `skills/`: the agent reads it through the `meshy` t
 ```bash
 npm ci && npm run build                             # rebuild lib/client*.js from src/client/ (committed)
 npm test                                            # manifest, client wrappers, host routes, tools, services, packed files
+node scripts/check-npm-mirror.mjs                    # verify all locked CLI packages on npmmirror
 node scripts/sync-skills.mjs --check                # skills/ matches the pinned meshy-3d-agent release
 node scripts/smoke.mjs                              # install into a throwaway dsh and load the skills
 node scripts/sync-skills.mjs --from ../meshy-3d-agent   # try unreleased skills from a checkout
@@ -271,7 +272,18 @@ Bump `version` in `package.json` and add a `CHANGELOG.md` entry, then create a G
 tagged `v<version>` and run [`publish.yml`](.github/workflows/publish.yml) from `main` with that
 tag. It checks the tag against `package.json`, runs the checks above and publishes with
 provenance through npm trusted publishing (GitHub OIDC), so no npm token is stored anywhere.
-Do not publish by hand.
+CI and the pre-publish job check the pinned `meshy-cli` and every optional platform package.
+pnpm can check release times even for packages it skips on the current OS. The read-only
+check compares exact versions, publication times and checksums on npm and npmmirror,
+then downloads and hashes each mirror tarball. It ignores local npm settings and never
+installs these archives or requests a sync. A missing dependency blocks publication.
+
+After publication, the separate `verify-release` job checks `meshy-dsh` at the tag version,
+allowing ten 30-second waits for propagation. An existing npm version skips the upload
+and still gets checked. If verification fails, check the reported version on npm and
+npmmirror. Once the mirror catches up, rerun the failed job or check locally with
+`node scripts/check-npm-mirror.mjs --release v<version>` (substitute the release tag).
+Do not publish by hand. Sync does not bypass the installer's minimum release age.
 
 ## License
 
