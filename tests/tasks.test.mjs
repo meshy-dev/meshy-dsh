@@ -26,6 +26,8 @@ import {
   sessionStateDir,
   TASK_ID,
   viewOf,
+  workFilmUrl,
+  workModelUrl,
 } from "../lib/tasks.js";
 import { classify, createCatalog, parseSchema, taskArgs } from "../lib/catalog.js";
 import { SCHEMA, withSchema } from "./fixtures/schema.mjs";
@@ -653,6 +655,38 @@ test("tasks: fetchModel refuses non-Meshy hosts and enforces streaming byte cap"
   }), { status: 200 });
   const res = await fetchModel("https://assets.meshy.ai/stream.glb", { max: 50, fetchImpl: streamFetch });
   await assert.rejects(() => res.arrayBuffer(), /too large/);
+
+  // The declared size goes along only when asked, and only for a body that passes through unpacked.
+  assert.equal(ok.headers.get("x-model-size"), null);
+  const sized = await fetchModel("https://cdn.meshy.ai/w.glb", { max: 200, fetchImpl: fakeFetch, withSize: true });
+  assert.equal(sized.headers.get("x-model-size"), "100");
+  const packedFetch = async () => new Response(new Uint8Array(100), { status: 200, headers: { "content-length": "60", "content-encoding": "gzip" } });
+  const packed = await fetchModel("https://cdn.meshy.ai/w.glb", { max: 200, fetchImpl: packedFetch, withSize: true });
+  assert.equal(packed.headers.get("x-model-size"), null);
+  const unsized = await fetchModel("https://cdn.meshy.ai/w.glb", { max: 200, fetchImpl: streamFetch, withSize: true });
+  assert.equal(unsized.headers.get("x-model-size"), null);
+
+  // Closing the layer while it loads: the page's request ends, and so does the CDN download.
+  let upstream;
+  const watchFetch = async (_url, init) => { upstream = init.signal; return new Response(new Uint8Array(10), { status: 200 }); };
+  const page = new AbortController();
+  await fetchModel("https://cdn.meshy.ai/w.glb", { fetchImpl: watchFetch, signal: page.signal });
+  assert.equal(upstream.aborted, false);
+  page.abort();
+  assert.equal(upstream.aborted, true, "the CDN download is cancelled with the page's request");
+});
+
+test("tasks: a Showcase model address comes only from a known work, on the asked site's CDN", () => {
+  assert.equal(workModelUrl("gildedOwl", "global"), "https://cdn.meshy.ai/meshy-connectors/dsh/works/gilded-owl/model-full.glb");
+  assert.equal(workModelUrl("gildedOwl", "cn"), "https://cdn.meshy.cn/meshy-connectors/dsh/works/gilded-owl/model-full.glb");
+  assert.equal(workModelUrl("gildedOwl", null), "https://cdn.meshy.ai/meshy-connectors/dsh/works/gilded-owl/model-full.glb");
+  for (const work of ["iceQueen", "constructor", "__proto__", "../gilded-owl", "gilded-owl", ""]) assert.equal(workModelUrl(work, "global"), null, work);
+});
+
+test("tasks: a Showcase film address comes only from a work without a model, on the asked site's CDN", () => {
+  assert.equal(workFilmUrl("zenCorner", "cn"), "https://cdn.meshy.cn/meshy-connectors/dsh/works/zen-corner/demo-hd.mp4");
+  assert.equal(workFilmUrl("ladyM", undefined), "https://cdn.meshy.ai/meshy-connectors/dsh/works/lady-m/demo-hd.mp4");
+  for (const work of ["gildedOwl", "constructor", "__proto__", "../lady-m", "lady-m", "", null]) assert.equal(workFilmUrl(work, "global"), null, String(work));
 });
 
 

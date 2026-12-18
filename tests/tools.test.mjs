@@ -15,7 +15,7 @@ import { createCatalog } from "../lib/catalog.js";
 import { createEventBus } from "../lib/events.js";
 import { hostCommand, nativeBinary } from "../lib/index.js";
 import { readAssetIndex, sessionStateDir } from "../lib/tasks.js";
-import { collectFiles, collectTasks, createTools, displayOf, prepareArgs } from "../lib/tools.js";
+import { collectFiles, collectTasks, createTools, displayOf, inputImageOf, prepareArgs } from "../lib/tools.js";
 import { withSchema } from "./fixtures/schema.mjs";
 
 const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
@@ -45,7 +45,7 @@ const taskView = (status, progress, extra = {}) => ({
 });
 
 /** The tools over a stand-in CLI. `outcome(argv, opts)` answers every command but `schema`/`balance get`. */
-function harness({ approvalOutcome = "allowed-once", hasApproval = true, jobs = null, outcome } = {}) {
+function harness({ approvalOutcome = "allowed-once", hasApproval = true, jobs = null, outcome, preset = null, policy } = {}) {
   const events = createEventBus();
   const emitted = [];
   events.subscribe((e) => emitted.push(e));
@@ -62,7 +62,9 @@ function harness({ approvalOutcome = "allowed-once", hasApproval = true, jobs = 
     return { ok: true, command: argv.slice(0, 2).join(" "), result: { echoed: argv } };
   });
   const ctx = {
-    ...(hasApproval ? { approval: { request: async (req) => { approvals.push(req); return typeof approvalOutcome === "function" ? approvalOutcome(req) : approvalOutcome; } } } : {}),
+    ...(hasApproval ? { approval: { request: async (req) => { approvals.push(req); return typeof approvalOutcome === "function" ? approvalOutcome(req) : approvalOutcome; }, overrideOf: () => policy } } : {}),
+    // dsh-permission-presets: the chat's preset by name, and its sandbox/approval bundle (`custom` has none).
+    ...(preset ? { permissionPresets: { current: () => preset.name, resolve: (name) => { if (!preset.spec) throw new Error(`unknown preset ${name}`); return preset.spec; } } } : {}),
     ...(jobs ? { jobs } : {}),
   };
   const { tools } = createTools({
@@ -157,6 +159,20 @@ test("tools: the agent's arguments pass through, minus the options the plugin ow
   // The skills read the meshy-cli skill from the CLI.
   assert.deepEqual(prepareArgs(["skills", "list"]), ["skills", "list"]);
   assert.deepEqual(prepareArgs(["skills", "read", "meshy-cli/references/auth.md"]), ["skills", "read", "meshy-cli/references/auth.md"]);
+});
+
+test("tools: the workspace picture a create starts from, for the Studio's progress", () => {
+  assert.equal(inputImageOf(["make", "meshy_input/cat.webp", "-o", "out/"]), "meshy_input/cat.webp");
+  assert.equal(inputImageOf(["make", "-o", "preview.png", "./photo.JPG"]), "./photo.JPG");
+  assert.equal(inputImageOf(["make", "--", "a.png"]), "a.png");
+  assert.equal(inputImageOf(["image-to-3d", "create", "--image-url", "meshy_input/fox.png", "--wait"]), "meshy_input/fox.png");
+  assert.equal(inputImageOf(["image-to-3d", "create", "--image-url=meshy_input/fox.jpeg"]), "meshy_input/fox.jpeg");
+  assert.equal(inputImageOf(["multi-image-to-3d", "create", "--image-urls", "front.png", "--image-urls", "side.png"]), "front.png");
+  // A prompt, a URL or a non-picture is not one.
+  assert.equal(inputImageOf(["make", "a red fox", "-o", "fox.png"]), null);
+  assert.equal(inputImageOf(["image-to-3d", "create", "--image-url", "https://cdn.meshy.ai/x.png"]), null);
+  assert.equal(inputImageOf(["image-to-3d", "create", "--image-url", "data:image/png;base64,AAAA.png"]), null);
+  assert.equal(inputImageOf(["text-to-3d", "create", "--prompt", "fox.png"]), null);
 });
 
 test("tools: arguments that start with an option, replace or print the sign-in, log in, start a viewer or install are refused", () => {
@@ -462,6 +478,34 @@ test("tools: a declined, cancelled or unavailable approval runs nothing (fail cl
   }
 });
 
+test("tools: in a chat the user set to Full access a paid command runs without asking, and its card says so", async () => {
+  const full = { name: "danger-full-access", spec: { sandbox: "danger-full-access", approval: "never" } };
+  const { meshy, approvals, runs, exec } = harness({ preset: full, policy: "never", approvalOutcome: "rejected" });
+  const value = await meshy.execute({ args: ["make", "a fox"], estimated_credits: 30 }, exec());
+  assert.equal(approvals.length, 0);
+  assert.equal(runs.length, 1);
+  assert.equal(value.paid, true);
+  assert.equal(value.fullAccess, true);
+  assert.equal(card(meshy, {}, value).fullAccess, true);
+  // A host that names its Full access preset otherwise is known by the bundle.
+  const renamed = harness({ preset: { name: "yolo", spec: full.spec }, policy: "never", approvalOutcome: "rejected" });
+  await renamed.meshy.execute({ args: ["make", "a fox"] }, renamed.exec());
+  assert.equal(renamed.approvals.length, 0);
+  assert.equal(renamed.runs.length, 1);
+});
+
+test("tools: a session that never asks but is not Full access (a sub-agent) spends nothing, and says why; Auto review still asks", async () => {
+  // A sub-agent's policy is pinned to never under a workspace-write sandbox: no preset matches.
+  const child = harness({ preset: { name: "custom", spec: null }, policy: "never", approvalOutcome: "rejected" });
+  await assert.rejects(() => child.meshy.execute({ args: ["make", "a fox"] }, child.exec()), /never asks for approval \(a sub-agent or an unattended run\).*0 credits spent/);
+  assert.equal(child.runs.length, 0);
+  // Auto review: a full sandbox whose approvals go to the reviewer.
+  const auto = harness({ preset: { name: "auto", spec: { sandbox: "danger-full-access", approval: "ask" } } });
+  const value = await auto.meshy.execute({ args: ["make", "a fox"] }, auto.exec());
+  assert.equal(auto.approvals.length, 1);
+  assert.equal(value.fullAccess, undefined);
+});
+
 // ---------------------------------------------------------------------------
 // Background jobs
 // ---------------------------------------------------------------------------
@@ -494,6 +538,7 @@ test("tools: a paid command that waits becomes a background job; its result driv
     assert.equal(e.taskId, TASK);
     assert.equal(e.resource, "image-to-3d");
     assert.equal(e.title, "red fox");
+    assert.equal(e.input, "meshy_input/fox.png");
   }
   const last = tasks.at(-1);
   assert.equal(last.kind, "model");
@@ -509,6 +554,8 @@ test("tools: a paid command that waits becomes a background job; its result driv
   assert.equal(index[TASK].jobId, "job-1");
   assert.equal(index[TASK].title, "red fox");
   assert.equal(index[TASK].file, "meshy_output/fox/model.glb");
+  // The Studio shows the picture the create started from behind its progress.
+  assert.equal(index[TASK].input, "meshy_input/fox.png");
   assert.deepEqual(bound, [], "a create without a profile binds none");
 });
 

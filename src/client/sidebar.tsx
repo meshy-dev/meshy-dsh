@@ -121,19 +121,25 @@ function ImageStage({ sessionId, asset, t }: { sessionId?: string; asset: Asset;
   )
 }
 
-function PendingStage({ asset, t }: { asset: Asset; t: T }) {
+function PendingStage({ sessionId, asset, t }: { sessionId?: string; asset: Asset; t: T }) {
   const pct = asset.progress
+  // An image create shows the user's own picture behind its progress, else the API's thumbnail.
+  const input = useWorkspaceImage(sessionId, asset.input)
   return (
     <div className="meshy-pending">
-      {asset.thumbnail && <img src={asset.thumbnail} alt="" aria-hidden="true" />}
-      <Logo />
-      <TextShimmer active>
-        {pct ? t('studio.generatingPct', { pct }) : t('studio.queued')}
-      </TextShimmer>
-      <span className="meshy-progress" data-indeterminate={pct ? undefined : ''}>
-        <span style={{ width: `${pct ?? 0}%` }} />
-      </span>
-      <span className="meshy-xs meshy-muted">{t('studio.background')}</span>
+      {input
+        ? <img className="meshy-pending-bg" src={input} alt="" aria-hidden="true" data-input="" />
+        : asset.thumbnail && <img className="meshy-pending-bg" src={asset.thumbnail} alt="" aria-hidden="true" />}
+      <div className="meshy-pending-card">
+        <Logo />
+        <TextShimmer active>
+          {pct ? t('studio.generatingPct', { pct }) : t('studio.queued')}
+        </TextShimmer>
+        <span className="meshy-progress" data-indeterminate={pct ? undefined : ''}>
+          <span style={{ width: `${pct ?? 0}%` }} />
+        </span>
+        <span className="meshy-xs meshy-muted">{t('studio.background')}</span>
+      </div>
     </div>
   )
 }
@@ -160,7 +166,9 @@ function Tile({ sessionId, asset, current, onSelect, t }: {
     snapshotKey({ resource: asset.resource, taskId: asset.taskId }),
     snapshotKey({ sessionId, file: asset.file }),
   )
-  const src = asset.kind === 'image' ? image : asset.thumbnail ?? still
+  // A running image create shows the picture it started from until the API has one.
+  const input = useWorkspaceImage(sessionId, asset.phase === 'active' ? asset.input : null)
+  const src = asset.kind === 'image' ? image : asset.thumbnail ?? still ?? input
   const label = [asset.title, asset.animated ? t('studio.animated') : null, t(`sidebar.status.${asset.phase}`)].filter(Boolean).join(' · ')
   return (
     <Tooltip label={asset.title} side="top" portal>
@@ -298,11 +306,6 @@ export function MeshyStudioTab(props: {
     () => assetsOf(data.tasks, data.models, locale, { include }),
     [data.tasks, data.models, locale, include],
   )
-  const counts = useMemo(() => ({
-    model: assets.filter((a) => a.kind === 'model').length,
-    image: assets.filter((a) => a.kind === 'image').length,
-  }), [assets])
-
   const [segment, setSegment] = useState<AssetKind>()
   const [selectedKey, setSelectedKey] = useState<string>()
   const [wanted, setWanted] = useState<StudioTarget | null>(null)
@@ -414,8 +417,8 @@ export function MeshyStudioTab(props: {
             setSelectedKey(undefined)
           }}
           items={[
-            { value: 'model', label: counts.model ? `${t('studio.models')} ${counts.model}` : t('studio.models') },
-            { value: 'image', label: counts.image ? `${t('studio.images')} ${counts.image}` : t('studio.images') },
+            { value: 'model', label: t('studio.models') },
+            { value: 'image', label: t('studio.images') },
           ]}
         />
         <span className="meshy-spacer" />
@@ -470,7 +473,7 @@ export function MeshyStudioTab(props: {
         <>
           <div className="meshy-studio-stage">
             {current.phase === 'active' ? (
-              <PendingStage asset={current} t={t} />
+              <PendingStage sessionId={sessionId} asset={current} t={t} />
             ) : current.phase !== 'done' ? (
               <FailedStage asset={current} t={t} />
             ) : current.kind === 'image' ? (

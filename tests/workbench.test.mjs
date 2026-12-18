@@ -354,3 +354,40 @@ test('libraryShows: a failed read shows its error even after a signed-out answer
   assert.equal(libraryShows({ ...base, loading: true }), 'loading')
   assert.equal(libraryShows({ ...base, loading: true, items: 3, visible: 3 }), 'items')
 })
+
+test('showcase: works keep their pictures and turntables in one place', async () => {
+  const { WORKS, workMediaUrl } = await import('../src/client/home.ts')
+  assert.equal(new Set(WORKS.map((w) => w.id)).size, WORKS.length, 'work ids are unique')
+  for (const w of WORKS) assert.ok(typeof w.image === 'string' && typeof w.video === 'string' && typeof w.film === 'string', `${w.id} has its media fields`)
+  // A still or turntable is a path on the user's site's CDN, or a full https URL as it is.
+  assert.equal(workMediaUrl('global', ''), null)
+  assert.equal(workMediaUrl('global', 'meshy-connectors/dsh/works/gilded-owl/cover.webp'), 'https://cdn.meshy.ai/meshy-connectors/dsh/works/gilded-owl/cover.webp')
+  assert.equal(workMediaUrl('cn', '/meshy-connectors/dsh/works/gilded-owl/cover.webp'), 'https://cdn.meshy.cn/meshy-connectors/dsh/works/gilded-owl/cover.webp')
+  assert.equal(workMediaUrl('cn', 'https://example.com/owl.mp4'), 'https://example.com/owl.mp4')
+})
+
+test('showcase: each work keeps its files in its own folder, and the host fetches exactly the models and films the page offers', async () => {
+  const { WORKS } = await import('../src/client/home.ts')
+  const { WORK_FILMS, WORK_MODELS, workFilmUrl, workModelUrl } = await import('../lib/tasks.js')
+  for (const w of WORKS) {
+    const dir = /^meshy-connectors\/dsh\/works\/([a-z0-9-]+)\/cover\.webp$/.exec(w.image)?.[1]
+    assert.ok(dir, `${w.id}: its still is its folder's cover.webp`)
+    if (w.video) assert.equal(w.video, `meshy-connectors/dsh/works/${dir}/demo.mp4`, `${w.id}: its turntable sits beside it`)
+    // A work's preview ends on its model, or else on its film as delivered.
+    assert.equal(w.film, w.model ? '' : `meshy-connectors/dsh/works/${dir}/demo-hd.mp4`, `${w.id}: a film exactly when there is no model`)
+    assert.equal(WORK_MODELS.get(w.id), w.model ? dir : undefined, `${w.id}: the host knows its model folder only when it has one`)
+    if (w.model) assert.equal(workModelUrl(w.id, 'cn'), `https://cdn.meshy.cn/meshy-connectors/dsh/works/${dir}/model-full.glb`)
+    assert.equal(WORK_FILMS.get(w.id), w.film ? dir : undefined, `${w.id}: the host knows its film folder only when it has one`)
+    if (w.film) assert.equal(workFilmUrl(w.id, 'global'), `https://cdn.meshy.ai/${w.film}`)
+  }
+  assert.equal(WORK_MODELS.size, WORKS.filter((w) => w.model).length, 'no model the page does not show')
+  assert.equal(WORK_FILMS.size, WORKS.filter((w) => w.film).length, 'no film the page does not show')
+})
+
+test('showcase: a work can be closed while it loads (nothing is stacked over the close button)', async () => {
+  const { readFileSync } = await import('node:fs')
+  const css = readFileSync(new URL('../src/client/common.tsx', import.meta.url), 'utf8')
+  const rule = (selector) => css.match(new RegExp(selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\{([^}]*)\\}'))?.[1] ?? ''
+  assert.match(rule('.meshy-video-close'), /z-index:2/, 'the close button sits above the layer')
+  assert.doesNotMatch(rule('.meshy-work-preview-media .meshy-overlay'), /z-index/, 'the loading overlay does not cover it')
+})
