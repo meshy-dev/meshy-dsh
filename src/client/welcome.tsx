@@ -64,16 +64,20 @@ export function useWelcome(container: React.RefObject<HTMLElement | null>) {
  */
 const TRIES = [
   { id: 'create', preset: 'photoFigurine', media: 'home-image-to-3d-cover-bbcf90d8860850ea' },
-  { id: 'animate', preset: 'gameCharacter', media: 'home-capability-animate-1-110f7030c2915aa1' },
+  // Games: the game-props example's own cover, a set of medieval game assets (the user's pick), opening that example.
+  { id: 'games', preset: 'gameProps', media: 'home-batch-models-cover-188be3680695da1f' },
   { id: 'print', preset: 'catLamp', media: 'lamp_header_1-3340552d870fb8a2' },
 ] as const satisfies readonly { id: string; preset: PresetId; media: string }[]
 
-/** Meshy's plugins for other apps, on the website's integrations pages (checked to exist on both sites). */
+/** Meshy's main plugins for other apps, each on its own integrations page (checked to exist on both sites). */
 const TOOLS = [
-  { id: 'blender', path: '/integrations/blender', icons: [TOOL_ICONS.blender] },
-  { id: 'unity', path: '/integrations/unity', icons: [TOOL_ICONS.unity] },
-  { id: 'all', path: '/integrations', icons: [TOOL_ICONS.unreal, TOOL_ICONS.maya, TOOL_ICONS.godot] },
+  { id: 'blender', path: '/integrations/blender', icon: TOOL_ICONS.blender },
+  { id: 'unity', path: '/integrations/unity', icon: TOOL_ICONS.unity },
+  // The official mark is white: on a dark tile, as the website's (dark) integrations page shows it.
+  { id: 'unreal', path: '/integrations/unreal-engine', icon: TOOL_ICONS.unreal, dark: true },
 ] as const
+/** Every plugin: the integrations page. */
+const ALL_TOOLS = '/integrations'
 
 /**
  * A picture from the CDN in a box of its final size: without network the box keeps its colour and the picture stays out.
@@ -98,9 +102,12 @@ function StarMark() {
   )
 }
 
-export function WelcomeDialog({ t, site, version, signedIn, onDismiss, onSignIn, onExample, onShowcase, onStart }: {
+export function WelcomeDialog({ t, site, linkTo, version, signedIn, onDismiss, onSignIn, onExample, onShowcase, onStart }: {
   t: T
+  /** For the pictures, from the CDN near the user. */
   site: Site
+  /** Where the website and plugin links go: the account's site once signed in (account-menu.ts linkSite). */
+  linkTo: Site
   version: string | undefined
   /** Undefined while the account is read; the footer's main button signs in until it is known to be signed in. */
   signedIn: boolean | undefined
@@ -128,7 +135,7 @@ export function WelcomeDialog({ t, site, version, signedIn, onDismiss, onSignIn,
     run()
   }
   const signedOut = signedIn === false
-  const web = SITES[site].web
+  const web = SITES[linkTo].web
   return (
     <dialog
       ref={dialog}
@@ -182,19 +189,23 @@ export function WelcomeDialog({ t, site, version, signedIn, onDismiss, onSignIn,
                 </button>
               ))}
             </div>
-            <h3>{t('welcome.tools')}</h3>
+            <div className="meshy-welcome-row">
+              <h3>{t('welcome.tools')}</h3>
+              <a className="meshy-welcome-more" href={web + ALL_TOOLS} target="_blank" rel="noreferrer">
+                {t('welcome.tools.seeAll')}
+                <HomeIcon name="arrowRight" size={15} />
+              </a>
+            </div>
             {/* One row of four: the icon and the name; what each one is shows on hover. */}
             <div className="meshy-welcome-tools">
-              <a href={web} target="_blank" rel="noreferrer" title={SITES[site].host}>
+              <a href={web} target="_blank" rel="noreferrer" title={SITES[linkTo].host}>
                 <Logo size={28} />
                 <strong>{t('page.site')}</strong>
                 <IconRightUpOutlineRegular size={12} />
               </a>
               {TOOLS.map((tool) => (
                 <a key={tool.id} href={web + tool.path} target="_blank" rel="noreferrer" title={t(`welcome.tools.${tool.id}.detail`)}>
-                  <span className="meshy-welcome-tool-mark" data-count={tool.icons.length}>
-                    {tool.icons.map((icon) => <img key={icon} src={icon} alt="" draggable={false} />)}
-                  </span>
+                  <span className="meshy-welcome-tool-mark" data-dark={'dark' in tool || undefined}><img src={tool.icon} alt="" draggable={false} /></span>
                   <strong>{t(`welcome.tools.${tool.id}`)}</strong>
                   <IconRightUpOutlineRegular size={12} />
                 </a>
@@ -253,7 +264,7 @@ dialog.meshy-welcome{--mw-ink:var(--dsw-alias-label-primary,#18181b);--mw-muted:
 .meshy-welcome-tries,.meshy-welcome-tools{display:grid;gap:12px;margin-top:10px}
 .meshy-welcome-tries{grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:18px}
 .meshy-welcome .meshy-welcome-card{--mw-hue:#86c51d;display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:0;overflow:hidden;border-radius:14px;background:color-mix(in srgb,var(--mw-hue) 13%,var(--dsw-alias-bg-base,#fff))}
-.meshy-welcome-card[data-kind=animate]{--mw-hue:#8b6cf0}
+.meshy-welcome-card[data-kind=games]{--mw-hue:#8b6cf0}
 .meshy-welcome-card[data-kind=print]{--mw-hue:#e8a332}
 .meshy-welcome-card-media{position:relative;display:block;aspect-ratio:16/9;overflow:hidden;background:color-mix(in srgb,var(--mw-hue) 24%,var(--dsw-alias-bg-base,#fff))}
 .meshy-welcome-card-media img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;transition:transform .3s}
@@ -273,9 +284,7 @@ dialog.meshy-welcome{--mw-ink:var(--dsw-alias-label-primary,#18181b);--mw-muted:
 .meshy-welcome-tools .meshy-logo{width:28px;height:28px;border-radius:8px}
 .meshy-welcome-tool-mark{display:inline-flex;align-items:center;justify-content:center;flex:none;width:28px;height:28px;border-radius:8px;background:#fff;box-shadow:inset 0 0 0 1px rgb(0 0 0 / .08)}
 .meshy-welcome-tool-mark img{width:18px;height:18px}
-.meshy-welcome-tool-mark[data-count="3"]{width:auto;padding:0 4px}
-.meshy-welcome-tool-mark[data-count="3"] img{width:13px;height:13px}
-.meshy-welcome-tool-mark[data-count="3"] img+img{margin-left:1px}
+.meshy-welcome-tool-mark[data-dark]{background:#17181c;box-shadow:none}
 .meshy-welcome-foot{display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:12px 26px;border-top:1px solid var(--mw-edge)}
 .meshy-welcome .meshy-welcome-later,.meshy-welcome .meshy-welcome-primary{padding:8px 15px;border-radius:10px;font-size:13px;font-weight:600;white-space:nowrap}
 .meshy-welcome-later:hover{background:var(--mw-wash)}

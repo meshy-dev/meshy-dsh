@@ -17,3 +17,11 @@ export function menuLinks(site: Site): { profile: string; about: string } {
   const { web } = SITES[site]
   return { profile: `${web}/settings/profile`, about: web }
 }
+
+/**
+ * The Meshy site the page's links go to (the avatar menu, the credits pill, the welcome's site and plugins):
+ * the account's own once signed in, whatever the time zone suggests; before that, the one guessed from it.
+ */
+export function linkSite(auth: { authenticated: boolean; region: Site } | null | undefined, guessed: Site): Site {
+  return auth?.authenticated ? auth.region : guessed
+}

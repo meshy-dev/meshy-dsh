@@ -13,7 +13,7 @@ import {
   PACKAGE, RELEASES, REPO, SITES,
   type PluginInfo, type Site,
 } from './common.tsx'
-import { menuLinks, MENU_ITEMS } from './account-menu.ts'
+import { linkSite, menuLinks, MENU_ITEMS } from './account-menu.ts'
 import { handOffToNewSession, NoticeToast, pickImages } from './handoff.tsx'
 import { HomeIcon } from './home-icons.tsx'
 import {
@@ -556,7 +556,7 @@ function AvatarMenu({ t, auth, plugin, onSettings, onSignOut }: {
   }, [open])
   const name = auth.account?.name ?? auth.account?.email ?? t('accountTitle')
   const email = auth.account?.name ? auth.account.email : null
-  const links = menuLinks(auth.region)
+  const links = menuLinks(linkSite(auth, auth.region))
   // Plugin info is DSH's own page for the plugin (Plugins -> Meshy), which holds the version, an update,
   // and this plugin's account panel with its refresh.
   const openBundle = getOpenBundle()
@@ -1738,6 +1738,7 @@ export function MeshyPage({ t }: { t: T }) {
         <WelcomeDialog
           t={t}
           site={site}
+          linkTo={linkSite(status?.auth, site)}
           version={plugin?.version}
           signedIn={signedIn}
           onDismiss={welcome.dismiss}
