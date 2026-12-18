@@ -25,7 +25,7 @@ import { detectLocale, type T } from './locales.ts'
 import { StageViewer, ViewerFailed, ViewerLoading, viewerError } from './stage.tsx'
 import type { Viewer } from './viewer.ts'
 import { actionPrompt, kindOf, phaseOf, resourceLabel, titleOf, type LibraryItem } from './workbench.ts'
-import { openWelcome, useWelcome, WelcomeDialog } from './welcome.tsx'
+import { useWelcome, WelcomeDialog } from './welcome.tsx'
 
 const LOW_CREDITS = 30
 
@@ -148,13 +148,7 @@ function rememberStatus(next: Status): void {
   }
 }
 
-export function MeshyPanel({ t, view, place, onWelcome }: {
-  t: T
-  view?: 'page' | 'summary'
-  place?: 'sidebar'
-  /** The Meshy page's welcome again, offered where the page holds it (its plugin info). */
-  onWelcome?(): void
-}) {
+export function MeshyPanel({ t, view, place }: { t: T; view?: 'page' | 'summary'; place?: 'sidebar' }) {
   const [status, setStatus] = useState<Status | undefined>(lastStatus)
   const [checking, setChecking] = useState(false)
   const plugin = usePlugin()
@@ -436,32 +430,23 @@ export function MeshyPanel({ t, view, place, onWelcome }: {
             </div>
           )}
 
-          {(status.cli || onWelcome) && (
+          {status.cli && (
             <div className="meshy-foot meshy-muted meshy-small">
               <span>
-                {status.cli && (plugin
+                {plugin
                   ? t('versions', { plugin: plugin.version, cli: status.cli.version })
-                  : t('cli', { version: status.cli.version }))}
+                  : t('cli', { version: status.cli.version })}
               </span>
-              <span className="meshy-actions" style={{ gap: 2 }}>
-                {onWelcome && (
-                  <Button variant="ghost" size="sm" icon={<HomeIcon name="sparkles" size={14} stroke={1.5} />} onClick={onWelcome}>
-                    {t('menu.welcome')}
-                  </Button>
-                )}
-                {status.cli && (
-                  <Tooltip label={t('refresh')} side="top">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      aria-label={t('refresh')}
-                      disabled={busy || checking}
-                      icon={<IconRefreshOutlineRegular size={14} />}
-                      onClick={refresh}
-                    />
-                  </Tooltip>
-                )}
-              </span>
+              <Tooltip label={t('refresh')} side="top">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-label={t('refresh')}
+                  disabled={busy || checking}
+                  icon={<IconRefreshOutlineRegular size={14} />}
+                  onClick={refresh}
+                />
+              </Tooltip>
             </div>
           )}
         </>
@@ -533,15 +518,14 @@ function usePageStatus(): [Status | undefined, () => void] {
 
 /**
  * The signed-in account behind the avatar, as the website header's menu (meshy-webapp components/shared/Header/AvatarMenu.tsx):
- * who (the avatar, the name, the email, and My profile beside them as its mobile account menu has it), the rows
- * in grey outline icons (account-menu.ts), then a secondary Log out button.
+ * who (the avatar, the name, the email), the rows in grey outline icons (account-menu.ts), then a secondary Log out button.
  */
-function AvatarMenu({ t, auth, plugin, onPlugin, onSignOut }: {
+function AvatarMenu({ t, auth, plugin, onSettings, onSignOut }: {
   t: T
   auth: Auth
   plugin: PluginInfo | undefined
-  /** The account and plugin settings: the versions, an update, a refresh and the welcome again. */
-  onPlugin(): void
+  /** The account and plugin settings, for plugin info where the host cannot open the plugin's page. */
+  onSettings(): void
   onSignOut(): void
 }) {
   const [open, setOpen] = useState(false)
@@ -573,6 +557,10 @@ function AvatarMenu({ t, auth, plugin, onPlugin, onSignOut }: {
   const name = auth.account?.name ?? auth.account?.email ?? t('accountTitle')
   const email = auth.account?.name ? auth.account.email : null
   const links = menuLinks(auth.region)
+  // Plugin info is DSH's own page for the plugin (Plugins -> Meshy), which holds the version, an update,
+  // and this plugin's account panel with its refresh.
+  const openBundle = getOpenBundle()
+  const openPlugin = openBundle ? () => openBundle(PACKAGE) : onSettings
   // What the avatar's dot points to: an update, or a sign-in to check, both handled in plugin info.
   const attention = !auth.verified || Boolean(plugin?.update)
   const act = (run: () => void) => () => {
@@ -598,14 +586,9 @@ function AvatarMenu({ t, auth, plugin, onPlugin, onSignOut }: {
           <div className="meshy-menu-head">
             <span className="meshy-menu-avatar" aria-hidden="true">{name.charAt(0).toUpperCase()}</span>
             <span className="meshy-menu-who">
-              {/* My profile beside them leaves less room; the whole name and email show on hover. */}
-              <span className="meshy-menu-name" title={name}>{name}</span>
-              {email && <span className="meshy-menu-sub" title={email}>{email}</span>}
+              <span className="meshy-menu-name">{name}</span>
+              {email && <span className="meshy-menu-sub">{email}</span>}
             </span>
-            <a role="menuitem" className="meshy-menu-profile" href={links.profile} target="_blank" rel="noreferrer" onClick={close}>
-              <HomeIcon name="myProfile" size={16} />
-              {t('menu.profile')}
-            </a>
           </div>
           {!auth.verified && (
             <p className="meshy-menu-note">
@@ -616,9 +599,17 @@ function AvatarMenu({ t, auth, plugin, onPlugin, onSignOut }: {
           <div className="meshy-menu-group">
             {MENU_ITEMS.map((item) => {
               switch (item) {
+                case 'profile':
+                  return (
+                    <a key={item} role="menuitem" className="meshy-menu-item" href={links.profile} target="_blank" rel="noreferrer" onClick={close}>
+                      <HomeIcon name="user" size={18} stroke={1.5} />
+                      {t('menu.profile')}
+                      <IconRightUpOutlineRegular size={12} />
+                    </a>
+                  )
                 case 'plugin':
                   return (
-                    <button key={item} type="button" role="menuitem" className="meshy-menu-item" onClick={act(onPlugin)}>
+                    <button key={item} type="button" role="menuitem" className="meshy-menu-item" onClick={act(openPlugin)}>
                       <HomeIcon name="puzzle" size={18} stroke={1.5} />
                       {t('menu.plugin')}
                       {attention && <span className="meshy-dot" data-on={auth.verified || undefined} data-warn={!auth.verified || undefined} />}
@@ -661,7 +652,7 @@ function PageHeader({ t, tab, onTab, onAccount, onSignOut, status, plugin }: {
   t: T
   tab: PageTab
   onTab(tab: PageTab): void
-  /** The account and plugin settings, for signing in, putting the CLI right, or the menu's plugin info. */
+  /** The account and plugin settings, for signing in or putting the CLI right. */
   onAccount(): void
   onSignOut(): void
   status: Status | undefined
@@ -692,7 +683,7 @@ function PageHeader({ t, tab, onTab, onAccount, onSignOut, status, plugin }: {
           <span className="meshy-credit-num">{auth.balance === null ? '—' : auth.balance.toLocaleString()}</span>
           <span className="meshy-credit-plus"><HomeIcon name="plus" size={16} /></span>
         </a>
-        <AvatarMenu t={t} auth={auth} plugin={plugin} onPlugin={onAccount} onSignOut={onSignOut} />
+        <AvatarMenu t={t} auth={auth} plugin={plugin} onSettings={onAccount} onSignOut={onSignOut} />
       </>
     )
   } else {
@@ -1607,7 +1598,7 @@ export function MeshyPage({ t }: { t: T }) {
   const [tab, setTab] = useState<PageTab>('explore')
   const pageRef = useRef<HTMLDivElement>(null)
   const [settings, setSettings] = useState(false)
-  const [status, reloadStatus] = usePageStatus()
+  const [status] = usePageStatus()
   const [confirmOut, setConfirmOut] = useState(false)
   const plugin = usePlugin()
   const authRev = useAuthRevision()
@@ -1724,24 +1715,12 @@ export function MeshyPage({ t }: { t: T }) {
       </div>
       <Modal
         open={settings}
-        onClose={() => {
-          setSettings(false)
-          // The settings read the account again (on opening, and on their refresh); the header follows.
-          reloadStatus()
-        }}
+        onClose={() => setSettings(false)}
         title={t('page.settings')}
         closeLabel={t('close')}
         className="meshy-root meshy-settings-modal"
       >
-        {settings && (
-          <MeshyPanel
-            t={t}
-            onWelcome={() => {
-              setSettings(false)
-              openWelcome()
-            }}
-          />
-        )}
+        {settings && <MeshyPanel t={t} />}
       </Modal>
       <Modal
         open={confirmOut}

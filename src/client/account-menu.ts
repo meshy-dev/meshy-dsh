@@ -3,11 +3,8 @@
 // (components/shared/SidebarAccountMenu.tsx): the rows in order, and where its links go.
 import { SITES, type Site } from './sites.ts'
 
-/**
- * The rows under the head, in order. My profile sits in the head beside the name, as the mobile
- * menu has it; plugin info opens the account and plugin settings; Log out ends the menu.
- */
-export const MENU_ITEMS = ['plugin', 'star', 'about'] as const
+/** The rows under the head, in order; plugin info opens DSH's page for the plugin, and Log out ends the menu. */
+export const MENU_ITEMS = ['profile', 'plugin', 'star', 'about'] as const
 export type MenuItem = (typeof MENU_ITEMS)[number]
 
 /**

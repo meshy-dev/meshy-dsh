@@ -5,8 +5,8 @@ import assert from 'node:assert/strict'
 import { menuLinks, MENU_ITEMS } from '../src/client/account-menu.ts'
 import { SITES } from '../src/client/sites.ts'
 
-test('avatar menu: plugin info, the GitHub star, then About us; no Get credits (the credits pill has it)', () => {
-  assert.deepEqual([...MENU_ITEMS], ['plugin', 'star', 'about'])
+test('avatar menu: My profile, plugin info, the GitHub star, then About us; no Get credits (the credits pill has it)', () => {
+  assert.deepEqual([...MENU_ITEMS], ['profile', 'plugin', 'star', 'about'])
 })
 
 test('avatar menu: My profile and About us on the global site', () => {
