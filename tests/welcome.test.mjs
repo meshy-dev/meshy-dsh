@@ -57,3 +57,14 @@ test('welcome: without storage it is kept in memory for the page', () => {
   none.add(WELCOME_ID)
   assert.equal(none.has(WELCOME_ID), true)
 })
+
+test('welcome: four tools (site, Blender, Unity, Unreal) with a See all link, and a Games card, in every language', async () => {
+  const { en, zh } = await import('../src/client/locales.ts')
+  const src = (await import('node:fs')).readFileSync(new URL('../src/client/welcome.tsx', import.meta.url), 'utf8')
+  for (const lang of [en, zh]) {
+    for (const key of ['welcome.try.games', 'welcome.try.games.body', 'welcome.tools.unreal', 'welcome.tools.unreal.detail', 'welcome.tools.seeAll']) assert.ok(lang[key], key)
+    for (const gone of ['welcome.try.animate', 'welcome.try.animate.body', 'welcome.tools.all', 'welcome.tools.all.detail']) assert.equal(lang[gone], undefined, gone)
+  }
+  assert.match(src, /id: 'unreal', path: '\/integrations\/unreal-engine'/, 'Unreal links its own page (the /integrations/unreal path is a 404)')
+  assert.match(src, /id: 'games', preset: 'gameProps', media: 'home-batch-models-cover-/, 'the Games card shows the game props and opens their example')
+})
