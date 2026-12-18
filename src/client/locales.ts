@@ -117,7 +117,6 @@ export const en = {
   'welcome.close': 'Close the welcome',
   'welcome.lead': 'Turn a sentence or a picture into a 3D model right in the chat, then texture, rig and animate it.',
   'welcome.try': 'Try these',
-  'welcome.try.hint': 'A card opens its example in Examples, where Try this starts a new chat with the request filled in.',
   'welcome.try.create': 'Text / image to 3D',
   'welcome.try.create.body': 'A sentence or a picture becomes a 3D model',
   'welcome.try.animate': 'Animation',
@@ -132,7 +131,6 @@ export const en = {
   'welcome.tools.unity.detail': 'Meshes, PBR textures and animations in Unity',
   'welcome.tools.all': 'All plugins',
   'welcome.tools.all.detail': 'Unreal Engine, Maya, Godot and more',
-  'welcome.again': 'Opens by itself only the first time. See it again under Welcome and news at the bottom of the page.',
   'welcome.later': 'Got it',
   'welcome.start': 'Start creating',
   // The Meshy page below the account: the ChatGPT app's home without its prompt box
@@ -497,7 +495,6 @@ export const zh: typeof en = {
   'welcome.close': '关闭欢迎公告',
   'welcome.lead': '在对话里用一句话或一张图片生成 3D 模型，还能贴图、绑骨、做动画。',
   'welcome.try': '试试这几件事',
-  'welcome.try.hint': '点卡片会打开「创作示例」里的这个例子，在那里点「试试这个」，就会新开一个对话，把要求填好。',
   'welcome.try.create': '文字 / 图片生成 3D',
   'welcome.try.create.body': '一句话或一张图片，生成 3D 模型',
   'welcome.try.animate': '动画',
@@ -512,7 +509,6 @@ export const zh: typeof en = {
   'welcome.tools.unity.detail': '把网格、PBR 贴图和动画导入 Unity',
   'welcome.tools.all': '全部插件',
   'welcome.tools.all.detail': 'Unreal Engine、Maya、Godot 等',
-  'welcome.again': '仅首次自动弹出，可在页面底部「欢迎与公告」重看',
   'welcome.later': '知道了',
   'welcome.start': '开始创作',
   // Meshy 页首页：输入框、建议和示例（照 ChatGPT 插件首页）

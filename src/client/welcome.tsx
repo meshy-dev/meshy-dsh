@@ -1,7 +1,7 @@
 // The Meshy page's first-run welcome, after the DrawAI plugin's (dsh-drawai 0.5.5 CreatorWelcome):
 // a native modal dialog with a hero, three things Meshy can do, Meshy's other tools and a
 // footer. It opens by itself once per announcement (welcome-state.ts), and again from the
-// page's footer or anywhere that calls openWelcome().
+// page's footer.
 import { useEffect, useRef, useState } from 'react'
 import { IconRightUpOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import { Logo, REPO, SITES, type Site } from './common.tsx'
@@ -16,24 +16,12 @@ const seen = createSeenStore()
 /** How soon to look again while another dialog is in the way. */
 const RETRY_MS = 1200
 
-const openers = new Set<() => void>()
-
-/** Opens the welcome on the Meshy page from anywhere else on it, such as the avatar menu; nothing when the page is not mounted. */
-export function openWelcome(): void {
-  for (const open of openers) open()
-}
-
 /**
- * Whether the welcome is open: by itself once the page is on screen and nothing else is open, or on `show` / `openWelcome()`.
+ * Whether the welcome is open: by itself once the page is on screen and nothing else is open, or on `show`.
  * Any way of closing it counts as seen.
  */
 export function useWelcome(container: React.RefObject<HTMLElement | null>) {
   const [visible, setVisible] = useState(false)
-  useEffect(() => {
-    const open = () => setVisible(true)
-    openers.add(open)
-    return () => { openers.delete(open) }
-  }, [])
   useEffect(() => {
     const node = container.current
     if (!node || visible || seen.has(WELCOME_ID)) return
@@ -87,12 +75,17 @@ const TOOLS = [
   { id: 'all', path: '/integrations', icons: [TOOL_ICONS.unreal, TOOL_ICONS.maya, TOOL_ICONS.godot] },
 ] as const
 
-/** A picture from the CDN in a box of its final size: without network the box keeps its colour and the picture stays out. */
-function Media({ src, className }: { src: string; className: string }) {
+/**
+ * A picture from the CDN in a box of its final size: without network the box keeps its colour and the picture stays out.
+ * `whole` shows all of it, over a blurred copy that fills the rest of the box in the picture's own colours.
+ */
+function Media({ src, className, whole }: { src: string; className: string; whole?: boolean }) {
   const [failed, setFailed] = useState(false)
+  const lost = () => setFailed(true)
   return (
     <span className={className}>
-      {!failed && <img src={src} alt="" draggable={false} onError={() => setFailed(true)} />}
+      {!failed && whole && <img className="meshy-welcome-blur" src={src} alt="" draggable={false} onError={lost} />}
+      {!failed && <img src={src} alt="" draggable={false} onError={lost} />}
     </span>
   )
 }
@@ -149,14 +142,14 @@ export function WelcomeDialog({ t, site, version, signedIn, onDismiss, onSignIn,
     >
       <div className="meshy-welcome-sheet">
         <button ref={close} type="button" className="meshy-welcome-close" onClick={onDismiss} aria-label={t('welcome.close')}>
-          <HomeIcon name="x" size={17} />
+          <HomeIcon name="x" size={16} />
         </button>
         <div className="meshy-welcome-scroll">
           <div className="meshy-welcome-hero">
             {/* Meshy's mushroom crew, the picture behind "Meet Meshy 3D"; without network the hero keeps its ground. */}
             <Media className="meshy-welcome-hero-art" src={mediaUrl(site, BANNER_ART)} />
             <div className="meshy-welcome-title">
-              <Logo size={36} />
+              <Logo size={30} />
               <h2>{t('welcome.title')}</h2>
               {version && <span>v{version}</span>}
             </div>
@@ -175,42 +168,41 @@ export function WelcomeDialog({ t, site, version, signedIn, onDismiss, onSignIn,
                 <HomeIcon name="arrowRight" size={15} />
               </button>
             </div>
-            <p>{t('welcome.try.hint')}</p>
             <div className="meshy-welcome-tries">
               {TRIES.map((item) => (
                 <button key={item.id} type="button" className="meshy-welcome-card" data-kind={item.id} onClick={then(() => onExample(item.preset))}>
-                  <Media className="meshy-welcome-card-media" src={mediaUrl(site, item.media)} />
+                  <Media className="meshy-welcome-card-media" src={mediaUrl(site, item.media)} whole />
                   <span className="meshy-welcome-card-copy">
-                    <small>
+                    <strong>
                       {t(`welcome.try.${item.id}`)}
                       <HomeIcon name="arrowRight" size={15} />
-                    </small>
-                    <strong>{t(`welcome.try.${item.id}.body`)}</strong>
+                    </strong>
+                    <small>{t(`welcome.try.${item.id}.body`)}</small>
                   </span>
                 </button>
               ))}
             </div>
             <h3>{t('welcome.tools')}</h3>
+            {/* One row of four: the icon and the name; what each one is shows on hover. */}
             <div className="meshy-welcome-tools">
-              <a href={web} target="_blank" rel="noreferrer">
-                <Logo size={40} />
-                <span><strong>{t('page.site')}</strong><small>{SITES[site].host}</small></span>
-                <IconRightUpOutlineRegular size={14} />
+              <a href={web} target="_blank" rel="noreferrer" title={SITES[site].host}>
+                <Logo size={28} />
+                <strong>{t('page.site')}</strong>
+                <IconRightUpOutlineRegular size={12} />
               </a>
               {TOOLS.map((tool) => (
-                <a key={tool.id} href={web + tool.path} target="_blank" rel="noreferrer">
+                <a key={tool.id} href={web + tool.path} target="_blank" rel="noreferrer" title={t(`welcome.tools.${tool.id}.detail`)}>
                   <span className="meshy-welcome-tool-mark" data-count={tool.icons.length}>
                     {tool.icons.map((icon) => <img key={icon} src={icon} alt="" draggable={false} />)}
                   </span>
-                  <span><strong>{t(`welcome.tools.${tool.id}`)}</strong><small>{t(`welcome.tools.${tool.id}.detail`)}</small></span>
-                  <IconRightUpOutlineRegular size={14} />
+                  <strong>{t(`welcome.tools.${tool.id}`)}</strong>
+                  <IconRightUpOutlineRegular size={12} />
                 </a>
               ))}
             </div>
           </div>
         </div>
         <div className="meshy-welcome-foot">
-          <small>{t('welcome.again')}</small>
           <button type="button" className="meshy-welcome-later" onClick={onDismiss}>{t('welcome.later')}</button>
           {/* Both labels share the button, so it keeps one width while the account is read. */}
           <button type="button" className="meshy-welcome-primary" onClick={then(signedOut ? onSignIn : onStart)}>
@@ -227,10 +219,11 @@ export function WelcomeDialog({ t, site, version, signedIn, onDismiss, onSignIn,
 }
 
 // ---------------------------------------------------------------------------
-// Stylesheet: dsh's theme tokens for the sheet; the hero keeps Meshy's dark ground and lime in both themes
+// Stylesheet: dsh's theme tokens for the sheet; the hero keeps Meshy's dark ground and lime in both themes.
+// About 840 × 600 at full size (DrawAI's is 710 × 598).
 // ---------------------------------------------------------------------------
 const CSS = `
-dialog.meshy-welcome{--mw-ink:var(--dsw-alias-label-primary,#18181b);--mw-muted:var(--dsw-alias-label-secondary,#63636e);--mw-edge:var(--dsw-alias-border-l2,#e4e4e7);--mw-wash:color-mix(in srgb,var(--mw-ink) 5%,transparent);position:fixed;inset:0;box-sizing:border-box;width:min(710px,94vw);max-width:none;max-height:none;margin:auto;padding:0;overflow:hidden;border:0;border-radius:22px;background:var(--dsw-alias-bg-base,#fff);color:var(--mw-ink);font-family:inherit;font-size:14px;line-height:1.55;text-align:left;box-shadow:0 28px 90px rgb(0 0 0 / .28),0 0 0 1px var(--mw-edge)}
+dialog.meshy-welcome{--mw-ink:var(--dsw-alias-label-primary,#18181b);--mw-muted:var(--dsw-alias-label-secondary,#63636e);--mw-edge:var(--dsw-alias-border-l2,#e4e4e7);--mw-wash:color-mix(in srgb,var(--mw-ink) 5%,transparent);position:fixed;inset:0;box-sizing:border-box;width:min(840px,calc(100vw - 48px));max-width:none;max-height:none;margin:auto;padding:0;overflow:hidden;border:0;border-radius:22px;background:var(--dsw-alias-bg-base,#fff);color:var(--mw-ink);font-family:inherit;font-size:14px;line-height:1.55;text-align:left;box-shadow:0 28px 90px rgb(0 0 0 / .28),0 0 0 1px var(--mw-edge)}
 .meshy-welcome::backdrop{background:rgb(10 12 8 / .5);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
 .meshy-welcome *,.meshy-welcome *::before,.meshy-welcome *::after{box-sizing:border-box}
 .meshy-welcome :is(h2,h3,p){margin:0;color:inherit}
@@ -239,63 +232,62 @@ dialog.meshy-welcome{--mw-ink:var(--dsw-alias-label-primary,#18181b);--mw-muted:
 .meshy-welcome svg,.meshy-welcome img{display:block;flex-shrink:0}
 .meshy-welcome-sheet{display:flex;flex-direction:column;max-height:min(92dvh,900px)}
 .meshy-welcome-scroll{min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
-.meshy-welcome-hero{position:relative;isolation:isolate;overflow:hidden;padding:30px 30px 26px;color:#f6f8f2;background:linear-gradient(108deg,#0f110e 0%,#151b0f 52%,#202c12 100%)}
-.meshy-welcome-hero-art{position:absolute;top:0;right:0;bottom:0;z-index:-1;width:58%;-webkit-mask-image:linear-gradient(90deg,transparent 0,#000 42%);mask-image:linear-gradient(90deg,transparent 0,#000 42%)}
+.meshy-welcome-hero{position:relative;isolation:isolate;overflow:hidden;padding:22px 26px 20px;color:#f6f8f2;background:linear-gradient(108deg,#0f110e 0%,#151b0f 52%,#202c12 100%)}
+.meshy-welcome-hero-art{position:absolute;top:0;right:0;bottom:0;z-index:-1;width:56%;-webkit-mask-image:linear-gradient(90deg,transparent 0,#000 45%);mask-image:linear-gradient(90deg,transparent 0,#000 45%)}
 .meshy-welcome-hero-art img{width:100%;height:100%;object-fit:cover;object-position:center 40%}
-.meshy-welcome-title{display:flex;align-items:center;gap:12px}
-.meshy-welcome-title .meshy-logo{width:36px;height:36px;border-radius:10px}
-.meshy-welcome-title h2{font-size:27px;font-weight:740;line-height:1.35;letter-spacing:-.04em}
-.meshy-welcome-title span{padding:2px 7px;border-radius:7px;background:rgb(255 255 255 / .12);color:#d8f59a;font-size:12px;font-weight:600;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
-.meshy-welcome-hero p{max-width:50%;margin:8px 0 18px;color:#c8cdc2;font-size:14px;text-shadow:0 1px 8px rgb(0 0 0 / .4)}
-.meshy-welcome .meshy-welcome-star{padding:8px 13px;border-radius:10px;background:rgb(255 255 255 / .1);box-shadow:inset 0 0 0 1px rgb(255 255 255 / .14);color:#fff;font-size:13px;font-weight:600;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+.meshy-welcome-title{display:flex;align-items:center;gap:10px}
+.meshy-welcome-title .meshy-logo{width:30px;height:30px;border-radius:9px}
+.meshy-welcome-title h2{font-size:24px;font-weight:720;line-height:1.3;letter-spacing:-.035em}
+.meshy-welcome-title span{padding:1px 7px;border-radius:7px;background:rgb(255 255 255 / .12);color:#d8f59a;font-size:12px;font-weight:600;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.meshy-welcome-hero p{max-width:60%;margin:6px 0 14px;color:#c8cdc2;font-size:14px;line-height:1.5;text-shadow:0 1px 8px rgb(0 0 0 / .4)}
+.meshy-welcome .meshy-welcome-star{padding:6px 12px;border-radius:9px;background:rgb(255 255 255 / .1);box-shadow:inset 0 0 0 1px rgb(255 255 255 / .14);color:#fff;font-size:13px;font-weight:600;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
 .meshy-welcome-star svg:last-child{opacity:.75}
 .meshy-welcome-star:hover{background:rgb(255 255 255 / .17);transform:translateY(-1px)}
-.meshy-welcome .meshy-welcome-close{position:absolute;top:14px;right:14px;z-index:1;width:30px;height:30px;border-radius:50%;corner-shape:round;background:rgb(15 17 14 / .55);color:#f6f8f2;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:inset 0 0 0 1px rgb(255 255 255 / .16)}
+.meshy-welcome .meshy-welcome-close{position:absolute;top:12px;right:12px;z-index:1;width:28px;height:28px;border-radius:50%;corner-shape:round;background:rgb(15 17 14 / .55);color:#f6f8f2;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:inset 0 0 0 1px rgb(255 255 255 / .16)}
 .meshy-welcome-close:hover{background:rgb(15 17 14 / .75)}
-.meshy-welcome-body{padding:24px 30px 26px}
-.meshy-welcome-body h3{font-size:17px;font-weight:670}
-.meshy-welcome-body>p{margin:5px 0 14px;color:var(--mw-muted);font-size:13px;line-height:1.7}
+.meshy-welcome-body{padding:18px 26px 20px}
+.meshy-welcome-body h3{font-size:15px;font-weight:650;line-height:22px}
 .meshy-welcome-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px}
 .meshy-welcome .meshy-welcome-more{gap:4px;color:var(--mw-ink);font-size:13px;font-weight:550}
 .meshy-welcome-more:hover{text-decoration:underline;text-underline-offset:3px}
-.meshy-welcome-tries,.meshy-welcome-tools{display:grid;gap:12px}
-.meshy-welcome-tries{grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:26px}
-.meshy-welcome .meshy-welcome-card{--mw-hue:#86c51d;display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:0;overflow:hidden;border-radius:14px;background:color-mix(in srgb,var(--mw-hue) 13%,var(--dsw-alias-bg-base,#fff));color:color-mix(in srgb,var(--mw-hue) 58%,var(--mw-ink))}
+.meshy-welcome-tries,.meshy-welcome-tools{display:grid;gap:12px;margin-top:10px}
+.meshy-welcome-tries{grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:18px}
+.meshy-welcome .meshy-welcome-card{--mw-hue:#86c51d;display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:0;overflow:hidden;border-radius:14px;background:color-mix(in srgb,var(--mw-hue) 13%,var(--dsw-alias-bg-base,#fff))}
 .meshy-welcome-card[data-kind=animate]{--mw-hue:#8b6cf0}
 .meshy-welcome-card[data-kind=print]{--mw-hue:#e8a332}
-.meshy-welcome-card-media{display:block;aspect-ratio:2/1;overflow:hidden;background:color-mix(in srgb,var(--mw-hue) 24%,var(--dsw-alias-bg-base,#fff))}
-.meshy-welcome-card-media img{width:100%;height:100%;object-fit:cover;transition:transform .3s}
-.meshy-welcome-card[data-kind=create] .meshy-welcome-card-media img{object-position:center 22%}
-.meshy-welcome-card[data-kind=print] .meshy-welcome-card-media img{object-position:center 45%}
-.meshy-welcome-card-copy{display:flex;flex-direction:column;gap:4px;padding:11px 13px 13px}
-.meshy-welcome-card small{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12px;font-weight:600;line-height:18px}
-.meshy-welcome-card strong{color:var(--mw-ink);font-size:14px;font-weight:600;line-height:1.45;letter-spacing:-.01em}
+.meshy-welcome-card-media{position:relative;display:block;aspect-ratio:16/9;overflow:hidden;background:color-mix(in srgb,var(--mw-hue) 24%,var(--dsw-alias-bg-base,#fff))}
+.meshy-welcome-card-media img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;transition:transform .3s}
+.meshy-welcome-card-media img.meshy-welcome-blur{object-fit:cover;filter:blur(16px) saturate(1.1);transform:scale(1.3);transition:none}
+.meshy-welcome-card-copy{display:flex;flex-direction:column;gap:2px;padding:9px 12px 11px}
+.meshy-welcome-card strong{display:flex;align-items:center;justify-content:space-between;gap:6px;color:var(--mw-ink);font-size:14px;font-weight:600;line-height:20px}
+.meshy-welcome-card strong svg{color:color-mix(in srgb,var(--mw-hue) 70%,var(--mw-ink))}
+.meshy-welcome-card small{color:var(--mw-muted);font-size:13px;font-weight:400;line-height:20px}
 .meshy-welcome-card:hover{transform:translateY(-2px)}
-.meshy-welcome-card:hover .meshy-welcome-card-media img{transform:scale(1.04)}
-.meshy-welcome-tools{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:12px}
-.meshy-welcome .meshy-welcome-tools a{justify-content:flex-start;gap:11px;padding:12px;border:1px solid var(--mw-edge);border-radius:13px}
+.meshy-welcome-card:hover .meshy-welcome-card-media img:not(.meshy-welcome-blur){transform:scale(1.03)}
+.meshy-welcome-tools{grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.meshy-welcome .meshy-welcome-tools a{justify-content:flex-start;gap:10px;min-width:0;padding:9px 10px;border:1px solid var(--mw-edge);border-radius:12px}
 .meshy-welcome-tools a:hover{background:var(--mw-wash)}
-.meshy-welcome-tools a>span:nth-child(2){flex:1;min-width:0}
-.meshy-welcome-tools .meshy-logo{width:40px;height:40px;border-radius:12px}
-.meshy-welcome-tools strong{display:block;font-size:14px;line-height:20px}
-.meshy-welcome-tools small{display:block;margin-top:2px;color:var(--mw-muted);font-size:12px;line-height:17px}
-.meshy-welcome-tools a>svg:last-child{color:var(--mw-muted)}
-.meshy-welcome-tool-mark{display:inline-flex;align-items:center;justify-content:center;flex:none;width:40px;height:40px;border-radius:12px;background:#fff;box-shadow:inset 0 0 0 1px rgb(0 0 0 / .08)}
-.meshy-welcome-tool-mark img{width:24px;height:24px}
-.meshy-welcome-tool-mark[data-count="3"] img{width:15px;height:15px}
-.meshy-welcome-tool-mark[data-count="3"] img+img{margin-left:-2px}
-.meshy-welcome-foot{display:flex;align-items:center;gap:10px;padding:14px 30px;border-top:1px solid var(--mw-edge)}
-.meshy-welcome-foot small{flex:1;color:var(--mw-muted);font-size:12px}
-.meshy-welcome .meshy-welcome-later,.meshy-welcome .meshy-welcome-primary{padding:9px 15px;border-radius:10px;font-size:13px;font-weight:600;white-space:nowrap}
+.meshy-welcome-tools strong{flex:1;min-width:0;overflow:hidden;font-size:13px;font-weight:600;line-height:20px;text-overflow:ellipsis;white-space:nowrap}
+.meshy-welcome-tools a>svg:last-child{color:var(--mw-muted);opacity:0;transition:opacity .16s}
+.meshy-welcome-tools a:is(:hover,:focus-visible)>svg:last-child{opacity:1}
+.meshy-welcome-tools .meshy-logo{width:28px;height:28px;border-radius:8px}
+.meshy-welcome-tool-mark{display:inline-flex;align-items:center;justify-content:center;flex:none;width:28px;height:28px;border-radius:8px;background:#fff;box-shadow:inset 0 0 0 1px rgb(0 0 0 / .08)}
+.meshy-welcome-tool-mark img{width:18px;height:18px}
+.meshy-welcome-tool-mark[data-count="3"]{width:auto;padding:0 4px}
+.meshy-welcome-tool-mark[data-count="3"] img{width:13px;height:13px}
+.meshy-welcome-tool-mark[data-count="3"] img+img{margin-left:1px}
+.meshy-welcome-foot{display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:12px 26px;border-top:1px solid var(--mw-edge)}
+.meshy-welcome .meshy-welcome-later,.meshy-welcome .meshy-welcome-primary{padding:8px 15px;border-radius:10px;font-size:13px;font-weight:600;white-space:nowrap}
 .meshy-welcome-later:hover{background:var(--mw-wash)}
 .meshy-welcome .meshy-welcome-primary{display:inline-grid;background:var(--meshy-accent,#beef54);color:#0d0d0d}
 .meshy-welcome-primary:hover{background:var(--meshy-accent-hover,#b1ed30)}
 .meshy-welcome-primary>span{grid-area:1/1;display:inline-flex;align-items:center;justify-content:center;gap:6px}
 .meshy-welcome-primary>span[data-off]{visibility:hidden}
-@media (max-width:690px){.meshy-welcome-title h2{font-size:23px}.meshy-welcome-title{gap:8px}.meshy-welcome-title .meshy-logo{width:30px;height:30px}.meshy-welcome-hero{padding:22px 18px}.meshy-welcome-body{padding:16px 18px 20px}.meshy-welcome-hero p{max-width:58%;margin:7px 0 12px;font-size:13px}.meshy-welcome-hero-art{width:62%}.meshy-welcome-foot{flex-wrap:wrap;justify-content:flex-end;gap:6px;padding:12px 18px}.meshy-welcome-card strong{font-size:13px}.meshy-welcome-tries,.meshy-welcome-tools{gap:8px}.meshy-welcome-tries{margin-bottom:20px}}
-@media (max-width:545px){dialog.meshy-welcome{border-radius:18px}.meshy-welcome-tries{grid-template-columns:1fr;margin-bottom:16px}.meshy-welcome .meshy-welcome-card{flex-direction:row;align-items:center}.meshy-welcome-card-media{flex:none;width:96px;align-self:stretch;aspect-ratio:auto}.meshy-welcome-card-copy{flex:1;min-width:0}.meshy-welcome-tools{grid-template-columns:1fr}.meshy-welcome-foot small{flex-basis:100%}.meshy-welcome-hero p{max-width:none}.meshy-welcome-hero-art{width:100%;opacity:.35;-webkit-mask-image:none;mask-image:none}}
-@media (max-width:385px){.meshy-welcome-body h3{font-size:15px}.meshy-welcome .meshy-welcome-more{font-size:12px}.meshy-welcome-title span{display:none}.meshy-welcome .meshy-welcome-star{gap:4px;padding:8px 9px;font-size:12px}}
-@media (prefers-reduced-motion:reduce){.meshy-welcome :is(button,a),.meshy-welcome-card-media img{transition:none}.meshy-welcome :is(button,a):hover,.meshy-welcome-card:hover .meshy-welcome-card-media img{transform:none}}
+@media (max-width:760px){.meshy-welcome-tools{grid-template-columns:repeat(2,minmax(0,1fr))}.meshy-welcome-hero p{max-width:62%}}
+@media (max-width:690px){.meshy-welcome-title h2{font-size:21px}.meshy-welcome-title{gap:8px}.meshy-welcome-title .meshy-logo{width:26px;height:26px}.meshy-welcome-hero{padding:18px 18px 16px}.meshy-welcome-body{padding:14px 18px 16px}.meshy-welcome-hero p{max-width:60%;margin:6px 0 12px;font-size:13px}.meshy-welcome-hero-art{width:62%}.meshy-welcome-foot{padding:10px 18px}.meshy-welcome-card small{font-size:12px;line-height:18px}.meshy-welcome-tries,.meshy-welcome-tools{gap:8px}.meshy-welcome-tries{margin-bottom:16px}}
+@media (max-width:545px){dialog.meshy-welcome{border-radius:18px}.meshy-welcome-tries{grid-template-columns:1fr;margin-bottom:14px}.meshy-welcome .meshy-welcome-card{flex-direction:row;align-items:center}.meshy-welcome-card-media{flex:none;width:104px;align-self:stretch;aspect-ratio:auto}.meshy-welcome-card-copy{flex:1;min-width:0}.meshy-welcome-hero p{max-width:none}.meshy-welcome-hero-art{width:100%;opacity:.35;-webkit-mask-image:none;mask-image:none}}
+@media (max-width:385px){.meshy-welcome .meshy-welcome-more{font-size:12px}.meshy-welcome-title span{display:none}.meshy-welcome .meshy-welcome-star{gap:4px;padding:6px 9px;font-size:12px}}
+@media (prefers-reduced-motion:reduce){.meshy-welcome :is(button,a),.meshy-welcome-card-media img{transition:none}.meshy-welcome :is(button,a):hover,.meshy-welcome-card:hover .meshy-welcome-card-media img:not(.meshy-welcome-blur){transform:none}}
 .meshy-preset{transition:box-shadow .3s}
 .meshy-preset[data-focus]{box-shadow:0 0 0 2px var(--meshy-accent,#beef54)}
 button.meshy-textlink{appearance:none;margin:0;padding:0;border:0;background:none;font:inherit;cursor:pointer}

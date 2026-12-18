@@ -602,7 +602,7 @@ function AvatarMenu({ t, auth, plugin, onSettings, onSignOut }: {
                 case 'profile':
                   return (
                     <a key={item} role="menuitem" className="meshy-menu-item" href={links.profile} target="_blank" rel="noreferrer" onClick={close}>
-                      <HomeIcon name="user" size={18} stroke={1.5} />
+                      <HomeIcon name="creator" size={18} />
                       {t('menu.profile')}
                       <IconRightUpOutlineRegular size={12} />
                     </a>
@@ -1050,7 +1050,7 @@ function HomeSuggestions({ t, site, onUse }: { t: T; site: Site; onUse(id: Sugge
  * The ChatGPT app's video layer: the page dimmed around what it shows, with a close button on it.
  * Escape, the close button or a click on the dimmed page closes it.
  */
-function MediaLayer({ t, label, onClose, children, style }: { t: T; label: string; onClose(): void; children: React.ReactNode; style?: React.CSSProperties }) {
+function MediaLayer({ t, label, onClose, children }: { t: T; label: string; onClose(): void; children: React.ReactNode }) {
   const closeRef = useRef<HTMLButtonElement>(null)
   // A drag that turns a model and lets go over the backdrop is not a click on it.
   const pressedBackdrop = useRef(false)
@@ -1079,7 +1079,7 @@ function MediaLayer({ t, label, onClose, children, style }: { t: T; label: strin
         if (event.target === event.currentTarget && pressedBackdrop.current) onClose()
       }}
     >
-      <div className="meshy-video" style={style}>
+      <div className="meshy-video">
         {children}
         <button ref={closeRef} type="button" className="meshy-video-close" aria-label={t('close')} onClick={onClose}>
           <HomeIcon name="x" size={20} />
@@ -1417,8 +1417,7 @@ function WorkCard({ t, site, work, onOpen }: { t: T; site: Site; work: ShowcaseW
 function WorkPreview({ t, site, work, onClose }: { t: T; site: Site; work: ShowcaseWork; onClose(): void }) {
   const title = t(`home.work.${work.id}.title`)
   return (
-    // The layer takes the work's own shape: no bars beside a 4:3 picture, and the same frame from still to model.
-    <MediaLayer t={t} label={title} onClose={onClose} style={{ '--meshy-ratio': work.aspect } as React.CSSProperties}>
+    <MediaLayer t={t} label={title} onClose={onClose}>
       <div className="meshy-work-preview">
         <div className="meshy-work-preview-media">
           {work.model ? <WorkModel t={t} site={site} work={work} title={title} />
