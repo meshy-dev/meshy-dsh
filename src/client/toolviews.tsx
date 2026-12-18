@@ -219,7 +219,7 @@ function AssetCard({
     typeof credits === 'number' && credits > 0
       ? t('tool.creditsSpent', { count: credits })
       : phase === 'active' && typeof card?.estimate === 'number' ? t('tool.estimate', { count: card.estimate }) : null,
-    card?.fullAccess ? t('tool.fullAccess') : null,
+    card?.fullAccess && typeof card.fullAccessSpent !== 'number' ? t('tool.fullAccess') : null,
     phase === 'done' && card?.format ? card.format.toUpperCase() : null,
     phase === 'done' && live?.finishedAt ? agoText(live.finishedAt, Date.now(), locale) : null,
   ].filter(Boolean) as string[]
@@ -244,6 +244,12 @@ function AssetCard({
           <span className="meshy-meta">
             {meta.map((m) => <span key={m}>{m}</span>)}
           </span>
+          {card?.fullAccess && typeof card.fullAccessSpent === 'number' && (
+            <span className="meshy-tool-status" data-warn="">
+              <IconWarningOutlineRegular size={13} />
+              <span className="meshy-ellipsis">{t('tool.fullAccessSpent', { count: card.fullAccessSpent })}</span>
+            </span>
+          )}
           {status && (
             <span className="meshy-tool-status" role={phase === 'failed' ? 'alert' : undefined}>
               {phase === 'active' ? (

@@ -2,7 +2,7 @@
 
 [English](README.md) | 中文
 
-为 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（dsh）提供原生 3D 生成与 3D 打印能力。agent 通过一个原生 `meshy` 工具运行内置的 [`meshy-cli`](https://www.npmjs.com/package/meshy-cli)，每次运行都有聊天卡片，花积分前先等你确认。右侧栏 **Meshy Studio** 展示每个对话生成的内容，`.glb`、`.fbx`、`.obj`、`.stl` 和 `.3mf` 文件都用完整的 3D 查看器打开（绑骨模型可播放动画，多色打印文件显示耗材颜色），Meshy 页面列出你最近的生成。所有生成都由 agent 完成：Studio 的**新建**菜单、`/meshy` 命令和 Meshy 页面只会把请求放进输入框，由你补充后发送。`meshy-3d-generation` 和 `meshy-3d-printing` skill 在 CLI 自带的 `meshy-cli` skill 之上，教 agent 做模型和打印文件，Cordis 服务让其他插件可以在这一切之上扩展。
+为 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（dsh）提供原生 3D 生成与 3D 打印能力。agent 通过一个原生 `meshy` 工具运行内置的 [`meshy-cli`](https://www.npmjs.com/package/meshy-cli)，每次运行都有聊天卡片，花积分前先等你确认（设成完全权限的对话不问，每累计约 100 积分在卡片上提示一次）。右侧栏 **Meshy Studio** 展示每个对话生成的内容，`.glb`、`.fbx`、`.obj`、`.stl` 和 `.3mf` 文件都用完整的 3D 查看器打开（绑骨模型可播放动画，多色打印文件显示耗材颜色），Meshy 页面列出你最近的生成。所有生成都由 agent 完成：Studio 的**新建**菜单、`/meshy` 命令和 Meshy 页面只会把请求放进输入框，由你补充后发送。`meshy-3d-generation` 和 `meshy-3d-printing` skill 在 CLI 自带的 `meshy-cli` skill 之上，教 agent 做模型和打印文件，Cordis 服务让其他插件可以在这一切之上扩展。
 
 ![DeepSeek Harness 对话里交付的 Meshy 模型，右侧是 GLB 的 3D 预览](assets/screenshots/chat-and-3d-preview.png)
 
@@ -14,7 +14,7 @@ dsh plugin --profile web add meshy-dsh
 dsh plugin --profile web add github:meshy-dev/meshy-dsh
 ```
 
-装好后，`dsh --profile web --dump-config` 里会出现 `# == meshy-dsh` 一层；在 `dsh web` 的输入框里输入 `/`，能看到 `meshy-3d-generation` 和 `meshy-3d-printing`（装完要新开会话）。插件按 profile 安装，你用哪个 profile（`web`、`tui`、`desktop`）就要往哪个里装。然后直接提需求，比如"做一个低多边形的宝箱，导出 FBX"。需要时 agent 会引导你登录，每次发起付费生成前都会展示预计消耗的积分并等待你确认。
+装好后，`dsh --profile web --dump-config` 里会出现 `# == meshy-dsh` 一层；在 `dsh web` 的输入框里输入 `/`，能看到 `meshy-3d-generation` 和 `meshy-3d-printing`（装完要新开会话）。插件按 profile 安装，你用哪个 profile（`web`、`tui`、`desktop`）就要往哪个里装。然后直接提需求，比如"做一个低多边形的宝箱，导出 FBX"。需要时 agent 会引导你登录，发起付费生成前会展示预计消耗的积分并等待你确认；对话设成完全权限时不问，每累计约 100 积分在卡片上提示一次。
 
 插件自带 Meshy CLI，登录也由宿主端保管：dsh 让 agent 的 shell 跑在沙箱里，没法保存登录，所以由插件登录、在宿主侧刷新登录态，再同时提供给原生工具和 shell 调用。在**设置 → Meshy** 里登录一次，或在聊天里通过 `meshy_sign_in` 工具扫码/核对验证码完成登录，之后所有新旧会话都是已登录状态，每个会话也不用再安装或下载任何东西。选中国站会在 meshy.cn 用同一个账号登录，额度也和国际站通用，之后的调用都走中国站。这份登录就是 CLI 自己的登录（用系统保管的密钥加密），所以终端里的 `meshy` 也共用它。dsh 不会把你 export 的 `MESHY_API_KEY` 带进 agent 的 shell，插件也不会转交它。
 
@@ -22,7 +22,7 @@ dsh plugin --profile web add github:meshy-dev/meshy-dsh
 
 ### 原生工具
 
-- **`meshy`**：以你的登录身份运行内置 Meshy CLI，参数就是 agent 传入的那些——skill 里写的命令，原样执行。它在当前对话的 workspace 里运行，也只写这个目录，所以 CLI 的 `install` 和 `skills install` 不在这里运行。会花积分的命令（`make`、API 的 `create`、非 GET 的 `api` 调用）会先请你确认：显示 agent 给出的预估及其来源（`make --dry-run` 或公开价格表）和你的余额，没有预估时显示"价格未知，以实际扣费为准"；拒绝不花任何积分。你把对话设成**完全权限**时不再询问、直接运行，卡片上标"完全权限，未询问"；因为别的原因从不询问的会话（子 agent、无人值守的运行）不花积分。`create` 在 Meshy 受理任务后立即返回；`make` 和跟进任务的命令（`tasks wait`、`tasks stream`、带等待的 `create`）作为 dsh 后台任务运行：可以同时跑多个，你可以继续聊天，每个结束时 agent 都会收到通知。agent 用 `tasks stream` 跟进任务，卡片上会显示进度。等待超时后任务仍在 Meshy 上继续，agent 会接着跟进（Creative Lab 用它所属阶段自己的 wait），并带上原命令的账号和保存选项，不会重新提交。Creative Lab 需要 API key：浏览器登录时，只有你说出一个已经存好的 API key profile，才会用它来跑。
+- **`meshy`**：以你的登录身份运行内置 Meshy CLI，参数就是 agent 传入的那些——skill 里写的命令，原样执行。它在当前对话的 workspace 里运行，也只写这个目录，所以 CLI 的 `install` 和 `skills install` 不在这里运行。会花积分的命令（`make`、API 的 `create`、非 GET 的 `api` 调用）会先请你确认：显示 agent 给出的预估及其来源（`make --dry-run` 或公开价格表）和你的余额，没有预估时显示"价格未知，以实际扣费为准"；拒绝不花任何积分。你把对话设成**完全权限**时不询问、直接运行，卡片上标"完全权限，未询问"；这个对话按预估每累计约 100 积分（没有预估的命令按 50 算），会在那条命令的卡片上提示一次，不打断运行。因为别的原因从不询问的会话（子 agent、无人值守的运行）不花积分。`create` 在 Meshy 受理任务后立即返回；`make` 和跟进任务的命令（`tasks wait`、`tasks stream`、带等待的 `create`）作为 dsh 后台任务运行：可以同时跑多个，你可以继续聊天，每个结束时 agent 都会收到通知。agent 用 `tasks stream` 跟进任务，卡片上会显示进度。等待超时后任务仍在 Meshy 上继续，agent 会接着跟进（Creative Lab 用它所属阶段自己的 wait），并带上原命令的账号和保存选项，不会重新提交。Creative Lab 需要 API key：浏览器登录时，只有你说出一个已经存好的 API key profile，才会用它来跑。
 - **`meshy_sign_in`**：在聊天里登录。
 - **`meshy_preview_model`**：在 Studio 中打开某个模型或图片。
 
@@ -97,7 +97,7 @@ dsh plugin --profile web add github:meshy-dev/meshy-dsh
 
 ### 示例：导出已完成模型的工具
 
-插件自己的工具可以在 agent 的回合里把一条 CLI 命令交给 Meshy；如果会花积分，用户会像其他 Meshy 运行一样先确认：
+插件自己的工具可以在 agent 的回合里把一条 CLI 命令交给 Meshy；如果会花积分，确认方式和其他 Meshy 运行完全一样（完全权限也一样）：
 
 ```js
 export const name = 'meshy-export-fbx'

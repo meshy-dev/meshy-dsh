@@ -18,9 +18,17 @@
   account status and asset list show at once while they are read again, so the page no longer
   shifts as it loads.
 - In a chat set to Full access, paid commands run without asking, and their card says "Full
-  access, not asked". A session that never asks for any other reason (a sub-agent, an
-  unattended run) still spends nothing.
+  access, not asked". Each time the chat's estimated spend passes another 100 credits, that
+  command's card says so instead (a command with no estimate counts as 50). It is a notice, not
+  a question. A session that never asks for any other reason (a sub-agent, an unattended run)
+  still spends nothing.
 - Round controls and placeholders stay round under DeepSeek Harness's superellipse corners.
+- Links to Meshy's site (footer, welcome dialog, credits, avatar menu) follow the signed-in
+  account's site, and the time zone only when signed out.
+- A status or asset read that started before a sign-in or sign-out is dropped, so the previous
+  account's credits or assets no longer come back.
+- An opened Showcase model is freed when its preview closes, instead of filling the Studio's
+  model cache.
 
 ### Added
 

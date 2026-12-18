@@ -112,6 +112,8 @@ export function WelcomeDialog({ t, site, linkTo, version, signedIn, onDismiss, o
   onStart(): void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
+  // A press inside that is let go over the backdrop is not a click on the backdrop.
+  const pressedBackdrop = useRef(false)
   const close = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     const node = dialog.current
@@ -136,7 +138,8 @@ export function WelcomeDialog({ t, site, linkTo, version, signedIn, onDismiss, o
         event.preventDefault()
         onDismiss()
       }}
-      onClick={(event) => { if (event.target === dialog.current) onDismiss() }}
+      onPointerDown={(event) => { pressedBackdrop.current = event.target === dialog.current }}
+      onClick={(event) => { if (event.target === dialog.current && pressedBackdrop.current) onDismiss() }}
     >
       <div className="meshy-welcome-sheet">
         <button ref={close} type="button" className="meshy-welcome-close" onClick={onDismiss} aria-label={t('welcome.close')}>

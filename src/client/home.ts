@@ -1,6 +1,5 @@
-// The left-sidebar Meshy page's use cases, after the ChatGPT app's home (meshy-webapp
-// features/chatgpt-app/components/studio/home) without its prompt box: the same pictures and
-// requests, game assets first and 3D printing last. The pictures are the ones that app publishes on Meshy's CDN; meshy.cn
+// The left-sidebar Meshy page's use cases, after the ChatGPT app's home without its prompt box:
+// the same pictures and requests, game assets first and 3D printing last. The pictures are the ones that app publishes on Meshy's CDN; meshy.cn
 // serves the same files, for a China-site user whose network cannot reach meshy.ai. A use case
 // opens a new session with its request in the composer, where the agent runs it once it is sent.
 import type { Site } from './common.tsx'
@@ -12,7 +11,7 @@ export function mediaUrl(site: Site, name: string): string {
   return `${CDN[site]}/webapp-build-assets/chatgpt-app/media/${name}.webp`
 }
 
-/** The "What can I make?" video the ChatGPT app plays (its WHAT_CAN_I_MAKE_VIDEO), on the same CDN. */
+/** The "What can I make?" video the ChatGPT app plays, on the same CDN. */
 export function introVideoUrl(site: Site): string {
   return `${CDN[site]}/open-platform/chatgpt/20260924_meshy_intro.mp4`
 }
@@ -78,7 +77,7 @@ export const SUGGESTIONS = [
 ] as const satisfies readonly { id: string; cover: string }[]
 export type SuggestionId = (typeof SUGGESTIONS)[number]['id']
 
-/** What a new Meshy account starts with, for the credits tip (the ChatGPT app's NEW_ACCOUNT_*). */
+/** What a new Meshy account starts with, for the credits tip (as the ChatGPT app says). */
 export const NEW_ACCOUNT_CREDITS = 100
 export const NEW_ACCOUNT_MODELS = 5
 
@@ -113,7 +112,7 @@ type Work = {
 
 const WORK_DIR = 'meshy-connectors/dsh/works'
 
-/** The Showcase tab: the best work made with Meshy (GROW-9505), to show what it can do. Characters, then props and scenes. */
+/** The Showcase tab: the best work made with Meshy, to show what it can do. Characters, then props and scenes. */
 export const WORKS = [
   { id: 'mouseRanger', tags: ['meshy7'], image: `${WORK_DIR}/mouse-ranger/cover.webp`, video: `${WORK_DIR}/mouse-ranger/demo.mp4`, film: '', model: true },
   { id: 'iceQueen', tags: ['blender'], image: `${WORK_DIR}/ice-queen/cover.webp`, video: `${WORK_DIR}/ice-queen/demo.mp4`, film: `${WORK_DIR}/ice-queen/demo-hd.mp4`, model: false },

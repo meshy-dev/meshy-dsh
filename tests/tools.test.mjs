@@ -479,19 +479,82 @@ test("tools: a declined, cancelled or unavailable approval runs nothing (fail cl
 });
 
 test("tools: in a chat the user set to Full access a paid command runs without asking, and its card says so", async () => {
-  const full = { name: "danger-full-access", spec: { sandbox: "danger-full-access", approval: "never" } };
-  const { meshy, approvals, runs, exec } = harness({ preset: full, policy: "never", approvalOutcome: "rejected" });
+  const { meshy, approvals, runs, exec } = harness({ preset: FULL_ACCESS, policy: "never", approvalOutcome: "rejected" });
   const value = await meshy.execute({ args: ["make", "a fox"], estimated_credits: 30 }, exec());
   assert.equal(approvals.length, 0);
   assert.equal(runs.length, 1);
   assert.equal(value.paid, true);
   assert.equal(value.fullAccess, true);
+  assert.equal(value.fullAccessSpent, undefined);
   assert.equal(card(meshy, {}, value).fullAccess, true);
   // A host that names its Full access preset otherwise is known by the bundle.
-  const renamed = harness({ preset: { name: "yolo", spec: full.spec }, policy: "never", approvalOutcome: "rejected" });
+  const renamed = harness({ preset: { name: "yolo", spec: FULL_ACCESS.spec }, policy: "never", approvalOutcome: "rejected" });
   await renamed.meshy.execute({ args: ["make", "a fox"] }, renamed.exec());
   assert.equal(renamed.approvals.length, 0);
   assert.equal(renamed.runs.length, 1);
+});
+
+// Full access never asks; each run adds its estimate to its chat's total, and the run that brings it
+// to another 100 credits says so on its card.
+const FULL_ACCESS = { name: "danger-full-access", spec: { sandbox: "danger-full-access", approval: "never" } };
+const fullAccessHarness = (opts = {}) => harness({ preset: FULL_ACCESS, policy: "never", approvalOutcome: "rejected", ...opts });
+const chat = (h, id) => h.exec({ agent: { session: { header: { id, cwd: ws } } } });
+/** Run paid commands with these estimates in one chat; each card's 100-credit notice, or null. */
+async function spend(h, estimates, exec = h.exec()) {
+  const notices = [];
+  for (const credits of estimates) {
+    const value = await h.meshy.execute({ args: ["make", "a fox"], ...(credits === null ? {} : { estimated_credits: credits }) }, exec);
+    assert.equal(value.fullAccess, true);
+    notices.push(card(h.meshy, {}, value).fullAccessSpent ?? null);
+  }
+  return notices;
+}
+
+test("tools: Full access says nothing up to 99 credits, notes the run that reaches 100 without asking, then notes 200", async () => {
+  const h = fullAccessHarness();
+  assert.deepEqual(await spend(h, [30, 30, 39]), [null, null, null]);
+  assert.deepEqual(await spend(h, [1]), [100]);
+  assert.deepEqual(await spend(h, [50, 49, 2]), [null, null, 201]);
+  // Nothing was asked and every run ran.
+  assert.equal(h.approvals.length, 0);
+  assert.equal(h.runs.length, 7);
+});
+
+test("tools: a Full access run past several marks notes once, then the next 100 above the total", async () => {
+  const h = fullAccessHarness();
+  assert.deepEqual(await spend(h, [250, 49, 1]), [250, null, 300]);
+});
+
+test("tools: a Full access background job's card carries the 100-credit notice from the start", async () => {
+  const jobs = fakeJobs();
+  const h = fullAccessHarness({ jobs });
+  const started = await h.meshy.execute({ args: ["make", "a fox"], estimated_credits: 100 }, h.exec());
+  assert.equal(started.status, "started");
+  assert.equal(card(h.meshy, {}, started).fullAccessSpent, 100);
+  assert.equal(h.approvals.length, 0);
+});
+
+test("tools: each Full access chat counts its own credits", async () => {
+  const h = fullAccessHarness();
+  assert.deepEqual(await spend(h, [90], chat(h, "sess-1")), [null]);
+  assert.deepEqual(await spend(h, [90, 9], chat(h, "sess-2")), [null, null]);
+  assert.deepEqual(await spend(h, [10], chat(h, "sess-1")), [100]);
+  assert.deepEqual(await spend(h, [1], chat(h, "sess-2")), [100]);
+});
+
+test("tools: a Full access run with no estimate counts as 50 credits, the published list's top price", async () => {
+  const h = fullAccessHarness();
+  assert.deepEqual(await spend(h, [null, 49, null]), [null, null, 149]);
+  assert.equal(h.approvals.length, 0);
+  assert.equal(h.runs.length, 3);
+});
+
+test("tools: a Full access run stopped before it starts counts nothing", async () => {
+  const h = fullAccessHarness();
+  const controller = new AbortController();
+  controller.abort();
+  await assert.rejects(() => h.meshy.execute({ args: ["make", "a fox"], estimated_credits: 99 }, h.exec({ signal: controller.signal })), /Aborted before meshy make 'a fox' ran \(0 credits spent\)/);
+  assert.deepEqual(await spend(h, [99]), [null]);
 });
 
 test("tools: a session that never asks but is not Full access (a sub-agent) spends nothing, and says why; Auto review still asks", async () => {

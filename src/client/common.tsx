@@ -88,6 +88,8 @@ export const usePlugin = (): PluginInfo | undefined => useSyncExternalStore(plug
 const authRevision = observable(0)
 export const notifyAuthChanged = (): void => authRevision.set(authRevision.get() + 1)
 export const useAuthRevision = (): number => useSyncExternalStore(authRevision.subscribe, authRevision.get)
+/** The sign-in revision now, outside rendering: what a read checks when it lands (sign-in-reads.ts). */
+export const authRevisionNow = (): number => authRevision.get()
 
 // ---------------------------------------------------------------------------
 // Host services, set while the corresponding dsh services are mounted
@@ -273,7 +275,7 @@ export type ModelSource =
   | { kind: 'address'; address: string }
   | { kind: 'file'; sessionId: string; file: string }
   | { kind: 'task'; resource: string; taskId: string; variant?: string }
-  /** A Showcase work's model, from the site's CDN through the host. */
+  /** A Showcase work's model, from the site's CDN through the host; never kept once its preview closes. */
   | { kind: 'work'; work: string; site: Site }
   /** A Showcase work's film, the same way (`/api/meshy.film`); taken whole, never kept. */
   | { kind: 'film'; work: string; site: Site }
@@ -292,9 +294,8 @@ export async function fetchModelBytes(
   if (source.kind === 'file' && workspaceFilesRef) {
     return readWindows(fileAddress(source.sessionId, source.file), signal, progress)
   }
-  const cacheKey = source.kind === 'task'
-    ? `${source.resource}:${source.taskId}:${source.variant ?? ''}`
-    : source.kind === 'work' ? `work:${source.work}:${source.site}` : null
+  // Only the Studio's task models are kept: a Showcase work's model (82–221 MB) is let go with its preview.
+  const cacheKey = source.kind === 'task' ? `${source.resource}:${source.taskId}:${source.variant ?? ''}` : null
   const cached = cacheKey ? remoteModels.get(cacheKey) : undefined
   if (cacheKey && cached) {
     remoteModels.delete(cacheKey)
@@ -744,7 +745,7 @@ export function MeshyGlyph({ size = 14 }: { size?: number }) {
   )
 }
 
-/** The website's credit icon (meshy-webapp assets/icons/mushroom-filled.svg, its CreditIcon), inlined. */
+/** The website's credit icon (the filled mushroom), inlined. */
 const CREDIT_PATHS = [
   ['M18.6934 5.11421C16.9737 3.42539 14.5369 2.5 11.8301 2.5C11.4831 2.5 11.1361 2.51542 10.7891 2.54627C6.96413 2.901 3.97204 5.12193 2.58397 8.63839C1.56604 11.2218 1.89764 13.9131 3.43224 15.494C3.87179 15.9489 4.38076 16.3114 4.95912 16.5813C4.56583 18.1622 5.19818 19.1724 5.66859 19.6659L5.69943 19.6968C6.43203 20.5682 7.44224 21.7557 9.94078 21.856C12.249 21.9486 14.0093 20.9733 15.1152 19.1261C15.3003 19.1415 15.4854 19.1569 15.6859 19.1569C17.6832 19.1569 20.1663 18.1467 21.2074 15.895C23.2895 11.4146 20.8526 6.99583 18.6934 5.11421Z', '#D47F0B'],
   ['M7.72766 18.0308C7.88961 18.1774 8.12866 18.2313 8.49882 18.3085L8.56822 18.3316C8.86897 18.3933 9.16201 18.4241 9.43963 18.4241C10.0874 18.4241 10.6503 18.2545 11.1285 17.9229C11.8148 17.4371 12.3546 16.5965 12.7247 15.4166C12.9715 14.6455 12.9175 13.99 12.5782 13.5273C12.1772 12.9875 11.5295 12.8641 11.1747 12.841C11.113 12.8333 11.0436 12.8333 10.9819 12.8333C9.92545 12.8333 8.66076 13.4965 8.41399 14.7226C8.29832 15.2778 8.11324 15.8331 7.85876 16.3806C7.71995 16.6736 7.61199 16.905 7.5503 17.0977C7.48089 17.2828 7.45776 17.4062 7.46547 17.5142C7.4886 17.707 7.58114 17.8997 7.72766 18.0308Z', '#E99430'],
@@ -956,6 +957,7 @@ body[data-ds-dark-theme] .meshy-root .meshy-slider{--meshy-slider-on:var(--meshy
 .meshy-tool-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
 .meshy-tool-title{font-weight:500;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
 .meshy-tool-status{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--dsw-alias-label-secondary)}
+.meshy-tool-status[data-warn]{color:var(--dsw-alias-state-warn-primary);font-weight:500}
 .meshy-tool-status .meshy-progress{flex:1;max-width:160px}
 .meshy-tool-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:5px}
 .meshy-tool-actions .meshy-spacer{flex:1}
@@ -975,9 +977,8 @@ body[data-ds-dark-theme] .meshy-root .meshy-slider{--meshy-slider-on:var(--meshy
 .meshy-links{display:flex;gap:16px}
 .meshy-textlink{display:inline-flex;align-items:center;gap:4px;color:var(--dsw-alias-label-secondary);text-decoration:none}
 .meshy-textlink:hover{color:var(--dsw-alias-label-primary)}
-/* The Meshy page below the account: the ChatGPT app's home without its prompt box (GROW-9505), at its
-   sizes (meshy-webapp features/chatgpt-app/components/studio/home) in the host's colors; its md and sm
-   breakpoints (768px, 640px) are the page's own width here */
+/* The Meshy page below the account: the ChatGPT app's home without its prompt box, at its sizes
+   in the host's colors; its md and sm breakpoints (768px, 640px) are the page's own width here */
 .meshy-page{--meshy-surface:var(--dsw-alias-bg-module-platform);--meshy-surface-strong:color-mix(in srgb,var(--dsw-alias-label-primary) 6%,var(--dsw-alias-bg-module-platform));--meshy-line:var(--dsw-alias-border-l2);--meshy-soft:var(--dsw-alias-label-secondary)}
 .meshy-h2{margin:0;font-size:20px;font-weight:600;line-height:25px}
 .meshy-block{display:flex;flex-direction:column;gap:16px}
@@ -1111,7 +1112,7 @@ body[data-ds-dark-theme] .meshy-root .meshy-slider{--meshy-slider-on:var(--meshy
 .meshy-step-n,.meshy-pill-btn,.meshy-video-close,.meshy-recent-action,.meshy-badge,.meshy-dot,.meshy-progress,.meshy-progress>span,.meshy-skeleton[data-round],.meshy-slider-track,.meshy-slider-thumb,.meshy-tile-badge,.meshy-work-track,.meshy-bar-tabs button[aria-current=page]::after{corner-shape:round}
 @container (max-width:767px){.meshy-page-inner{gap:48px;padding:40px 16px}.meshy-h2{font-size:18px;line-height:22px}.meshy-home-hero h2{font-size:26px}.meshy-suggest{justify-content:flex-start}.meshy-suggest>li{flex:0 0 calc(50% - 4px);max-width:none}.meshy-page .meshy-recent{grid-template-columns:repeat(3,minmax(0,1fr))}.meshy-page .meshy-steps,.meshy-page .meshy-tips{grid-template-columns:1fr}.meshy-step{flex-direction:row;gap:16px;padding:16px}.meshy-step-title{font-size:14px;line-height:20px}.meshy-start>img{object-position:70% center}.meshy-start-copy{max-width:none;padding:28px 24px}.meshy-start h2{font-size:24px}.meshy-start p{font-size:14px}.meshy-presets-body{flex-direction:column;align-items:stretch;gap:16px}.meshy-rail{position:static;flex-direction:row;gap:8px;width:auto;overflow-x:auto}.meshy-rail-item{width:auto;border-radius:999px;corner-shape:round}.meshy-preset-cover{width:240px}}
 @container (max-width:639px){.meshy-page .meshy-recent{grid-template-columns:repeat(2,minmax(0,1fr))}.meshy-preset{flex-direction:column}.meshy-preset-cover{width:100%;aspect-ratio:16/10}.meshy-preset-text{padding:4px 0}.meshy-video-layer{padding:16px}.meshy-video video{max-height:calc(100dvh - 32px)}}
-/* The Meshy page's header, after the DrawAI plugin's: the logo and name, the tabs in the middle, the account at the right (GROW-9505). */
+/* The Meshy page's header, after the DrawAI plugin's: the logo and name, the tabs in the middle, the account at the right. */
 .meshy-bar{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px;margin:8px 0 -24px}
 .meshy-bar-brand{display:inline-flex;align-items:center;gap:9px;justify-self:start;font-size:22px;font-weight:700;line-height:34px;letter-spacing:-.04em}
 .meshy-bar-brand .meshy-logo{width:33px;height:33px;border-radius:10px}
@@ -1125,7 +1126,7 @@ body[data-ds-dark-theme] .meshy-root .meshy-slider{--meshy-slider-on:var(--meshy
 .meshy-bar-account{display:flex;align-items:center;gap:8px;justify-self:end;min-height:38px}
 .meshy-bar-text{appearance:none;box-sizing:border-box;display:inline-flex;align-items:center;gap:7px;height:38px;margin:0;padding:0 10px;border:0;border-radius:10px;background:transparent;color:var(--meshy-soft);font:inherit;font-size:13px;line-height:20px;white-space:nowrap;cursor:pointer}
 .meshy-bar-text:hover{background:var(--meshy-surface);color:var(--dsw-alias-label-primary)}
-/* The website header's credits pill (meshy-webapp components/shared/CreditBalanceButton): the icon, the balance and a gold "+". */
+/* The website header's credits pill: the icon, the balance and a gold "+". */
 .meshy-bar-credits{box-sizing:border-box;display:inline-flex;align-items:center;gap:8px;height:32px;margin-right:4px;padding:0 4px 0 12px;border-radius:10px;background:var(--meshy-surface);color:var(--dsw-alias-label-primary);font-size:13px;font-weight:700;line-height:18px;font-variant-numeric:tabular-nums;text-decoration:none;white-space:nowrap;transition:background-color .1s}
 .meshy-bar-credits:hover{background:var(--meshy-surface-strong)}
 span.meshy-bar-credits:hover{background:var(--meshy-surface)}
@@ -1160,7 +1161,7 @@ body[data-ds-dark-theme] .meshy-root .meshy-credit-num{background:linear-gradien
 .meshy-bar-primary:hover{filter:brightness(.95)}
 .meshy-bar-tabs button:focus-visible,.meshy-bar-text:focus-visible,.meshy-bar-primary:focus-visible,.meshy-bar-credits:focus-visible,.meshy-avatar:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color);outline-offset:2px}
 [role=dialog].meshy-settings-modal{width:min(560px,calc(100vw - 48px));max-width:none}
-/* My assets, as the ChatGPT app's (studio/my-assets.tsx): the section and filter pills, the grid, the empty state, the pages. */
+/* My assets, as the ChatGPT app's: the section and filter pills, the grid, the empty state, the pages. */
 .meshy-assets{display:flex;flex-direction:column;gap:16px}
 .meshy-sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 .meshy-asset-pills{display:flex;flex-wrap:wrap;align-items:center;gap:6px}

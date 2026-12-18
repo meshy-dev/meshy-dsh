@@ -8,13 +8,14 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import qrcode from 'qrcode-generator'
 import {
-  api, CreditIcon, docsUrl, fetchModelBytes, getOpenBundle, getStartSession, loadViewer, Logo, MeshyGlyph,
+  api, authRevisionNow, CreditIcon, docsUrl, fetchModelBytes, getOpenBundle, getStartSession, loadViewer, Logo, MeshyGlyph,
   notifyAuthChanged, readPlugin, setSite, useAuthRevision, usePlugin, useSite,
   PACKAGE, RELEASES, REPO, SITES,
   type PluginInfo, type Site,
 } from './common.tsx'
 import { linkSite, menuLinks, MENU_ITEMS } from './account-menu.ts'
 import { handOffToNewSession, NoticeToast, pickImages } from './handoff.tsx'
+import { readForSignIn } from './sign-in-reads.ts'
 import { HomeIcon } from './home-icons.tsx'
 import {
   filterPresets, introVideoUrl, mediaUrl, useCaseRequest, workMediaUrl,
@@ -165,13 +166,16 @@ export function MeshyPanel({ t, view, place }: { t: T; view?: 'page' | 'summary'
   }, [status])
 
   // The card stays as it is while the status is read again; only its pill says so.
-  const refresh = useCallback(async () => {
+  const refresh: () => Promise<void> = useCallback(async () => {
     setChecking(true)
     void readPlugin()
     let next: Status
     let problem: Problem | undefined
     try {
-      next = (await api('meshy.status')).data
+      const read = await readForSignIn(authRevisionNow, () => api('meshy.status'))
+      // Signed in or out while it was read: that was the previous account's, so read this one.
+      if (!read) return refresh()
+      next = read.data
       if (!next.cli) problem = { kind: 'cli' }
       rememberStatus(next)
     } catch (err) {
@@ -471,9 +475,8 @@ export function MeshyPanel({ t, view, place }: { t: T; view?: 'page' | 'summary'
 
 // ---------------------------------------------------------------------------
 // The Meshy page's header, after the DrawAI plugin's: the logo and the name, the page's tabs in
-// the middle, the account at the right as the ChatGPT app's studio header shows it (meshy-webapp
-// features/chatgpt-app/components/studio/account-summary.tsx) and the website header: the credits,
-// then the avatar, whose menu holds the update, refresh, sign-out and the versions.
+// the middle, the account at the right as the ChatGPT app's studio header and the website header
+// show it: the credits, then the avatar, whose menu holds the update, refresh, sign-out and the versions.
 // ---------------------------------------------------------------------------
 type PageTab = 'explore' | 'examples' | 'showcase' | 'assets'
 const PAGE_TABS: readonly PageTab[] = ['explore', 'examples', 'showcase', 'assets']
@@ -505,10 +508,12 @@ function usePageStatus(): [Status | undefined, () => void] {
   useEffect(() => {
     readAt.current = Date.now()
     let live = true
-    api('meshy.status')
-      .then(({ data }: { data: Status }) => {
-        rememberStatus(data)
-        if (live) setStatus(data)
+    readForSignIn(authRevisionNow, () => api('meshy.status'))
+      .then((read?: { data: Status }) => {
+        // Read under the previous sign-in: the read under this one follows (authRev).
+        if (!read) return
+        rememberStatus(read.data)
+        if (live) setStatus(read.data)
       })
       .catch(() => { if (live) setStatus({ cli: null }) })
     return () => { live = false }
@@ -517,12 +522,13 @@ function usePageStatus(): [Status | undefined, () => void] {
 }
 
 /**
- * The signed-in account behind the avatar, as the website header's menu (meshy-webapp components/shared/Header/AvatarMenu.tsx):
+ * The signed-in account behind the avatar, as the website header's avatar menu:
  * who (the avatar, the name, the email), the rows in grey outline icons (account-menu.ts), then a secondary Log out button.
  */
-function AvatarMenu({ t, auth, plugin, onSettings, onSignOut }: {
+function AvatarMenu({ t, auth, linkTo, plugin, onSettings, onSignOut }: {
   t: T
   auth: Auth
+  linkTo: Site
   plugin: PluginInfo | undefined
   /** The account and plugin settings, for plugin info where the host cannot open the plugin's page. */
   onSettings(): void
@@ -556,7 +562,7 @@ function AvatarMenu({ t, auth, plugin, onSettings, onSignOut }: {
   }, [open])
   const name = auth.account?.name ?? auth.account?.email ?? t('accountTitle')
   const email = auth.account?.name ? auth.account.email : null
-  const links = menuLinks(linkSite(auth, auth.region))
+  const links = menuLinks(linkTo)
   // Plugin info is DSH's own page for the plugin (Plugins -> Meshy), which holds the version, an update,
   // and this plugin's account panel with its refresh.
   const openBundle = getOpenBundle()
@@ -648,7 +654,7 @@ function AvatarMenu({ t, auth, plugin, onSettings, onSignOut }: {
   )
 }
 
-function PageHeader({ t, tab, onTab, onAccount, onSignOut, status, plugin }: {
+function PageHeader({ t, tab, onTab, onAccount, onSignOut, status, linkTo, plugin }: {
   t: T
   tab: PageTab
   onTab(tab: PageTab): void
@@ -656,6 +662,8 @@ function PageHeader({ t, tab, onTab, onAccount, onSignOut, status, plugin }: {
   onAccount(): void
   onSignOut(): void
   status: Status | undefined
+  /** The site the credits pill and the avatar menu link to (MeshyPage's linkTo). */
+  linkTo: Site
   plugin: PluginInfo | undefined
 }) {
   const auth = status?.auth
@@ -678,12 +686,12 @@ function PageHeader({ t, tab, onTab, onAccount, onSignOut, status, plugin }: {
   } else if (status.cli && auth?.authenticated) {
     account = (
       <>
-        <a className="meshy-bar-credits" href={`${SITES[auth.region].web}/pricing`} target="_blank" rel="noreferrer" title={t('credits.get')}>
+        <a className="meshy-bar-credits" href={`${SITES[linkTo].web}/pricing`} target="_blank" rel="noreferrer" title={t('credits.get')}>
           <CreditIcon />
           <span className="meshy-credit-num">{auth.balance === null ? '—' : auth.balance.toLocaleString()}</span>
           <span className="meshy-credit-plus"><HomeIcon name="plus" size={16} /></span>
         </a>
-        <AvatarMenu t={t} auth={auth} plugin={plugin} onSettings={onAccount} onSignOut={onSignOut} />
+        <AvatarMenu t={t} auth={auth} linkTo={linkTo} plugin={plugin} onSettings={onAccount} onSignOut={onSignOut} />
       </>
     )
   } else {
@@ -746,7 +754,7 @@ function LibraryThumb({ src, title }: { src?: string | null; title: string }) {
 const RECENT_POLL_MS = 6_000
 const RECENT_POLL_FOR_MS = 10 * 60_000
 
-/** My assets' two sections and, for models, their filters, as the ChatGPT app's (utils/asset-filter.ts). */
+/** My assets' two sections and, for models, their filters, as the ChatGPT app's. */
 type AssetSection = 'models' | 'images'
 const ASSET_SECTIONS: readonly AssetSection[] = ['models', 'images']
 const SECTION_ICONS = { models: 'cube', images: 'photo' } as const
@@ -760,20 +768,25 @@ type Library = { authRev: number; items: LibraryItem[]; authenticated: boolean; 
 /** The last list read and the sign-in it was read under, shown at once when My assets opens while it is read afresh. */
 let lastLibrary: Library | undefined
 
-/** Read the account's recent generations, and keep them as `lastLibrary` while the sign-in is still `authRev`'s. */
-async function readLibrary(authRev: number, current: () => number, forceRefresh = false): Promise<Library> {
+/**
+ * Read the account's recent generations and keep them as `lastLibrary`; undefined, with nothing
+ * kept, when the sign-in changed while they were read (they are the previous account's).
+ */
+async function readLibrary(forceRefresh = false): Promise<Library | undefined> {
   const qs = new URLSearchParams({ limit: '30' })
   if (forceRefresh) qs.set('refresh', '1')
-  const { status, data } = await api(`meshy.library?${qs.toString()}`)
+  const authRev = authRevisionNow()
+  const read = await readForSignIn(authRevisionNow, () => api(`meshy.library?${qs.toString()}`))
+  if (!read) return undefined
+  const { status, data } = read
   if (status !== 200) throw new Error(data?.error ?? String(status))
-  const next = {
+  lastLibrary = {
     authRev,
     items: Array.isArray(data?.items) ? data.items : [],
     authenticated: data?.authenticated !== false,
     days: typeof data?.retentionDays === 'number' && data.retentionDays > 0 ? data.retentionDays : RETENTION_DAYS,
   }
-  if (authRev === current()) lastLibrary = next
-  return next
+  return lastLibrary
 }
 
 /**
@@ -786,7 +799,7 @@ function modelTabOf(item: LibraryItem): Exclude<ModelTab, 'all'> {
 }
 
 /**
- * My assets, as the ChatGPT app's (studio/my-assets.tsx, asset-tile.tsx): Models or Images, the
+ * My assets, as the ChatGPT app's: Models or Images, the
  * model filters, then square tiles with their title, state and date, newest first, a page at a
  * time. The list is the account's recent generations, which Meshy keeps for a few days. A finished
  * one opens its preview, and offers to start a new session with it.
@@ -794,8 +807,6 @@ function modelTabOf(item: LibraryItem): Exclude<ModelTab, 'all'> {
 function MyAssets({ t, onCreate }: { t: T; onCreate(): void }) {
   const locale = detectLocale(t)
   const authRev = useAuthRevision()
-  const authRevRef = useRef(authRev)
-  authRevRef.current = authRev
   const [cached] = useState(() => (lastLibrary?.authRev === authRev ? lastLibrary : undefined))
   const [items, setItems] = useState<LibraryItem[]>(cached?.items ?? [])
   const [days, setDays] = useState(cached?.days ?? RETENTION_DAYS)
@@ -815,7 +826,9 @@ function MyAssets({ t, onCreate }: { t: T; onCreate(): void }) {
     setLoading(true)
     setError(false)
     try {
-      const next = await readLibrary(authRevRef.current, () => authRevRef.current, forceRefresh)
+      const next = await readLibrary(forceRefresh)
+      // Read under the previous sign-in: My assets started afresh for this one (MeshyPage keys it by authRev).
+      if (!next) return
       setAuthenticated(next.authenticated)
       setItems(next.items)
       setDays(next.days)
@@ -1020,10 +1033,9 @@ function MyAssets({ t, onCreate }: { t: T; onCreate(): void }) {
 }
 
 // ---------------------------------------------------------------------------
-// The Meshy page: the account as before, then the ChatGPT app's home (meshy-webapp
-// features/chatgpt-app/components/studio/studio-home.tsx) without its prompt box (GROW-9505).
+// The Meshy page: the account as before, then the ChatGPT app's home without its prompt box.
 // Every example opens a new session with its request in the composer; nothing here generates,
-// and the agent asks before it spends credits.
+// and the agent asks before it spends credits unless the user set that chat to Full access.
 // ---------------------------------------------------------------------------
 type HomeNotice = { text: string; warn?: boolean }
 /** What an example does: its request, and how many photos it asks for first (none for words alone). */
@@ -1261,6 +1273,8 @@ type ShowcaseWork = (typeof WORKS)[number]
  */
 function HomeShowcase({ t, site }: { t: T; site: Site }) {
   const [open, setOpen] = useState<ShowcaseWork>()
+  // One close for the layer's life: a new one on each render would move the focus back to its close button.
+  const close = useCallback(() => setOpen(undefined), [])
   return (
     <section className="meshy-block" aria-labelledby="meshy-showcase-title">
       {/* The tabs already name the page; the heading stays for screen readers. */}
@@ -1270,7 +1284,7 @@ function HomeShowcase({ t, site }: { t: T; site: Site }) {
           <WorkCard key={work.id} t={t} site={site} work={work} onOpen={() => setOpen(work)} />
         ))}
       </ul>
-      {open && <WorkPreview t={t} site={site} work={open} onClose={() => setOpen(undefined)} />}
+      {open && <WorkPreview t={t} site={site} work={open} onClose={close} />}
     </section>
   )
 }
@@ -1403,10 +1417,12 @@ function WorkCard({ t, site, work, onOpen }: { t: T; site: Site; work: ShowcaseW
             </span>
           )}
         </span>
-        {/* As DrawAI's cards: the name, and how it was made (its preview's tags, so the two always agree). */}
+        {/*
+          As DrawAI's cards, the name only for now. How it was made (WORKS tags, home.work.tag.* copy) is kept for later:
+          to show it again, put <span>{work.tags.map((tag) => t(`home.work.tag.${tag}`)).join(' · ')}</span> after the name.
+        */}
         <span className="meshy-work-caption">
           <strong>{title}</strong>
-          <span>{work.tags.map((tag) => t(`home.work.tag.${tag}`)).join(' · ')}</span>
         </span>
       </button>
     </li>
@@ -1427,9 +1443,7 @@ function WorkPreview({ t, site, work, onClose }: { t: T; site: Site; work: Showc
         <div className="meshy-work-preview-text">
           <h3>{title}</h3>
           <p>{t(`home.work.${work.id}.body`)}</p>
-          <span className="meshy-work-tags">
-            {work.tags.map((tag) => <span key={tag} className="meshy-tag">{t(`home.work.tag.${tag}`)}</span>)}
-          </span>
+          {/* The tags are off for now; to show them again, put back a .meshy-work-tags row of work.tags as .meshy-tag chips here. */}
         </div>
       </div>
     </MediaLayer>
@@ -1598,14 +1612,15 @@ export function MeshyPage({ t }: { t: T }) {
   const pageRef = useRef<HTMLDivElement>(null)
   const [settings, setSettings] = useState(false)
   const [status] = usePageStatus()
+  // Where the page's links go, its one source (account-menu.ts linkSite): the account's site once
+  // signed in. The pictures stay on `site`, the CDN guessed near the user.
+  const linkTo = linkSite(status?.auth, site)
   const [confirmOut, setConfirmOut] = useState(false)
   const plugin = usePlugin()
   const authRev = useAuthRevision()
-  const authRevRef = useRef(authRev)
-  authRevRef.current = authRev
   // My assets reads its list ahead, so the tab opens on it rather than on a spinner.
   useEffect(() => {
-    readLibrary(authRev, () => authRevRef.current).catch(() => {})
+    readLibrary().catch(() => {})
   }, [authRev])
   const closeVideo = useCallback(() => setVideo(false), [])
   const presetsRef = useRef<HTMLElement>(null)
@@ -1676,6 +1691,7 @@ export function MeshyPage({ t }: { t: T }) {
           onAccount={() => setSettings(true)}
           onSignOut={() => setConfirmOut(true)}
           status={status}
+          linkTo={linkTo}
           plugin={plugin}
         />
 
@@ -1697,14 +1713,15 @@ export function MeshyPage({ t }: { t: T }) {
         )}
         {tab === 'examples' && <HomePresets key={focus?.seq} t={t} site={site} onUse={startPreset} sectionRef={presetsRef} focus={focus?.id} />}
         {tab === 'showcase' && <HomeShowcase t={t} site={site} />}
-        {tab === 'assets' && <MyAssets t={t} onCreate={() => openTab('explore')} />}
+        {/* A sign-in or sign-out starts My assets afresh: the previous account's list is not shown while the new one is read. */}
+        {tab === 'assets' && <MyAssets key={authRev} t={t} onCreate={() => openTab('explore')} />}
 
         <footer className="meshy-links meshy-small">
-          <a className="meshy-textlink" href={docsUrl(site)} target="_blank" rel="noreferrer">
+          <a className="meshy-textlink" href={docsUrl(linkTo)} target="_blank" rel="noreferrer">
             {t('page.docs')}
             <IconRightUpOutlineRegular size={12} />
           </a>
-          <a className="meshy-textlink" href={SITES[site].web} target="_blank" rel="noreferrer">
+          <a className="meshy-textlink" href={SITES[linkTo].web} target="_blank" rel="noreferrer">
             {t('page.site')}
             <IconRightUpOutlineRegular size={12} />
           </a>
@@ -1738,7 +1755,7 @@ export function MeshyPage({ t }: { t: T }) {
         <WelcomeDialog
           t={t}
           site={site}
-          linkTo={linkSite(status?.auth, site)}
+          linkTo={linkTo}
           version={plugin?.version}
           signedIn={signedIn}
           onDismiss={welcome.dismiss}

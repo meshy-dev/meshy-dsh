@@ -5,7 +5,7 @@ English | [中文](README.zh.md)
 Native 3D generation and 3D printing for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)
 (dsh). The agent runs the bundled [`meshy-cli`](https://www.npmjs.com/package/meshy-cli) through
 one native `meshy` tool, with a chat card for every run and your approval before anything spends
-credits. A right-sidebar **Meshy Studio** shows what each chat made, `.glb`, `.fbx`, `.obj`, `.stl`
+credits, unless you set the chat to Full access. A right-sidebar **Meshy Studio** shows what each chat made, `.glb`, `.fbx`, `.obj`, `.stl`
 and `.3mf` files open in a full 3D viewer (animation playback for rigs, filament colours for
 multi-color prints), and the
 Meshy page lists your recent generations. Every
@@ -28,7 +28,8 @@ dsh plugin --profile web add github:meshy-dev/meshy-dsh
 lists `meshy-3d-generation` and `meshy-3d-printing` in a new session. Plugins belong to one profile:
 install into each one you use (`web`, `tui`, `desktop`). Then ask for a model, for example "make a
 low-poly treasure chest and export FBX". The agent asks you to sign in if needed, shows the
-estimated credit cost and waits for your approval before running any paid generation.
+estimated credit cost and waits for your approval before running a paid generation; in a chat you
+set to Full access it runs without asking, and a card notes each 100 or so credits spent.
 
 The plugin ships the Meshy CLI and keeps your sign-in on the host: dsh runs the agent's shell in a
 sandbox that cannot save a login, so the plugin signs in, refreshes the session on its side and
@@ -49,7 +50,9 @@ shell, and the plugin does not pass it on either.
   for your approval, showing the agent's estimate and where it comes from (`make --dry-run` or the
   published price list) next to your balance, or "price unknown" when there is none; declining
   costs nothing. In a chat you set to **Full access** it runs without asking, and its card says
-  "Full access, not asked"; a session that never asks for any other reason (a sub-agent, an
+  "Full access, not asked"; each time the chat's estimates add up to another 100 or so credits (a
+  command with no estimate counts as 50), that command's card says so once, without stopping it. A
+  session that never asks for any other reason (a sub-agent, an
   unattended run) spends nothing. A `create` returns as soon as Meshy accepts the task; `make` and following a task
   (`tasks wait`, `tasks stream`, a create that waits) run as dsh background jobs: several can run
   at once, you keep chatting, and the agent hears when each ends. The agent follows a task with
@@ -179,8 +182,8 @@ plugin passes CLI arguments to `run()`, with the estimate it got from the CLI.
 
 ### Example: a tool that exports a finished model
 
-A plugin's own tool can hand a CLI command to Meshy inside the agent's turn; the user approves it
-like any other Meshy run when it spends credits:
+A plugin's own tool can hand a CLI command to Meshy inside the agent's turn; when it spends
+credits, the same approval applies as for any other Meshy run (Full access included):
 
 ```js
 export const name = 'meshy-export-fbx'
