@@ -759,8 +759,9 @@ test("tasks: outputKind reads what a task produced; kindOfResource only guesses 
   assert.equal(kindOfResource("analyze-printability"), "model");
 });
 
-// Outputs as the API sends them to a sign-in without the permission to download files (the CLI's
-// own test shapes): the previews keep their links, every file field is there without one.
+// Outputs as the API sends them when the account's plan, or the sign-in, may not download the files
+// freely (the CLI's own test shapes): the previews keep their links, every file field is there
+// without one.
 const WITHHELD_MODEL = { model_urls: {}, thumbnail_url: "https://assets.meshy.ai/preview.png", alpha_thumbnail_url: null, texture_urls: [{ base_color: null, metallic: null }] };
 const WITHHELD_RIG = { rigged_character_glb_url: null, rigged_character_fbx_url: null, basic_animations: { walking_glb_url: null, walking_fbx_url: null, running_glb_url: null, walking_armature_glb_url: null } };
 const WITHHELD_ANIMATION = { animation_glb_url: null, animation_fbx_url: null };
@@ -790,6 +791,8 @@ test("tasks: a finished task whose model files came without links made a model, 
     ["linked", task({ model_urls: { glb: "https://assets.meshy.ai/m.glb" } }), "model"],
     ["depth map", task({ model_urls: {}, depth_map_url: "https://assets.meshy.ai/d.png", thumbnail_url: "https://assets.meshy.ai/p.png" }, "SUCCEEDED", "relief"), "none"],
     ["previews only", task({ thumbnail_url: "https://assets.meshy.ai/p.png", alpha_thumbnail_url: null, thumbnail_urls: { front: null } }), "none"],
+    ["a file linked in a list", task({ model_urls: {}, files: [{ file_url: "https://assets.meshy.ai/m.glb" }] }), "none"],
+    ["a clip the API does not hand out", task({ processed_animation_fps_fbx_url: null }, "SUCCEEDED", "animate"), "none"],
     ["report", task({ printability: { ok: true }, issues: [] }, "SUCCEEDED", "print-analyze"), "none"],
   ]) {
     const v = viewOf(t);
