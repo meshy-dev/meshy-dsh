@@ -91,7 +91,7 @@ export type MeshyCard = {
   estimate?: number
   /** Spent without asking: the user set the chat to Full access. */
   fullAccess?: boolean
-  /** Full access: the chat's estimated spend this run brought to another 100 credits. */
+  /** Full access: the chat's credits once this card first showed them past another 100. */
   fullAccessSpent?: number
   resource?: string
   stage?: string

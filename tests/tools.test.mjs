@@ -494,7 +494,8 @@ test("tools: in a chat the user set to Full access a paid command runs without a
   assert.equal(renamed.runs.length, 1);
 });
 
-// Full access never asks; each run adds its estimate to its chat's total, and the run that brings it
+// Full access never asks; each run counts at its estimate until Meshy reports its charge (the stand-in
+// CLI here reports none), and the run that brings it
 // to another 100 credits says so on its card.
 const FULL_ACCESS = { name: "danger-full-access", spec: { sandbox: "danger-full-access", approval: "never" } };
 const fullAccessHarness = (opts = {}) => harness({ preset: FULL_ACCESS, policy: "never", approvalOutcome: "rejected", ...opts });
@@ -555,6 +556,109 @@ test("tools: a Full access run stopped before it starts counts nothing", async (
   controller.abort();
   await assert.rejects(() => h.meshy.execute({ args: ["make", "a fox"], estimated_credits: 99 }, h.exec({ signal: controller.signal })), /Aborted before meshy make 'a fox' ran \(0 credits spent\)/);
   assert.deepEqual(await spend(h, [99]), [null]);
+});
+
+// What Meshy charged replaces a run's estimate: a create's own answer already carries
+// `consumed_credits`, and a later read of its task brings a refund.
+const TASK_B = "0190bbbb-bbbb-cccc-dddd-eeeeeeeeeeee";
+/** `text-to-3d create` as the CLI prints it: Meshy took the task and reports what it charged. */
+const created = (id, credits) => ({ ok: true, command: "text-to-3d.create", result: { task_id: id, task: { ...taskView("PENDING", 0), id, consumed_credits: credits }, submission: { state: "accepted", operation_id: `op-${id}`, task_id: id } } });
+/** A Full access chat whose CLI answers each command with the next of `answers` (a function of argv and opts, or an envelope). */
+function chargedHarness(answers, opts = {}) {
+  const queue = [...answers];
+  return fullAccessHarness({ ...opts, outcome: (argv, cliOpts) => {
+    const next = queue.shift();
+    return typeof next === "function" ? next(argv, cliOpts) : next ?? { ok: true, command: argv.join("."), result: {} };
+  } });
+}
+const paid = async (h, args, estimate, exec = h.exec()) => {
+  const value = await h.meshy.execute({ args, ...(estimate === null ? {} : { estimated_credits: estimate }) }, exec);
+  return card(h.meshy, {}, value).fullAccessSpent ?? null;
+};
+const CREATE = ["text-to-3d", "create", "--prompt", "a fox"];
+
+test("tools: Full access counts what Meshy charged, so a run the agent estimated at 0 still reaches the notice", async () => {
+  const h = chargedHarness([created(TASK, 60), created(TASK_B, 60)]);
+  assert.equal(await paid(h, CREATE, 0), null);
+  // The call's own card already counts its charge: 60 + 60.
+  assert.equal(await paid(h, CREATE, 0), 120);
+  assert.equal(h.approvals.length, 0);
+});
+
+test("tools: Full access replaces an estimate with the charge, both ways", async () => {
+  // Estimated 50 each (one with none), charged 30 each: 3 × 30 = 90 is still short of 100.
+  const h = chargedHarness([created(TASK, 30), created(TASK_B, 30), created("0190cccc-bbbb-cccc-dddd-eeeeeeeeeeee", 30)]);
+  assert.deepEqual([await paid(h, CREATE, 50), await paid(h, CREATE, null), await paid(h, CREATE, 50)], [null, null, null]);
+  // A run that reports no charge (no task) keeps its estimate: 90 + 10.
+  assert.equal(await paid(h, ["api", "POST", "/v2/something"], 10), 100);
+});
+
+test("tools: Full access sums the charges of every task one run reports", async () => {
+  const jobs = fakeJobs();
+  // A run that reports two tasks as it goes: 40 and 70 charged, estimated 30 in all.
+  const h = chargedHarness([async (_argv, opts) => {
+    opts.onEvent?.({ ok: true, command: "make", event: "task", result: { task: { ...taskView("IN_PROGRESS", 50), consumed_credits: 40 } } });
+    return { ok: true, command: "make", result: { task_id: TASK_B, task: { ...taskView("SUCCEEDED", 100), id: TASK_B, consumed_credits: 70 } } };
+  }], { jobs });
+  assert.equal(await paid(h, ["make", "a fox"], 30), null);
+  await jobs.started[0].hooks.done;
+  // 110 charged: the next paid run's card says so, even one estimated at 0.
+  assert.equal(await paid(h, ["api", "POST", "/v2/x"], 0), 110);
+});
+
+test("tools: a charge reported after a Full access card showed makes the next paid run's card say so", async () => {
+  const jobs = fakeJobs();
+  let finish;
+  const h = chargedHarness([
+    // A job whose task Meshy charges 90 while it runs; the card showed at its start, at the estimate 0.
+    (_argv, opts) => new Promise((resolve) => {
+      finish = () => {
+        opts.onEvent?.({ ok: true, command: "make", event: "task", result: { task: { ...taskView("IN_PROGRESS", 10), consumed_credits: 90 } } });
+        resolve({ ok: true, command: "make", result: { task_id: TASK, task: { ...taskView("SUCCEEDED", 100), consumed_credits: 90 } } });
+      };
+    }),
+    created(TASK_B, 20),
+  ], { jobs });
+  const started = await h.meshy.execute({ args: ["make", "a fox"], estimated_credits: 0 }, h.exec());
+  assert.equal(card(h.meshy, {}, started).fullAccessSpent, undefined);
+  finish();
+  await jobs.started[0].hooks.done;
+  // The next paid run's card carries 90 + 20.
+  assert.equal(await paid(h, CREATE, 20), 110);
+});
+
+test("tools: a refund a later read reports lowers the Full access total", async () => {
+  const h = chargedHarness([
+    created(TASK, 60),
+    // The agent follows the task: it failed, and Meshy refunded it (consumed_credits 0).
+    { ok: true, command: "tasks.wait", result: { task_id: TASK, task: { ...taskView("FAILED", 0), consumed_credits: 0 } } },
+    created(TASK_B, 60),
+  ]);
+  assert.equal(await paid(h, CREATE, 60), null);
+  const wait = await h.meshy.execute({ args: ["tasks", "wait", TASK] }, h.exec());
+  assert.equal(wait.fullAccess, undefined);
+  // 0 + 60, not 120.
+  assert.equal(await paid(h, CREATE, 60), null);
+});
+
+test("tools: a later read with no charge keeps the one Meshy reported", async () => {
+  const h = chargedHarness([
+    created(TASK, 90),
+    { ok: true, command: "tasks.get", result: { task_id: TASK, task: { ...taskView("IN_PROGRESS", 50), consumed_credits: null } } },
+    created(TASK_B, 10),
+  ]);
+  assert.equal(await paid(h, CREATE, 0), null);
+  await h.meshy.execute({ args: ["tasks", "get", TASK] }, h.exec());
+  assert.equal(await paid(h, CREATE, 0), 100);
+});
+
+test("tools: each Full access chat counts its own charges", async () => {
+  const h = chargedHarness([created(TASK, 80), created(TASK_B, 30), created("0190cccc-bbbb-cccc-dddd-eeeeeeeeeeee", 30)]);
+  assert.equal(await paid(h, CREATE, 0, chat(h, "sess-1")), null);
+  assert.equal(await paid(h, CREATE, 0, chat(h, "sess-2")), null);
+  // sess-1: 80 + 30; sess-2 is still at 30.
+  assert.equal(await paid(h, CREATE, 0, chat(h, "sess-1")), 110);
+  assert.equal(await paid(h, ["api", "POST", "/v2/x"], 0, chat(h, "sess-2")), null);
 });
 
 test("tools: a session that never asks but is not Full access (a sub-agent) spends nothing, and says why; Auto review still asks", async () => {

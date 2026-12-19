@@ -18,6 +18,9 @@
   says that Meshy hands out the files only as a download, which the plan counts and may not allow
   for a newer model, and offers to ask the agent to save it, instead of an error. Nothing is
   downloaded until you ask.
+- The Full access spend notice counts what Meshy charged each command, and its estimate (50
+  without one) only until the charge is known, so a low or missing estimate can no longer hide
+  the spend. Before, it counted the estimates alone.
 
 ## [0.7.0] - 2026-12-18
 
