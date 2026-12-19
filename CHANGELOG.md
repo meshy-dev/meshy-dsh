@@ -1,5 +1,17 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- Meshy CLI 1.2.0 (was 1.1.1). A task that comes without links to its files is now saved through
+  Meshy's download API: the CLI asks it for the link of each file it saves, and each one counts as
+  a download on the account's plan, as one from the Meshy website does. When the plan does not
+  download that file, the save ends with exit 9 (`plan_upgrade_required`) and the task stays.
+  Before, saving such a task failed with "no link to the files". A create answered 408 or 499 now
+  has an unknown outcome (exit 10, `submission_unknown`), as a 5xx does, so it is never sent
+  again. Commands, their schemas and results are otherwise the same.
+
 ## [0.7.0] - 2026-12-18
 
 ### Changed
