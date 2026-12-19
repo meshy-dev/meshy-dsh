@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.7.1] - 2026-12-19
+
+### Changed
+
+- A model whose files Meshy sends without download links now shows in My assets and the Studio,
+  with its preview picture. Opening it shows the copy saved in the workspace. With none saved, it
+  says that Meshy hands out the files only as a download, which the plan counts and may not allow
+  for a newer model, and offers to ask the agent to save it, instead of an error. Nothing is
+  downloaded until you ask.
+
 ## [0.7.0] - 2026-12-18
 
 ### Changed

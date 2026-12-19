@@ -25,7 +25,7 @@ import {
 } from './home.ts'
 import { detectLocale, type T } from './locales.ts'
 import { createModelQueue, type ModelQueue, type ModelState } from './model-queue.ts'
-import { StageViewer, ViewerFailed, ViewerLoading, viewerError } from './stage.tsx'
+import { StageViewer, ViewerFailed, ViewerLoading, viewerError, WithheldStage, type SaveAction } from './stage.tsx'
 import type { Viewer } from './viewer.ts'
 import { actionPrompt, kindOf, phaseOf, resourceLabel, titleOf, type LibraryItem } from './workbench.ts'
 import { useWelcome, WelcomeDialog } from './welcome.tsx'
@@ -903,10 +903,11 @@ function MyAssets({ t, onCreate }: { t: T; onCreate(): void }) {
     return () => clearTimeout(timer)
   }, [running, loading, shownAt, loadLibrary])
 
-  const useInNewSession = async (item: LibraryItem) => {
-    const prompt = kindOf(item) === 'image'
-      ? actionPrompt('imageTo3d', { taskId: item.taskId, resource: item.resource, title: titleOf(item, 56, locale) }, locale)
-      : actionPrompt('useInSession', { taskId: item.taskId, resource: item.resource, title: titleOf(item, 56, locale) }, locale)
+  const useInNewSession = async (item: LibraryItem, kind: 'save' | 'use' = 'use') => {
+    const target = { taskId: item.taskId, resource: item.resource, title: titleOf(item, 56, locale) }
+    const prompt = kind === 'save'
+      ? actionPrompt('save', target, locale)
+      : actionPrompt(kindOf(item) === 'image' ? 'imageTo3d' : 'useInSession', target, locale)
     const startSession = getStartSession()
     if (startSession) {
       startSession(prompt)
@@ -919,6 +920,18 @@ function MyAssets({ t, onCreate }: { t: T; onCreate(): void }) {
   }
 
   const previewKind = preview ? kindOf(preview) : null
+  // My assets has no chat, and so no workspace a saved copy could be in: a model whose files came
+  // without links is saved in a new chat, whose agent puts the request to it.
+  const save: SaveAction | undefined = preview
+    ? {
+        label: t('viewer.withheldSaveNewChat'),
+        run: () => {
+          const target = preview
+          setPreview(null)
+          void useInNewSession(target, 'save')
+        },
+      }
+    : undefined
   const dateOf = (at: number) => new Intl.DateTimeFormat(locale === 'zh' ? 'zh-CN' : 'en-US', { dateStyle: 'medium' }).format(at)
   const pick = (next: () => void) => {
     next()
@@ -1061,7 +1074,11 @@ function MyAssets({ t, onCreate }: { t: T; onCreate(): void }) {
       >
         {preview && previewKind === 'model' && (
           <div className="meshy-modal-viewer">
-            <StageViewer source={{ kind: 'task', resource: preview.resource, taskId: preview.taskId }} variants={preview.variants} t={t} />
+            {preview.withheld ? (
+              <WithheldStage t={t} save={save} />
+            ) : (
+              <StageViewer source={{ kind: 'task', resource: preview.resource, taskId: preview.taskId }} variants={preview.variants} t={t} save={save} />
+            )}
           </div>
         )}
       </Modal>
