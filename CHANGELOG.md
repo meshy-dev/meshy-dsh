@@ -1,16 +1,18 @@
 # Changelog
 
-## [Unreleased]
+## [0.7.1] - 2026-12-19
 
 ### Changed
 
-- Meshy CLI 1.2.0 (was 1.1.1). A task that comes without links to its files is now saved through
-  Meshy's download API: the CLI asks it for the link of each file it saves, and each one counts as
-  a download on the account's plan, as one from the Meshy website does. When the plan does not
+- Meshy CLI 1.2.0 (was 1.1.1). When a task comes without links to its files, a signed-in account
+  now asks Meshy's download API for them, one file per call: the model (the GLB, or the format a
+  path or `--asset` names) and a rigged character or its animations. Each link counts as a
+  download on the account's plan, as one from the Meshy website does. When the plan does not
   download that file, the save ends with exit 9 (`plan_upgrade_required`) and the task stays.
-  Before, saving such a task failed with "no link to the files". A create answered 408 or 499 now
-  has an unknown outcome (exit 10, `submission_unknown`), as a 5xx does, so it is never sent
-  again. Commands, their schemas and results are otherwise the same.
+  Before, saving such a task failed with "no link to the files", which an API key still gets. A
+  create answered 408 or 499 now has an unknown outcome (exit 10, `submission_unknown`), as a 5xx
+  does, so it is never sent again. Command schemas are unchanged; the `meshy-cli` skill's setup
+  and troubleshooting notes follow the new behavior.
 
 ## [0.7.0] - 2026-12-18
 
