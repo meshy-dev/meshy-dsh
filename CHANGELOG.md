@@ -4,6 +4,20 @@
 
 ### Changed
 
+- Meshy CLI 1.2.0 (was 1.1.1). When a task comes without links to its files, a signed-in account
+  now asks Meshy's download API for them, one file per call: the model (the GLB, or the format a
+  path or `--asset` names) and a rigged character or its animations. Each link counts as a
+  download on the account's plan, as one from the Meshy website does. When the plan does not
+  download that file, the save ends with exit 9 (`plan_upgrade_required`) and the task stays.
+  Before, saving such a task failed with "no link to the files", which an API key still gets. A
+  create answered 408 or 499 now has an unknown outcome (exit 10, `submission_unknown`), as a 5xx
+  does, so it is never sent again. Command schemas are unchanged; the `meshy-cli` skill's setup
+  and troubleshooting notes follow the new behavior.
+- A model whose files Meshy sends without download links now shows in My assets and the Studio,
+  with its preview picture. Opening it shows the copy saved in the workspace. With none saved, it
+  says that Meshy hands out the files only as a download, which the plan counts and may not allow
+  for a newer model, and offers to ask the agent to save it, instead of an error. Nothing is
+  downloaded until you ask.
 - The Full access spend notice counts what Meshy charged each command, and its estimate (50
   without one) only until the charge is known, so a low or missing estimate can no longer hide
   the spend. Before, it counted the estimates alone.

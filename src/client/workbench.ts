@@ -26,6 +26,8 @@ export type TaskRow = {
   credits?: number | null
   thumbnail?: string | null
   model?: boolean
+  /** Its model files came without links: they show once the agent saves them to the workspace. */
+  withheld?: boolean
   /** The GLB variants a finished task has (`model`, `rigged`, `walking`, `running`, `animation`). */
   variants?: string[]
   formats?: string[]
@@ -62,6 +64,7 @@ export type LibraryItem = {
   credits?: number | null
   thumbnail?: string | null
   model?: boolean
+  withheld?: boolean
   variants?: string[]
   formats?: string[]
 }
@@ -123,7 +126,7 @@ export type MeshyCard = {
 export type ActionKind =
   | 'refine' | 'retexture' | 'remesh' | 'uvUnwrap' | 'rig' | 'animate'
   | 'print' | 'printCheck' | 'printRepair' | 'multiColor' | 'splitParts' | 'resize' | 'slicer'
-  | 'imageTo3d' | 'editImage' | 'useInSession' | 'export' | 'convert'
+  | 'imageTo3d' | 'editImage' | 'useInSession' | 'export' | 'convert' | 'save'
 
 export const MESHY_CARD_PREFIX = 'MESHY_CARD:'
 
@@ -350,6 +353,8 @@ export function actionPrompt(kind: ActionKind, target: PromptTarget, locale: 'en
     }
     case 'convert':
       return zh ? `把 ${ref} 转换为其他格式：` : `Convert ${ref} to `
+    case 'save':
+      return zh ? `把 ${ref} 的模型保存到工作区，我要预览。` : `Save the model of ${ref} to the workspace so I can preview it.`
     case 'useInSession': {
       const namePart = target.title ? (zh ? `「${target.title}」` : `"${target.title}" `) : ''
       const resPart = target.resource ? ` (${target.resource})` : ''
@@ -460,6 +465,8 @@ export type Asset = {
   animated: boolean
   /** Other tasks saved to the same file (files written before 0.4.0 could overwrite each other). */
   shared: boolean
+  /** Its model files came without links: until one is saved (`file`), there is nothing to show. */
+  withheld: boolean
 }
 
 /**
@@ -568,6 +575,7 @@ export function assetsOf(
       shared: Boolean(file && (claims.get(displayPath(file)) ?? 0) > 1),
       variants,
       animated: derived || variants.some((v) => ANIMATED_VARIANTS.has(v)),
+      withheld: Boolean(row.withheld),
     }
     // An image task that saved several pictures shows each one; the first keeps the task's key.
     const images = kind === 'image' ? [...new Set([file, ...(row.files ?? [])].filter((f): f is string => Boolean(f)))] : []
@@ -612,6 +620,7 @@ export function assetsOf(
       shared: false,
       variants: [],
       animated: ANIMATED_FILE.test(rel),
+      withheld: false,
     })
   }
   const rank = (a: Asset) => (a.phase === 'active' ? 0 : 1)
