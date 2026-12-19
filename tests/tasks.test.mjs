@@ -759,6 +759,75 @@ test("tasks: outputKind reads what a task produced; kindOfResource only guesses 
   assert.equal(kindOfResource("analyze-printability"), "model");
 });
 
+// Outputs as the API sends them when the account's plan, or the sign-in, may not download the files
+// freely (the CLI's own test shapes): the previews keep their links, every file field is there
+// without one.
+const WITHHELD_MODEL = { model_urls: {}, thumbnail_url: "https://assets.meshy.ai/preview.png", alpha_thumbnail_url: null, texture_urls: [{ base_color: null, metallic: null }] };
+const WITHHELD_RIG = { rigged_character_glb_url: null, rigged_character_fbx_url: null, basic_animations: { walking_glb_url: null, walking_fbx_url: null, running_glb_url: null, walking_armature_glb_url: null } };
+const WITHHELD_ANIMATION = { animation_glb_url: null, animation_fbx_url: null };
+
+test("tasks: a finished task whose model files came without links made a model, with nothing to fetch", () => {
+  const task = (output, status = "SUCCEEDED", type = "image-to-3d") => ({ id: "0190free000001", type, status, input: {}, output });
+  for (const [name, output, type] of [
+    ["a model", WITHHELD_MODEL, "image-to-3d"],
+    ["a model listing its formats without links", { model_urls: { glb: null, fbx: null }, thumbnail_url: null }, "text-to-3d-refine"],
+    ["a rig", WITHHELD_RIG, "rig"],
+    ["an animation", WITHHELD_ANIMATION, "animate"],
+  ]) {
+    const v = viewOf(task(output, "SUCCEEDED", type));
+    assert.equal(outputKind(v), "model", name);
+    assert.equal(v.withheld, true, name);
+    assert.equal(v.glb, null, name);
+    assert.equal(v.printFile, null, name);
+    assert.deepEqual(v.variants, [], name);
+    assert.deepEqual(v.formats, [], name);
+  }
+  // Its preview still shows.
+  assert.equal(viewOf(task(WITHHELD_MODEL)).thumbnail, "https://assets.meshy.ai/preview.png");
+
+  // Not one: a running task, one with its links, a depth-map relief (its map is its file), a report.
+  for (const [name, t, kind] of [
+    ["running", task(WITHHELD_MODEL, "IN_PROGRESS"), null],
+    ["linked", task({ model_urls: { glb: "https://assets.meshy.ai/m.glb" } }), "model"],
+    ["depth map", task({ model_urls: {}, depth_map_url: "https://assets.meshy.ai/d.png", thumbnail_url: "https://assets.meshy.ai/p.png" }, "SUCCEEDED", "relief"), "none"],
+    ["previews only", task({ thumbnail_url: "https://assets.meshy.ai/p.png", alpha_thumbnail_url: null, thumbnail_urls: { front: null } }), "none"],
+    ["a file linked in a list", task({ model_urls: {}, files: [{ file_url: "https://assets.meshy.ai/m.glb" }] }), "none"],
+    ["a clip the API does not hand out", task({ processed_animation_fps_fbx_url: null }, "SUCCEEDED", "animate"), "none"],
+    ["report", task({ printability: { ok: true }, issues: [] }, "SUCCEEDED", "print-analyze"), "none"],
+  ]) {
+    const v = viewOf(t);
+    assert.equal(v.withheld, false, name);
+    assert.equal(outputKind(v), kind, name);
+  }
+});
+
+test("tasks: the library lists models whose files came without links, with their previews; a report stays out", async () => {
+  const NOW = 1_800_000_000_000;
+  const task = (id, type, output) => ({ id, type, status: "SUCCEEDED", progress: 100, input: {}, output, created_at: NOW - 60_000, finished_at: NOW - 30_000, expires_at: null, consumed_credits: 0, task_error: null });
+  const reader = createLibraryReader({
+    now: () => NOW,
+    cli: async () => ({
+      ok: true,
+      result: {
+        data: [
+          task("0190free000001", "image-to-3d", WITHHELD_MODEL),
+          task("0190free000002", "rig", WITHHELD_RIG),
+          task("0190free000003", "animate", WITHHELD_ANIMATION),
+          task("0190free000004", "print-analyze", { printability: { ok: true } }),
+        ],
+        has_more: false,
+      },
+    }),
+  });
+  const { items } = await reader.list();
+  assert.deepEqual(items.map((i) => [i.taskId, i.resource, i.kind, i.withheld, i.model]), [
+    ["0190free000001", "image-to-3d", "model", true, false],
+    ["0190free000002", "rig", "model", true, false],
+    ["0190free000003", "animate", "model", true, false],
+  ]);
+  assert.equal(items[0].thumbnail, "https://assets.meshy.ai/preview.png");
+});
+
 test("tasks: a task with only a print file keeps its 3MF host-side as the model to show", () => {
   const v = viewOf({ id: "0190abc12345", type: "print-multi-color", status: "SUCCEEDED", input: {}, output: { model_urls: { "3mf": "https://assets.meshy.ai/p.3mf" } } });
   assert.equal(v.glb, null);

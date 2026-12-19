@@ -224,6 +224,9 @@ export class TooLarge extends Error {
   }
 }
 
+/** A task whose model files Meshy sent without links: only a copy saved to the workspace shows. */
+export class LinksWithheld extends Error {}
+
 /** Read a workspace file window by window through dsh's `workspaceFiles` Remote. */
 export async function readWindows(
   address: string,
@@ -317,6 +320,7 @@ export async function fetchModelBytes(
   const res = await fetch(`api/${source.kind === 'film' ? 'meshy.film' : 'meshy.model'}?${query}`, { cache: 'no-store', signal })
   if (!res.ok) {
     const err = await res.json().catch(() => null)
+    if (err?.code === 'links_withheld') throw new LinksWithheld(err.error)
     throw new Error(err?.error ?? `HTTP ${res.status}`)
   }
   // dsh compresses plugin responses and drops their length; a Showcase model's size comes in its own header.

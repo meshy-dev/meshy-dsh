@@ -160,6 +160,12 @@ else if (argv[0] === "tasks" && argv[1] === "get" && argv.includes("--profile=re
   out({ ok: false, command: "tasks.get", result: null, error: { code: "auth", message: "The API key stored as profile 'revoked' is no longer accepted", http_status: 401 } });
   process.exitCode = 3;
 }
+else if (argv[0] === "tasks" && argv[1] === "get" && argv[2].startsWith("0190free")) {
+  // As the API sends a task to a sign-in without the permission to download files: no file links.
+  out({ ok: true, command: "tasks.get", result: { task: task(argv[2], "SUCCEEDED", argv[2].includes("rig")
+    ? { type: "rig", output: { rigged_character_glb_url: null, rigged_character_fbx_url: null, basic_animations: { walking_glb_url: null, running_glb_url: null } } }
+    : { type: "image-to-3d", output: { model_urls: {}, thumbnail_url: "https://assets.meshy.ai/free.png", alpha_thumbnail_url: null, texture_urls: [{ base_color: null }] } }) } });
+}
 else if (argv[0] === "tasks" && argv[1] === "get" && argv[2].includes("missing")) {
   out({ ok: false, command: "tasks.get", result: null, error: { code: "not_found", message: "GET /v2/tasks/" + argv[2] + " returned 404: Task not found", http_status: 404 } });
   process.exitCode = 5;
@@ -997,6 +1003,53 @@ test("host: the routes serve this chat's tasks, the library, local models, image
   assert.ok(!chunk.includes("other.glb"), "events from other sessions must be filtered out");
   assert.ok(!chunk.includes(ws), "absolute workspace path must never leak over SSE");
   ac.abort();
+});
+
+test("host: a task whose model files came without links is a model; its saved copy shows, and nothing is fetched for it", async () => {
+  const ws5 = join(dir, "workspace-free");
+  const ops = join(ws5, ".meshy", "sessions", "sess-free", "operations");
+  mkdirSync(ops, { recursive: true });
+  mkdirSync(join(ws5, "meshy_output"), { recursive: true });
+  const record = (id, resource, taskId, startedAt) => writeFileSync(join(ops, `${id}.json`), JSON.stringify({
+    schema_version: 1, operation_id: id, resource, state: "accepted", task_id: taskId, started_at: new Date(startedAt).toISOString(),
+  }));
+  record("op-free-model", "image-to-3d.create", "0190freemodel01", Date.now() - 60_000);
+  record("op-free-rig", "rigging.create", "0190freerig0001", Date.now() - 30_000);
+  // The agent saved the model (the CLI asked the API for it); the rig is not saved.
+  writeFileSync(join(ws5, "meshy_output", "0190freemodel01.glb"), Buffer.from("glTF-saved-copy"));
+
+  const runtime = createHostRuntime({ sessions: new Map([["sess-free", { header: { id: "sess-free", cwd: ws5, createdAt: 0 } }]]) });
+  const route = (path) => runtime.routes.find(([p]) => p === path)[2];
+  const data = await (await route("/api/meshy.tasks")(new Request("http://host/api/meshy.tasks?session=sess-free"))).json();
+  const rows = Object.fromEntries(data.tasks.map((t) => [t.taskId, t]));
+  const model = rows["0190freemodel01"];
+  const rig = rows["0190freerig0001"];
+  assert.deepEqual([model.resource, model.kind, model.withheld, model.model, model.thumbnail, model.localFile], ["image-to-3d", "model", true, false, "https://assets.meshy.ai/free.png", "meshy_output/0190freemodel01.glb"]);
+  assert.deepEqual(model.formats, []);
+  assert.deepEqual([rig.resource, rig.kind, rig.withheld, rig.localFile], ["rig", "model", true, null]);
+
+  const fetched = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => { fetched.push(String(url)); throw new Error("nothing is fetched for a task without links"); };
+  try {
+    // The saved copy is what the Studio opens.
+    const saved = await route("/api/meshy.model")(new Request(`http://host/api/meshy.model?session=sess-free&file=${encodeURIComponent(model.localFile)}`));
+    assert.equal(saved.status, 200);
+    assert.equal(await saved.text(), "glTF-saved-copy");
+    // With nothing saved, the route says why, so the page can offer to have the agent save it.
+    for (const query of ["resource=rig&task=0190freerig0001", "resource=rig&task=0190freerig0001&variant=walking", "resource=image-to-3d&task=0190freemodel01"]) {
+      const res = await route("/api/meshy.model")(new Request(`http://host/api/meshy.model?${query}`));
+      assert.equal(res.status, 404, query);
+      const body = await res.json();
+      assert.equal(body.code, "links_withheld", query);
+      assert.match(body.error, /save it to the workspace/, query);
+    }
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  assert.deepEqual(fetched, []);
+  // Neither the plugin nor its reads asked the API for a file: that counts as a download.
+  assert.ok(!calls().some((c) => /(^| )(download|-o)( |$)/.test(c.args ?? "")));
 });
 
 test("host: rows that cannot be read or never finished are stale, and a 404 is not read again", async () => {

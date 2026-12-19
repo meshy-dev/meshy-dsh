@@ -4,10 +4,10 @@
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import {
   Button, Menu, Switch, TextShimmer, Tooltip, fileSizeText, IconRefreshOutlineRegular,
-  IconChevronDownOutlineRegular, IconLightOutlineRegular, IconPauseOutlineRegular, IconPlayOutlineRegular,
+  IconChevronDownOutlineRegular, IconDownloadOutlineRegular, IconLightOutlineRegular, IconPauseOutlineRegular, IconPlayOutlineRegular,
   IconSlidersTwoOutlineRegular, IconWarningOutlineRegular,
 } from '@deepseek-ai/dsh-client-ui-primitives'
-import { fetchModelBytes, loadViewer, Logo, saveSnapshot, snapshotKey, TooLarge, MAX_GLB, WINDOW, type ModelSource } from './common.tsx'
+import { fetchModelBytes, LinksWithheld, loadViewer, Logo, saveSnapshot, snapshotKey, TooLarge, MAX_GLB, WINDOW, type ModelSource } from './common.tsx'
 import { defaultZUp, relatedPath } from './formats.ts'
 import type { T } from './locales.ts'
 import type { Channel, ClipInfo, PlaybackState, RelatedReader, RenderMode, Viewer, ViewSettings } from './viewer.ts'
@@ -563,6 +563,39 @@ export function ViewerFailed({ t, error, onRetry }: { t: T; error: string; onRet
   )
 }
 
+/** A request for the agent that a stage offers when it has nothing to show. */
+export type SaveAction = { label: string; run(): void }
+
+/**
+ * A task model Meshy sent without links: why it does not show, and a way to have the agent save
+ * it. Nothing is downloaded from here, since each download counts against the account.
+ */
+export function ViewerWithheld({ t, save }: { t: T; save?: SaveAction }) {
+  return (
+    <div className="meshy-overlay" role="status">
+      <IconDownloadOutlineRegular size={20} />
+      <span>{t('viewer.withheld')}</span>
+      <span className="meshy-muted meshy-small">{t('viewer.withheldHint')}</span>
+      {save && (
+        <Button size="sm" className="meshy-accent" onClick={save.run}>
+          {save.label}
+        </Button>
+      )}
+    </div>
+  )
+}
+
+/** The same on a stage of its own, for a model already known to have no file to fetch. */
+export function WithheldStage({ t, save }: { t: T; save?: SaveAction }) {
+  return (
+    <div className="meshy-root meshy-viewer">
+      <div className="meshy-canvas">
+        <ViewerWithheld t={t} save={save} />
+      </div>
+    </div>
+  )
+}
+
 /** Load failures in the user's terms; the raw message only when nothing better is known. */
 export function viewerError(err: unknown, t: T): string {
   if (err instanceof TooLarge) return t('viewer.tooLarge', { size: fileSizeText(err.size), limit: fileSizeText(MAX_GLB) })
@@ -589,6 +622,7 @@ export function StageViewer({
   onLoaded,
   onFailed,
   onModel,
+  save,
   showSize = true,
   className = '',
 }: {
@@ -603,6 +637,8 @@ export function StageViewer({
   onFailed?: () => void
   /** What the loaded model turned out to be (a walk cycle saved under any name is still animated). */
   onModel?: (info: { animated: boolean }) => void
+  /** Offered when the task's model files came without links (`LinksWithheld`). */
+  save?: SaveAction
   showSize?: boolean
   className?: string
 }) {
@@ -613,6 +649,7 @@ export function StageViewer({
   const [view, setView] = useState<ViewSettings>()
   const [stats, setStatsState] = useState(remembered.stats)
   const [error, setError] = useState<string>()
+  const [withheld, setWithheld] = useState(false)
   const [size, setSize] = useState(0)
   const [progress, setProgress] = useState<[number, number]>()
   const [preparing, setPreparing] = useState(false)
@@ -635,6 +672,7 @@ export function StageViewer({
     const abort = new AbortController()
     let mounted: Viewer | undefined
     setError(undefined)
+    setWithheld(false)
     setViewer(undefined)
     setView(undefined)
     setProgress(undefined)
@@ -695,7 +733,8 @@ export function StageViewer({
       })
       .catch((err) => {
         if (abort.signal.aborted) return
-        setError(viewerError(err, t))
+        if (err instanceof LinksWithheld) setWithheld(true)
+        else setError(viewerError(err, t))
         onFailed?.()
       })
     return () => {
@@ -726,7 +765,8 @@ export function StageViewer({
       </div>
       <div className="meshy-canvas">
         <div ref={host} className="meshy-stage" role="img" aria-label={t('viewer.title')} />
-        {!viewer && !error && <ViewerLoading t={t} preparing={preparing} progress={progress} />}
+        {!viewer && !error && !withheld && <ViewerLoading t={t} preparing={preparing} progress={progress} />}
+        {withheld && <ViewerWithheld t={t} save={save} />}
         {error && <ViewerFailed t={t} error={error} onRetry={() => setRetry((n) => n + 1)} />}
         {viewer && stats && <Stats viewer={viewer} size={showSize ? size : 0} t={t} />}
         {viewer && <AnimationBar viewer={viewer} width={width} t={t} />}

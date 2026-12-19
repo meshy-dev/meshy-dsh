@@ -16,7 +16,7 @@ import {
 import { ENTRIES, handOff, handOffNotice, NoticeToast, type Entry, type Notice } from './handoff.tsx'
 import { detectLocale, type T } from './locales.ts'
 import { extensionOf, STUDIO_EXTENSIONS } from './formats.ts'
-import { glyph, StageViewer } from './stage.tsx'
+import { glyph, StageViewer, WithheldStage, type SaveAction } from './stage.tsx'
 import {
   actionPrompt, agoText, assetsOf, displayPath, findAsset, sessionFileOf,
   type ActionKind, type Asset, type AssetKind, type InputActions,
@@ -404,6 +404,8 @@ export function MeshyStudioTab(props: {
           ? { kind: 'task', resource: current.resource, taskId: current.taskId }
           : undefined
       : undefined
+  // A model whose files came without links shows once saved; the request to save it goes to the composer, never a download from here.
+  const save: SaveAction | undefined = current?.taskId ? { label: t('viewer.withheldSave'), run: () => { void runAction('save') } } : undefined
 
   return (
     <div ref={root} className="meshy-root meshy-studio">
@@ -478,12 +480,15 @@ export function MeshyStudioTab(props: {
               <FailedStage asset={current} t={t} />
             ) : current.kind === 'image' ? (
               <ImageStage sessionId={sessionId} asset={current} t={t} />
+            ) : current.withheld && !current.file ? (
+              <WithheldStage t={t} save={save} />
             ) : stageSource ? (
               <StageViewer
                 source={stageSource}
                 variants={current.variants}
                 task={current.taskId && current.resource ? { resource: current.resource, taskId: current.taskId } : undefined}
                 t={t}
+                save={save}
                 showSize={false}
                 onModel={({ animated: found }) => {
                   const key = current.key
