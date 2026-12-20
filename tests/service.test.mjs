@@ -138,10 +138,14 @@ test("compose: guides the meshy tool and the skills' cost rule, adapts only to i
   // N1 takes the triangles Meshy T3 Preview makes on request, and the estimate is T3 Preview's.
   const lowPoly = base.split("\n").find((line) => line.startsWith("- Low-poly model"));
   assert.ok(lowPoly, "the prompt has the low-poly rule");
-  assert.match(lowPoly, /takes precedence over the skills and the CLI's `ai_model` description, which still name `meshy-t2\.5` here/);
+  assert.match(lowPoly, /takes precedence over the skills and over the CLI's descriptions of `ai_model`, `target_polycount`, `topology` and `model_type`, which still describe Meshy T2\.5 here/);
   assert.match(lowPoly, /a game asset or a game character, rigged or not, many props for a game scene, a low-poly or game-ready model, or a face-count budget, image-to-3d and text-to-3d take `--ai-model meshy-smart-topology-latest`/);
   assert.match(lowPoly, /Name `meshy-t2\.5` or `meshy-t2` only when the user asks for that model/);
-  assert.match(lowPoly, /with `--texture-model meshy-n1` add `--topology triangle`/);
+  // Triangles wherever the quads would not do: Meshy N1, a rig, a budget the skills count in triangles.
+  assert.match(lowPoly, /add `--topology triangle` with `--texture-model meshy-n1` \(Meshy N1 textures triangles alone\), for a character to rig, and for a face-count budget, which the skills measure in triangles/);
+  assert.match(lowPoly, /100 to 30,000 triangles \(default 15,000\), or 100 to 15,000 quads \(default 7,500\)/);
+  // The skills' remesh for another face count or an LOD is refused on such a task.
+  assert.match(lowPoly, /Remesh refuses a Meshy T3 Preview task, so another face count or an LOD of one is a new create, charged again: ask the user first/);
   assert.match(lowPoly, /`meshy-t3-preview` column, not the `meshy-t2\.5` one/);
   // Nowhere does the prompt hand the agent a Meshy T2.5 or T2 create.
   assert.ok(!/--ai-model meshy-t2/.test(base));

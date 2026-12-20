@@ -245,7 +245,10 @@ and loads the package itself:
   Cordis service, and serves the authenticated `/api/meshy.*` routes (status, login/logout,
   update check, session tasks, account library, model streaming, saving picked images into
   `meshy_input/`, live events and the bundled studio HDR map). It reads which API commands may
-  spend credits from `meshy schema` and holds no command list, model name or price of its own.
+  spend credits from `meshy schema` and holds no command list or price of its own. The one model
+  it names is the low-poly one: its system prompt (`lib/compose.js`) sends
+  `meshy-smart-topology-latest`, the smart topology model Meshy picks, where the skills name
+  Meshy T2.5.
 - **Browser (`lib/client.js`, built from `src/client/`)** — provides the `meshyUi` Cordis service,
   the right-sidebar Meshy Studio tab, the `/meshy` command, chat cards for the three tools, the
   left-sidebar Meshy page with recent generations, **Settings → Meshy**, and the 3D model
