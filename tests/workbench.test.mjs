@@ -480,7 +480,7 @@ test('showcase: the mood buttons show only their stills; each is named, and its 
   assert.doesNotMatch(picker, /<span>/, 'no words beside the stills')
 })
 
-test('showcase models: the shown one comes down first, the rest one at a time in order; a pick jumps the queue; closing cancels all', async () => {
+test('showcase model files: the shown one comes down first, the rest one at a time in order; a pick jumps the queue; closing cancels all', async () => {
   const { createModelQueue } = await import('../src/client/model-queue.ts')
   const runs = []
   const states = {}
@@ -508,8 +508,6 @@ test('showcase models: the shown one comes down first, the rest one at a time in
   assert.deepEqual(status(), { xi: 'loading', nu: 'queued', ai: 'queued', le: 'queued' })
   runs[0].report.progress(28, 135)
   assert.deepEqual(states.xi.progress, [28, 135])
-  runs[0].report.preparing()
-  assert.equal(states.xi.preparing, true)
   runs[0].resolve()
   await settle()
   // Then the rest, in their order, one at a time.
@@ -581,4 +579,172 @@ test('showcase models: a single model loads alone as before, and one put back ne
   await new Promise((r) => setTimeout(r, 0))
   assert.ok(!seen.includes('a:ready'), 'a put back does not turn ready when its old download answers')
   two.close()
+})
+
+test('showcase models: one drawn at a time; a switch lets the drawn one go before the next is prepared; closing lets it go', async () => {
+  const { createModelView } = await import('../src/client/model-queue.ts')
+  const mounts = []
+  const states = []
+  let held = 0
+  let most = 0
+  let preparing = 0
+  let mostPreparing = 0
+  const view = createModelView({
+    mount: (id, signal) => new Promise((resolve, reject) => {
+      mostPreparing = Math.max(mostPreparing, ++preparing)
+      const done = () => { preparing-- }
+      mounts.push({
+        id,
+        signal,
+        resolve: () => { done(); most = Math.max(most, ++held); resolve({ id, disposed: false, dispose() { if (!this.disposed) { this.disposed = true; held-- } } }) },
+        reject: (e) => { done(); reject(e) },
+      })
+    }),
+    onChange: (state) => states.push(state),
+  })
+  const settle = () => new Promise((r) => setTimeout(r, 0))
+
+  view.show('xi')
+  await settle()
+  assert.deepEqual(mounts.map((m) => m.id), ['xi'])
+  mounts[0].resolve()
+  await settle()
+  assert.deepEqual(states.at(-1), { drawn: 'xi' })
+  assert.equal(held, 1)
+
+  // A switch: the drawn one goes at once, then the next is prepared.
+  view.show('nu')
+  assert.equal(held, 0, 'joy is let go before anger is prepared')
+  await settle()
+  assert.deepEqual(mounts.map((m) => m.id), ['xi', 'nu'])
+  // Picks faster than preparing: the next waits for the one being prepared, which is let go as soon as it is done.
+  view.show('ai')
+  await settle()
+  assert.deepEqual(mounts.map((m) => m.id), ['xi', 'nu'], 'sorrow waits until anger has finished preparing')
+  assert.equal(mounts[1].signal.aborted, true, 'anger is told to stop preparing')
+  mounts[1].resolve()
+  await settle()
+  assert.equal(held, 0, 'anger, no longer wanted, is let go as soon as it is ready')
+  assert.ok(!states.some((s) => s.drawn === 'nu'), 'and never shown as drawn')
+  assert.deepEqual(mounts.map((m) => m.id), ['xi', 'nu', 'ai'])
+  mounts[2].resolve()
+  await settle()
+  assert.deepEqual(states.at(-1), { drawn: 'ai' })
+  assert.equal(held, 1)
+
+  // A failure can be tried again; the same model shown twice is prepared once.
+  view.show('le')
+  await settle()
+  mounts[3].reject(new Error('bad model'))
+  await settle()
+  assert.equal(states.at(-1).failed.id, 'le')
+  view.show('le')
+  await settle()
+  assert.deepEqual(mounts.map((m) => m.id), ['xi', 'nu', 'ai', 'le', 'le'])
+  view.show('le')
+  await settle()
+  assert.equal(mounts.length, 5)
+  mounts[4].resolve()
+  await settle()
+
+  // Nothing shown while a file is still coming down; closing lets the drawn one go and prepares nothing more.
+  view.show(undefined)
+  assert.equal(held, 0)
+  // Closed while one is being prepared: it is let go as soon as it is ready.
+  view.show('xi')
+  await settle()
+  assert.equal(mounts.length, 6)
+  view.close()
+  assert.equal(mounts[5].signal.aborted, true, 'closing tells the one being prepared to stop')
+  mounts[5].resolve()
+  await settle()
+  assert.equal(held, 0, 'a model ready after the preview closed is let go')
+  assert.deepEqual(states.at(-1), {}, 'and never shown as drawn')
+  view.show('nu')
+  await settle()
+  assert.equal(mounts.length, 6, 'nothing is prepared after closing')
+  // Closed before one is prepared: it is never prepared at all.
+  const early = createModelView({ mount: async (id) => { mounts.push({ id }); return { dispose() {} } }, onChange() {} })
+  early.show('xi')
+  early.close()
+  await settle()
+  assert.equal(mounts.length, 6)
+  assert.equal(most, 1, 'never two models held at once')
+  assert.equal(mostPreparing, 1, 'never two prepared at once')
+})
+
+test('showcase textures: brought down to the limit at the same proportions before they are drawn, the full size closed', async () => {
+  const { cappedSize, capTextures } = await import('../src/client/texture-cap.ts')
+  assert.equal(cappedSize(2048, 2048, 2048), null)
+  assert.equal(cappedSize(1024, 512, 2048), null)
+  assert.deepEqual(cappedSize(8192, 8192, 2048), [2048, 2048])
+  assert.deepEqual(cappedSize(4096, 4096, 2048), [2048, 2048])
+  assert.deepEqual(cappedSize(8192, 4096, 2048), [2048, 1024])
+  assert.deepEqual(cappedSize(3000, 7000, 2048), [878, 2048])
+
+  const closed = []
+  const picture = (name, width, height) => ({ name, width, height, close() { closed.push(name) } })
+  const texture = (pic) => ({ isTexture: true, source: { data: pic, needsUpdate: false } })
+  const base = texture(picture('base', 8192, 8192))
+  const normal = texture(picture('normal', 4096, 4096))
+  const small = texture(picture('small', 1024, 1024))
+  // A second texture over the same picture (another sampler): brought down once.
+  const shared = { isTexture: true, source: base.source }
+  const root = { traverse: (visit) => [{ material: { map: base, normalMap: normal } }, { material: [{ roughnessMap: small, emissiveMap: shared }] }, {}].forEach(visit) }
+  const asked = []
+  const kept = await capTextures(root, 2048, async (pic, w, h) => { asked.push(`${pic.name} ${w}x${h}`); return { name: `${pic.name}@${w}`, width: w, height: h, close() { closed.push(`${pic.name}@${w}`) } } })
+  assert.deepEqual(asked, ['base 2048x2048', 'normal 2048x2048'])
+  assert.deepEqual(closed, ['base', 'normal'], 'the full-size pictures are closed at once')
+  assert.equal(base.source.data.width, 2048)
+  assert.equal(shared.source.data, base.source.data)
+  assert.equal(base.source.needsUpdate, true)
+  assert.equal(small.source.data.name, 'small', 'a texture within the limit is left as it is')
+  assert.deepEqual(kept.map((p) => p.name).sort(), ['base@2048', 'normal@2048', 'small'], 'every picture held now, for the viewer to close')
+})
+
+test('showcase textures: a picture this browser cannot bring down is drawn full size, as before; a model\'s pictures are there to close', async () => {
+  const { capTextures, picturesOf } = await import('../src/client/texture-cap.ts')
+  const closed = []
+  const picture = (name, width, height) => ({ name, width, height, close() { closed.push(name) } })
+  const texture = (pic) => ({ isTexture: true, source: { data: pic, needsUpdate: false } })
+  const model = () => {
+    const textures = [texture(picture('base', 8192, 8192)), texture(picture('normal', 4096, 4096)), texture(picture('small', 1024, 1024))]
+    return { textures, traverse: (visit) => visit({ material: { map: textures[0], normalMap: textures[1], roughnessMap: textures[2] } }) }
+  }
+  const resize = async (pic, w, h) => {
+    if (pic.name === 'normal') throw new Error('cannot resize')
+    return { name: `${pic.name}@${w}`, width: w, height: h, close() { closed.push(`${pic.name}@${w}`) } }
+  }
+  const one = model()
+  const fullNormal = one.textures[1].source.data
+  const kept = await capTextures(one, 2048, resize)
+  assert.deepEqual(kept.map((p) => p.name).sort(), ['base@2048', 'normal', 'small'], 'the one that could not be brought down stays full size')
+  assert.deepEqual(closed, ['base'], 'only a picture that was replaced is closed')
+  assert.equal(one.textures[1].source.data, fullNormal, 'its texture keeps the very same picture')
+  assert.equal(one.textures[1].source.needsUpdate, false)
+  // No createImageBitmap at all (as here, in Node): every picture stays as it came, and the model still opens.
+  closed.length = 0
+  const bare = model()
+  const before = bare.textures.map((tx) => tx.source.data)
+  assert.deepEqual((await capTextures(bare, 2048)).map((p) => p.name).sort(), ['base', 'normal', 'small'])
+  assert.ok(bare.textures.every((tx, i) => tx.source.data === before[i] && !tx.source.needsUpdate), 'every texture keeps its picture')
+  assert.deepEqual(closed, [])
+  assert.deepEqual(picturesOf(model()).map((p) => p.name).sort(), ['base', 'normal', 'small'])
+})
+
+test('showcase textures: only the Showcase brings textures down; the Studio draws a model as it is', async () => {
+  const { readFileSync } = await import('node:fs')
+  const read = (f) => readFileSync(new URL(`../src/client/${f}`, import.meta.url), 'utf8')
+  assert.match(read('studio-page.tsx'), /mountViewer\(el, data, \{ autoRotate: true \}, \{ textureLimit: WORK_TEXTURE_LIMIT, signal \}\)/)
+  assert.match(read('studio-page.tsx'), /const WORK_TEXTURE_LIMIT = 2048/)
+  assert.doesNotMatch(read('stage.tsx'), /textureLimit/)
+  // The viewer closes the pictures it holds (all of them, with a limit or without) when it goes, when it is let go
+  // before it is drawn, and when it cannot draw.
+  const viewer = read('viewer.ts')
+  assert.match(viewer, /const pictures = options\.textureLimit \? await capTextures\(root, options\.textureLimit\) : picturesOf\(root\)/)
+  assert.match(viewer, /const closePictures = \(\) => \{\n\s+for \(const picture of pictures\) picture\.close\?\.\(\)/)
+  assert.match(viewer, /renderer\.domElement\.remove\(\)\n\s+closePictures\(\)/)
+  assert.match(viewer, /if \(signal\?\.aborted\) \{\n\s+for \(const picture of picturesOf\(root\)\) picture\.close\?\.\(\)/)
+  assert.match(viewer, /if \(signal\?\.aborted\) \{\n\s+closePictures\(\)/)
+  assert.match(viewer, /new WebGLRenderer\(\{ antialias: true, alpha: true \}\)\n\s+\} catch \(error\) \{\n\s+closePictures\(\)/)
 })

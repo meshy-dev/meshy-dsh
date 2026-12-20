@@ -10,11 +10,11 @@ import {
 } from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js'
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { defaultZUp, type ModelFormat } from './formats.ts'
-import { assertNotDraco, CLAY, loadModel, type RelatedReader } from './models.ts'
+import { assertNotDraco, CLAY, gltfLoader, loadModel, type RelatedReader } from './models.ts'
+import { capTextures, picturesOf } from './texture-cap.ts'
 
 export type { RelatedReader }
 
@@ -251,14 +251,41 @@ export async function mountViewer(
   host: HTMLElement,
   data: Uint8Array,
   initial: Partial<ViewSettings> = {},
-  options: { related?: RelatedReader } = {},
+  options: {
+    related?: RelatedReader
+    /** Bring textures larger than this on a side down to it before they are drawn (the Showcase; texture-cap.ts). */
+    textureLimit?: number
+    /** Once aborted (the model is no longer wanted), stop before the next step and let go of its pictures. */
+    signal?: AbortSignal
+  } = {},
 ): Promise<Viewer> {
   // The environment starts loading first: a 3MF or an STL is parsed synchronously inside `loadModel`.
   const environment = loadStudioEnvironment()
   const [model, studio] = await Promise.all([loadModel(data, options.related), environment])
   const { root, animations } = model
+  const { signal } = options
+  if (signal?.aborted) {
+    for (const picture of picturesOf(root)) picture.close?.()
+    signal.throwIfAborted()
+  }
+  // The pictures its textures hold (brought down to the limit, if there is one), taken now, before any of its materials
+  // is swapped for another: closed when it goes, as an ImageBitmap stays in memory until it is.
+  const pictures = options.textureLimit ? await capTextures(root, options.textureLimit) : picturesOf(root)
+  const closePictures = () => {
+    for (const picture of pictures) picture.close?.()
+  }
+  if (signal?.aborted) {
+    closePictures()
+    signal.throwIfAborted()
+  }
 
-  const renderer = new WebGLRenderer({ antialias: true, alpha: true })
+  let renderer: WebGLRenderer
+  try {
+    renderer = new WebGLRenderer({ antialias: true, alpha: true })
+  } catch (error) {
+    closePictures()
+    throw error
+  }
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
   renderer.toneMapping = NeutralToneMapping
   renderer.toneMappingExposure = 1
@@ -594,6 +621,8 @@ export async function mountViewer(
 
   // One loop runs only while something moves (auto-rotate or a playing clip).
   let spin = 0
+  /** Disposed: a clip that comes in later starts nothing. */
+  let disposed = false
   let last = 0
   const tick = (now: number) => {
     const delta = last ? Math.min(0.1, (now - last) / 1000) : 0
@@ -738,16 +767,19 @@ export async function mountViewer(
     async addClips(extra, label) {
       assertNotDraco(extra)
       const buf = extra.buffer.slice(extra.byteOffset, extra.byteOffset + extra.byteLength) as ArrayBuffer
-      const other = await new GLTFLoader().parseAsync(buf, '')
-      const before = clipList.length
-      addClipList(other.animations, label)
-      // Only the clips are kept; the other model's meshes and textures are released.
+      const other = await gltfLoader().parseAsync(buf, '')
+      // Only the clips are kept; the other model's meshes, textures and pictures are released.
+      for (const picture of picturesOf(other.scene)) picture.close?.()
       other.scene.traverse((node) => {
         const m = node as Mesh
         if (!m.isMesh) return
         m.geometry?.dispose()
         for (const mat of ([] as Material[]).concat(m.material ?? [])) disposeMaterial(mat)
       })
+      // Disposed while the other model was read: playing would start drawing again on a viewer that is gone.
+      if (disposed) return []
+      const before = clipList.length
+      addClipList(other.animations, label)
       if (clipList.length !== before) {
         if (!action && !userPaused) playClip(0)
         else emit()
@@ -759,6 +791,7 @@ export async function mountViewer(
       return () => { listeners.delete(listener) }
     },
     dispose() {
+      disposed = true
       cancelAnimationFrame(spin)
       spin = 0
       listeners.clear()
@@ -792,6 +825,7 @@ export async function mountViewer(
       // Several stages can be open at once; give the GL context back right away.
       renderer.forceContextLoss()
       renderer.domElement.remove()
+      closePictures()
     },
   }
 }

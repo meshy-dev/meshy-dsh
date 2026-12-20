@@ -2,8 +2,8 @@
 // 3MF, told apart by their bytes. FBX and OBJ materials come out PBR like a GLB's. Part of the
 // viewer chunk; kept apart from the rendering so it can be tested on its own.
 import {
-  Group, LoadingManager, Mesh, MeshStandardMaterial,
-  type AnimationClip, type Material, type MeshBasicMaterial, type MeshPhongMaterial, type Object3D, type Texture,
+  Group, LoadingManager, Mesh, MeshStandardMaterial, Texture,
+  type AnimationClip, type Material, type MeshBasicMaterial, type MeshPhongMaterial, type Object3D,
 } from 'three'
 import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
@@ -48,6 +48,61 @@ type LoadedModel = {
   /** The loader has already turned a Z-up model Y-up (3MF does), so Z-up is its rest pose. */
   zUpBaked: boolean
 }
+
+/** What embeddedPictures uses of GLTFLoader's parser (GLTFParser in three/examples/jsm/loaders/GLTFLoader.js). */
+type GltfParser = {
+  textureLoader: {
+    isImageBitmapLoader?: boolean
+    load(url: string, onLoad: (bitmap: ImageBitmap) => void, onProgress?: unknown, onError?: (error: unknown) => void): void
+  }
+}
+
+/** A picture's type from its first bytes (JPEG, PNG, WebP or AVIF), for the browser to decode it as; '' when unknown. */
+export function pictureType(bytes: Uint8Array): string {
+  const has = (at: number, text: string) => [...text].every((c, i) => bytes[at + i] === c.charCodeAt(0))
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg'
+  if (bytes[0] === 0x89 && has(1, 'PNG')) return 'image/png'
+  if (has(0, 'RIFF') && has(8, 'WEBP')) return 'image/webp'
+  if (has(4, 'ftypavif') || has(4, 'ftypavis')) return 'image/avif'
+  return ''
+}
+
+const textureOf = (bitmap: ImageBitmap) => {
+  const texture = new Texture(bitmap)
+  texture.needsUpdate = true
+  return texture
+}
+
+/**
+ * A GLTFLoader plugin that has a GLB's embedded pictures decoded from their bytes, as GLTFLoader's own
+ * ImageBitmapLoader decodes them (createImageBitmap, no premultiplied alpha, no colour conversion), rather than through
+ * an object URL it then fetches: Chrome keeps what is fetched from an object URL in its main process for as long as it
+ * runs, so every GLB opened left its pictures' size there (65 MB for an 8K and two 4K JPEGs, measured). It swaps the
+ * parser's picture loader, which every texture goes through (plain, WebP and AVIF alike); GLTFLoader still sets each
+ * texture up (sampler, flip, name). Pictures named by URL are loaded as before, and where GLTFLoader decodes another way
+ * (TextureLoader, on older Safari and Firefox) nothing changes.
+ */
+function embeddedPictures(parser: GltfParser) {
+  const bitmaps = parser.textureLoader
+  if (bitmaps.isImageBitmapLoader) {
+    parser.textureLoader = {
+      // GLTFLoader hands a picture's bytes, not a URL, to a loader marked so (the way it feeds KTX2Loader).
+      isKTX2Loader: true,
+      parse(bytes: ArrayBuffer, onLoad: (texture: Texture) => void, onError: (error: unknown) => void) {
+        // Typed as the object URL's fetch typed it, so no browser has to tell the format itself.
+        createImageBitmap(new Blob([bytes], { type: pictureType(new Uint8Array(bytes)) }), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })
+          .then((bitmap) => onLoad(textureOf(bitmap)), onError)
+      },
+      load(url: string, onLoad: (texture: Texture) => void, onProgress: unknown, onError: (error: unknown) => void) {
+        bitmaps.load(url, (bitmap) => onLoad(textureOf(bitmap)), onProgress, onError)
+      },
+    } as GltfParser['textureLoader']
+  }
+  return { name: 'meshy_embedded_pictures' }
+}
+
+/** The GLTFLoader every GLB is read with: the model, and the other GLBs a model's animations come in (viewer.ts addClips). */
+export const gltfLoader = () => new GLTFLoader().register((parser) => embeddedPictures(parser as unknown as GltfParser))
 
 const MAX_TEXTURES = 32
 /** An image URL that fails at once, for texture files that could not be read. */
@@ -197,7 +252,7 @@ export async function loadModel(data: Uint8Array, related?: RelatedReader): Prom
     }
     case 'glb': {
       assertNotDraco(data)
-      const gltf = await new GLTFLoader().parseAsync(arrayBuffer(data), '')
+      const gltf = await gltfLoader().parseAsync(arrayBuffer(data), '')
       return { format, root: gltf.scene, animations: gltf.animations, colored: false, zUpBaked: false }
     }
     case 'fbx': {

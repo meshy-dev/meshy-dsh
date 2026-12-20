@@ -14,6 +14,25 @@
   otherwise), or before sign-in to the one guessed from the time zone; all of them now go through
   one helper, `siteUrl` / `tagged` in `src/client/sites.ts`, and a test fails on a link that does
   not.
+- Showcase holds one model at a time, with its textures at most 2048 pixels on a side. A work with
+  several models (the old woman's four moods) still downloads their files one at a time while it
+  is open, the shown one first, but keeps them as files and prepares only the one shown: a switch
+  lets the drawn model go before the next is prepared, which takes a second or two. Its 8K and 4K
+  textures are brought down to 2048 before they are drawn (a browser that cannot resize a picture
+  draws it full size, as before); the Studio and My assets still draw a model's textures at full
+  size. With the four moods open in DeepSeek Harness, the browser took
+  about 2.2 GB after switching between them three times, and 10 seconds after the work closed it
+  was back to what it took before it opened. Before, all of a work's models were prepared and held
+  at once at full texture size, so a switch was instant but the four moods took about 6.3 GB.
+  Each model's button now tells screen readers whether its file is waiting, downloading,
+  downloaded or could not download.
+- Opening a GLB no longer leaves a copy of its pictures in the browser's main process, in the
+  Studio and My assets as well as the Showcase, nor do the GLBs a model's animations come in.
+  GLTFLoader decoded each embedded picture (plain, WebP or AVIF) through an object URL, and Chrome
+  kept what was fetched from it for as long as it ran: about 65 MB each time the jade disc opened,
+  freed only when the app quit. The pictures are now decoded straight from the file's bytes, the
+  same way, with the rest of the texture set up by GLTFLoader as before. A closed preview also
+  closes the decoded pictures at once instead of leaving them to the garbage collector.
 - A low-poly model is made with the smart topology model Meshy picks, Meshy T3 Preview today.
   When you ask for a game asset, props for a game scene, a low-poly or game-ready model, or a face
   count, the agent sends `meshy-smart-topology-latest`, and Meshy T2.5 or T2 only when you name
