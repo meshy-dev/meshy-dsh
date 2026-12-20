@@ -1,14 +1,15 @@
-// The models of one Showcase work, loaded one at a time while its preview is open (studio-page.tsx WorkModel).
+// The models of one Showcase work while its preview is open (studio-page.tsx WorkModel): their files come down one at a
+// time and are kept as bytes; one model at a time is prepared and drawn from them.
 
-/** Where one model stands: waiting its turn, coming down (bytes read of total, then being prepared), ready, or failed. */
+/** Where one model's file stands: waiting its turn, coming down (bytes read of total), down (`ready`), or failed. */
 export type ModelState =
   | { readonly status: 'queued' }
-  | { readonly status: 'loading'; readonly progress?: [number, number]; readonly preparing?: boolean }
+  | { readonly status: 'loading'; readonly progress?: [number, number] }
   | { readonly status: 'ready' }
   | { readonly status: 'failed'; readonly error: unknown }
 
-/** What `load` reports while its model comes down: bytes read of total, then that the bytes are in and being prepared. */
-export type LoadReport = { progress(read: number, total: number): void; preparing(): void }
+/** What `load` reports while its file comes down. */
+export type LoadReport = { progress(read: number, total: number): void }
 
 export type ModelQueue = {
   /** Show this one: if it waits, it goes first, ahead of the one coming down (which waits again, right after it). */
@@ -20,10 +21,10 @@ export type ModelQueue = {
 }
 
 /**
- * Loads a work's models one at a time, so they never split the bandwidth: `first` (the one shown on opening), then the
- * rest in their order. Picking one still waiting moves it to the front and cancels the one under way, which waits again
- * right behind it. A failure does not stop the others. `load` gets a signal that is aborted when its model is put back
- * or the preview closes; whatever it made by then is its to release. Every change of state goes to `onChange`.
+ * Downloads a work's model files one at a time, so they never split the bandwidth: `first` (the one shown on opening),
+ * then the rest in their order. Picking one still waiting moves it to the front and cancels the one under way, which
+ * waits again right behind it. A failure does not stop the others. `load` gets a signal that is aborted when its file
+ * is put back or the preview closes. Every change of state goes to `onChange`.
  */
 export function createModelQueue(options: {
   ids: readonly string[]
@@ -43,15 +44,10 @@ export function createModelQueue(options: {
     if (id === undefined) return
     const run = { id, abort: new AbortController() }
     current = run
-    let progress: [number, number] | undefined
     onChange(id, { status: 'loading' })
     load(id, run.abort.signal, {
       progress(read, total) {
-        progress = [read, total]
-        if (current === run) onChange(id, { status: 'loading', progress })
-      },
-      preparing() {
-        if (current === run) onChange(id, { status: 'loading', progress, preparing: true })
+        if (current === run) onChange(id, { status: 'loading', progress: [read, total] })
       },
     })
       .then(() => {
@@ -99,6 +95,69 @@ export function createModelQueue(options: {
       waiting.length = 0
       current?.abort.abort()
       current = undefined
+    },
+  }
+}
+
+/** What the view shows: the model drawn now, if any, or the one that could not be prepared. */
+export type ViewState = { readonly drawn?: string; readonly failed?: { readonly id: string; readonly error: unknown } }
+
+export type ModelView = {
+  /** Draw this model (its file is down), letting the one drawn before go first; none, to just let it go. */
+  show(id?: string): void
+  /** The preview closed: let the drawn one go and prepare nothing more. */
+  close(): void
+}
+
+/**
+ * One model drawn at a time. `show` lets the drawn one go at once and prepares the next only after the one before has
+ * finished preparing and been let go too, so two are never held together however fast the picks come. A model that
+ * finishes preparing after it was replaced is let go straight away. `mount` prepares and draws one; its result's
+ * `dispose` lets it go (GPU data, textures, geometry).
+ */
+export function createModelView<V extends { dispose(): void }>(options: {
+  mount(id: string): Promise<V>
+  onChange(state: ViewState): void
+}): ModelView {
+  const { mount, onChange } = options
+  let current: { id: string; view?: V; gone: boolean } | undefined
+  let turn: Promise<void> = Promise.resolve()
+  let closed = false
+
+  const release = () => {
+    if (!current) return
+    current.gone = true
+    current.view?.dispose()
+    current.view = undefined
+    current = undefined
+  }
+
+  return {
+    show(id) {
+      if (closed || (id !== undefined && current?.id === id)) return
+      release()
+      onChange({})
+      if (id === undefined) return
+      const run: { id: string; view?: V; gone: boolean } = { id, gone: false }
+      current = run
+      turn = turn.then(async () => {
+        if (run.gone) return
+        try {
+          const view = await mount(id)
+          if (run.gone) return view.dispose()
+          run.view = view
+          onChange({ drawn: id })
+        } catch (error) {
+          if (run.gone) return
+          // Nothing is held, so the same model can be asked for again.
+          if (current === run) current = undefined
+          onChange({ failed: { id, error } })
+        }
+      })
+    },
+    close() {
+      closed = true
+      release()
     },
   }
 }

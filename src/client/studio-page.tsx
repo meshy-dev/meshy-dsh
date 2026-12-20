@@ -24,7 +24,7 @@ import {
   type PresetFilter, type PresetId, type SuggestionId, type WorkModel as WorkModelChoice,
 } from './home.ts'
 import { detectLocale, type T } from './locales.ts'
-import { createModelQueue, type ModelQueue, type ModelState } from './model-queue.ts'
+import { createModelQueue, createModelView, type ModelQueue, type ModelState, type ModelView, type ViewState } from './model-queue.ts'
 import { StageViewer, ViewerFailed, ViewerLoading, viewerError, WithheldStage, type SaveAction } from './stage.tsx'
 import type { Viewer } from './viewer.ts'
 import { actionPrompt, kindOf, phaseOf, resourceLabel, titleOf, type LibraryItem } from './workbench.ts'
@@ -1497,8 +1497,8 @@ function WorkCard({ t, site, work, onOpen }: { t: T; site: Site; work: ShowcaseW
 
 /**
  * A work opened large: its model to turn, else its turntable looping, else its still, with what it is and how it was
- * made. A work with several models opens on its first, with a row along the bottom to switch; all of them come down
- * while it is open (WorkModel), and the row shows where each one stands.
+ * made. A work with several models opens on its first, with a row along the bottom to switch; all their files come
+ * down while it is open, one model drawn at a time (WorkModel), and the row shows where each file stands.
  */
 function WorkPreview({ t, site, work, onClose }: { t: T; site: Site; work: ShowcaseWork; onClose(): void }) {
   const title = t(`home.work.${work.id}.title`)
@@ -1539,8 +1539,8 @@ function WaitMark() {
 
 /**
  * The row to switch between a work's models, along the bottom of its preview: each model's still only (its name is
- * its accessible name and tooltip), the shown one ringed. Where each one stands shows on its still: in colour once it
- * is ready; grey with a bar filling while it comes down; grey with a clock while it waits; grey with "!" if it
+ * its accessible name and tooltip), the shown one ringed. Where each one's file stands shows on its still: in colour
+ * once it is down; grey with a bar filling while it comes down; grey with a clock while it waits; grey with "!" if it
  * failed (and said to screen readers). It stays above the loading overlay (later in the media box), so a model can
  * be switched while one loads.
  */
@@ -1674,81 +1674,97 @@ function WorkFilm({ t, site, work, title }: { t: T; site: Site; work: ShowcaseWo
   )
 }
 
+/** The largest a Showcase model's texture is drawn at, on a side: its 8K and 4K maps are brought down to this (texture-cap.ts). */
+const WORK_TEXTURE_LIMIT = 2048
+
 /**
- * A work's models, turning slowly and by dragging, each in its own 3D view over the others: only the shown one is
- * visible and turning, the others wait where they stopped. They come down one at a time while the preview is open
- * (model-queue.ts): the shown one first, then the rest in order, and one picked before its turn jumps the queue; a
- * ready one shows at once. Until the shown one is drawn its turntable plays behind the 3D preview's own loading and
- * failure overlays (stage.tsx), dimmed so they read; then the turntable fades out over the model. Closing the preview
- * cancels the download under way and lets every model go; nothing is kept.
+ * A work's model, turning slowly and by dragging. Its files come down one at a time while the preview is open
+ * (model-queue.ts): the shown one first, then the rest in order, kept as bytes; one picked before its turn jumps the
+ * queue. Only one model is prepared and drawn at a time: a switch lets the drawn one go (GPU data, textures, geometry)
+ * before the next is prepared from its bytes, with textures brought down to WORK_TEXTURE_LIMIT. Until the shown one is
+ * drawn its turntable plays behind the 3D preview's own loading and failure overlays (stage.tsx), dimmed so they read;
+ * then the turntable fades out over the model. Closing the preview cancels the download under way and lets every
+ * file and the drawn model go.
  */
 function WorkModel({ t, site, work, shown, states, onState, title }: {
   t: T; site: Site; work: ShowcaseWork; shown: string; states: Readonly<Record<string, ModelState>>
   onState(id: string, state: ModelState): void; title: string
 }) {
-  const hosts = useRef(new Map<string, HTMLDivElement>())
-  const viewers = useRef(new Map<string, Viewer>())
+  const host = useRef<HTMLDivElement>(null)
+  /** The files down so far, by model; a work with one model lets its file go once it is drawn. */
+  const files = useRef(new Map<string, Uint8Array>())
   const queue = useRef<ModelQueue | undefined>(undefined)
+  const view = useRef<ModelView | undefined>(undefined)
+  const [drawn, setDrawn] = useState<ViewState>({})
+  const [again, setAgain] = useState(0)
   const shownRef = useRef(shown)
   shownRef.current = shown
   useEffect(() => {
-    const views = viewers.current
+    const kept = files.current
+    const single = work.models.length === 1
+    const models = createModelView<Viewer>({
+      async mount(id) {
+        const data = kept.get(id)
+        const el = host.current
+        if (!data || !el) throw new Error('model not available')
+        const mod = await loadViewer()
+        const viewer = await mod.mountViewer(el, data, { autoRotate: true }, { textureLimit: WORK_TEXTURE_LIMIT })
+        if (single) kept.delete(id)
+        return viewer
+      },
+      onChange: setDrawn,
+    })
     const loads = createModelQueue({
       ids: work.models.map((m) => m.id),
       first: shownRef.current,
       async load(id, signal, report) {
         const { data } = await fetchModelBytes({ kind: 'work', work: work.id, model: id, site }, signal, report.progress)
         signal.throwIfAborted()
-        report.preparing()
-        const mod = await loadViewer()
-        const host = hosts.current.get(id)
-        if (!host) throw new Error('no view for this model')
-        const v = await mod.mountViewer(host, data, { autoRotate: shownRef.current === id })
-        if (signal.aborted) {
-          v.dispose()
-          signal.throwIfAborted()
-        }
-        // The shown one may have changed while this one was prepared.
-        v.setView({ autoRotate: shownRef.current === id })
-        views.set(id, v)
+        kept.set(id, data)
       },
       onChange: onState,
     })
+    view.current = models
     queue.current = loads
     return () => {
       loads.close()
-      for (const v of views.values()) v.dispose()
-      views.clear()
+      models.close()
+      kept.clear()
       queue.current = undefined
+      view.current = undefined
     }
   }, [work.id, site, onState])
+  const state = states[shown]
+  const down = state?.status === 'ready'
   useEffect(() => {
     queue.current?.want(shown)
-    for (const [id, v] of viewers.current) v.setView({ autoRotate: id === shown })
   }, [shown])
-  const state = states[shown]
-  const ready = state?.status === 'ready'
+  // The shown one is drawn once its file is down; until then nothing is held but files.
+  useEffect(() => {
+    view.current?.show(down ? shown : undefined)
+  }, [shown, down, again])
+  const ready = drawn.drawn === shown
+  const failure = state?.status === 'failed' ? state.error : drawn.failed?.id === shown ? drawn.failed.error : undefined
   /** The backdrop has faded out over the shown model and can go. */
   const [faded, setFaded] = useState(false)
-  // A switch to one not ready yet brings the turntable back behind the loading overlay; without motion there is no fade.
+  // A switch brings the turntable back behind the loading overlay until the next is drawn; without motion there is no fade.
   useEffect(() => {
     if (!ready) setFaded(false)
     else if (reducedMotion()) setFaded(true)
   }, [shown, ready])
   return (
     <>
-      {work.models.map((m) => (
-        <div
-          key={m.id}
-          ref={(el) => { if (el) hosts.current.set(m.id, el); else hosts.current.delete(m.id) }}
-          className="meshy-work-model" data-hidden={m.id === shown ? undefined : ''} role="img" aria-label={title} aria-hidden={m.id === shown ? undefined : true}
-        />
-      ))}
+      <div ref={host} className="meshy-work-model" role="img" aria-label={title} />
       {!faded && <WorkBackdrop site={site} work={work} title={title} gone={ready} onGone={() => setFaded(true)} />}
-      {!ready && state?.status !== 'failed' && (
-        <ViewerLoading t={t} preparing={state?.status === 'loading' && !!state.preparing} progress={state?.status === 'loading' ? state.progress : undefined} />
+      {!ready && failure === undefined && (
+        <ViewerLoading t={t} preparing={down} progress={state?.status === 'loading' ? state.progress : undefined} />
       )}
-      {state?.status === 'failed' && <ViewerFailed t={t} error={viewerError(state.error, t)} onRetry={() => queue.current?.retry(shown)} />}
+      {failure !== undefined && (
+        <ViewerFailed
+          t={t} error={viewerError(failure, t)}
+          onRetry={() => (state?.status === 'failed' ? queue.current?.retry(shown) : setAgain((n) => n + 1))}
+        />
+      )}
     </>
   )
 }

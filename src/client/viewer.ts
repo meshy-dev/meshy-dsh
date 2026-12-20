@@ -15,6 +15,7 @@ import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js'
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { defaultZUp, type ModelFormat } from './formats.ts'
 import { assertNotDraco, CLAY, loadModel, type RelatedReader } from './models.ts'
+import { capTextures } from './texture-cap.ts'
 
 export type { RelatedReader }
 
@@ -251,12 +252,18 @@ export async function mountViewer(
   host: HTMLElement,
   data: Uint8Array,
   initial: Partial<ViewSettings> = {},
-  options: { related?: RelatedReader } = {},
+  options: {
+    related?: RelatedReader
+    /** Bring textures larger than this on a side down to it before they are drawn (the Showcase; texture-cap.ts). */
+    textureLimit?: number
+  } = {},
 ): Promise<Viewer> {
   // The environment starts loading first: a 3MF or an STL is parsed synchronously inside `loadModel`.
   const environment = loadStudioEnvironment()
   const [model, studio] = await Promise.all([loadModel(data, options.related), environment])
   const { root, animations } = model
+  // With a limit, the pictures its textures hold, closed when it goes (an ImageBitmap stays in memory until then).
+  const pictures = options.textureLimit ? await capTextures(root, options.textureLimit) : []
 
   const renderer = new WebGLRenderer({ antialias: true, alpha: true })
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
@@ -792,6 +799,7 @@ export async function mountViewer(
       // Several stages can be open at once; give the GL context back right away.
       renderer.forceContextLoss()
       renderer.domElement.remove()
+      for (const picture of pictures) picture.close?.()
     },
   }
 }
