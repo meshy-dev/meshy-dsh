@@ -15,7 +15,7 @@ import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js'
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { defaultZUp, type ModelFormat } from './formats.ts'
 import { assertNotDraco, CLAY, loadModel, type RelatedReader } from './models.ts'
-import { capTextures } from './texture-cap.ts'
+import { capTextures, closeTextures } from './texture-cap.ts'
 
 export type { RelatedReader }
 
@@ -256,16 +256,36 @@ export async function mountViewer(
     related?: RelatedReader
     /** Bring textures larger than this on a side down to it before they are drawn (the Showcase; texture-cap.ts). */
     textureLimit?: number
+    /** Once aborted (the model is no longer wanted), stop before the next step and let go of its pictures. */
+    signal?: AbortSignal
   } = {},
 ): Promise<Viewer> {
   // The environment starts loading first: a 3MF or an STL is parsed synchronously inside `loadModel`.
   const environment = loadStudioEnvironment()
   const [model, studio] = await Promise.all([loadModel(data, options.related), environment])
   const { root, animations } = model
+  const { signal } = options
+  if (signal?.aborted) {
+    closeTextures(root)
+    signal.throwIfAborted()
+  }
   // With a limit, the pictures its textures hold, closed when it goes (an ImageBitmap stays in memory until then).
   const pictures = options.textureLimit ? await capTextures(root, options.textureLimit) : []
+  const closePictures = () => {
+    for (const picture of pictures) picture.close?.()
+  }
+  if (signal?.aborted) {
+    closePictures()
+    signal.throwIfAborted()
+  }
 
-  const renderer = new WebGLRenderer({ antialias: true, alpha: true })
+  let renderer: WebGLRenderer
+  try {
+    renderer = new WebGLRenderer({ antialias: true, alpha: true })
+  } catch (error) {
+    closePictures()
+    throw error
+  }
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
   renderer.toneMapping = NeutralToneMapping
   renderer.toneMappingExposure = 1
@@ -799,7 +819,7 @@ export async function mountViewer(
       // Several stages can be open at once; give the GL context back right away.
       renderer.forceContextLoss()
       renderer.domElement.remove()
-      for (const picture of pictures) picture.close?.()
+      closePictures()
     },
   }
 }

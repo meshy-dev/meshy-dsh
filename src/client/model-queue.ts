@@ -111,22 +111,23 @@ export type ModelView = {
 
 /**
  * One model drawn at a time. `show` lets the drawn one go at once and prepares the next only after the one before has
- * finished preparing and been let go too, so two are never held together however fast the picks come. A model that
- * finishes preparing after it was replaced is let go straight away. `mount` prepares and draws one; its result's
- * `dispose` lets it go (GPU data, textures, geometry).
+ * finished preparing and been let go too, so two are never held together however fast the picks come. `mount` prepares
+ * and draws one; its result's `dispose` lets it go (GPU data, textures, geometry). Its signal is aborted when that
+ * model is replaced or the view closes, so it can stop early; one that finishes preparing anyway is let go straight
+ * away, and never shown as drawn.
  */
 export function createModelView<V extends { dispose(): void }>(options: {
-  mount(id: string): Promise<V>
+  mount(id: string, signal: AbortSignal): Promise<V>
   onChange(state: ViewState): void
 }): ModelView {
   const { mount, onChange } = options
-  let current: { id: string; view?: V; gone: boolean } | undefined
+  let current: { id: string; view?: V; abort: AbortController } | undefined
   let turn: Promise<void> = Promise.resolve()
   let closed = false
 
   const release = () => {
     if (!current) return
-    current.gone = true
+    current.abort.abort()
     current.view?.dispose()
     current.view = undefined
     current = undefined
@@ -138,17 +139,18 @@ export function createModelView<V extends { dispose(): void }>(options: {
       release()
       onChange({})
       if (id === undefined) return
-      const run: { id: string; view?: V; gone: boolean } = { id, gone: false }
+      const run: { id: string; view?: V; abort: AbortController } = { id, abort: new AbortController() }
+      const { signal } = run.abort
       current = run
       turn = turn.then(async () => {
-        if (run.gone) return
+        if (signal.aborted) return
         try {
-          const view = await mount(id)
-          if (run.gone) return view.dispose()
+          const view = await mount(id, signal)
+          if (signal.aborted) return view.dispose()
           run.view = view
           onChange({ drawn: id })
         } catch (error) {
-          if (run.gone) return
+          if (signal.aborted) return
           // Nothing is held, so the same model can be asked for again.
           if (current === run) current = undefined
           onChange({ failed: { id, error } })

@@ -15,6 +15,11 @@
   about 6.3 GB.
   Each model's button now tells screen readers whether its file is waiting, downloading,
   downloaded or could not download.
+- Opening a GLB no longer leaves a copy of its pictures in the browser's main process, in the
+  Studio and My assets as well as the Showcase. GLTFLoader decoded each embedded picture through
+  an object URL, and Chrome kept what was fetched from it for as long as it ran: about 65 MB each
+  time the jade disc opened, freed only when the app quit. The pictures are now decoded straight
+  from the file's bytes, the same way, with the rest of the texture set up by GLTFLoader as before.
 
 ## [0.7.1] - 2026-12-19
 

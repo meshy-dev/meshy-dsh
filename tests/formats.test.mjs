@@ -92,3 +92,69 @@ test('loadModel: an OBJ takes its MTL through the reader and comes out PBR; STL 
 
   await assert.rejects(loadModel(text('not a model')), /Unsupported model format/)
 })
+
+/** A GLB of one triangle whose material's colour map is a picture embedded in the file (its bytes are not decoded here). */
+function glbWithPicture(picture, mimeType) {
+  const positions = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0])
+  const pad = (n) => (n + 3) & ~3
+  const bin = new Uint8Array(pad(positions.byteLength) + pad(picture.byteLength))
+  bin.set(new Uint8Array(positions.buffer), 0)
+  bin.set(picture, pad(positions.byteLength))
+  const json = text(JSON.stringify({
+    asset: { version: '2.0' },
+    buffers: [{ byteLength: bin.byteLength }],
+    bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: positions.byteLength }, { buffer: 0, byteOffset: pad(positions.byteLength), byteLength: picture.byteLength }],
+    accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [1, 1, 0] }],
+    images: [{ bufferView: 1, mimeType }],
+    textures: [{ source: 0 }],
+    materials: [{ pbrMetallicRoughness: { baseColorTexture: { index: 0 } } }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 }, material: 0 }] }],
+    nodes: [{ mesh: 0 }],
+    scenes: [{ nodes: [0] }],
+    scene: 0,
+  }))
+  const jsonChunk = new Uint8Array(pad(json.byteLength)).fill(0x20)
+  jsonChunk.set(json)
+  const out = new Uint8Array(12 + 8 + jsonChunk.byteLength + 8 + bin.byteLength)
+  const view = new DataView(out.buffer)
+  view.setUint32(0, 0x46546c67, true)
+  view.setUint32(4, 2, true)
+  view.setUint32(8, out.byteLength, true)
+  view.setUint32(12, jsonChunk.byteLength, true)
+  view.setUint32(16, 0x4e4f534a, true)
+  out.set(jsonChunk, 20)
+  view.setUint32(20 + jsonChunk.byteLength, bin.byteLength, true)
+  view.setUint32(24 + jsonChunk.byteLength, 0x004e4942, true)
+  out.set(bin, 28 + jsonChunk.byteLength)
+  return out
+}
+
+test('loadModel: a GLB\'s embedded picture is decoded from its bytes, never through an object URL', async () => {
+  const { loadModel } = await import('../src/client/models.ts')
+  // What a browser gives GLTFLoader: `self`, createImageBitmap (here a stand-in that records what it decodes).
+  const decoded = []
+  const urls = []
+  const saved = { self: globalThis.self, createImageBitmap: globalThis.createImageBitmap, createObjectURL: URL.createObjectURL }
+  globalThis.self = globalThis
+  globalThis.createImageBitmap = async (blob, options) => {
+    decoded.push({ type: blob.type, size: blob.size, options })
+    return { width: 4, height: 4, close() {} }
+  }
+  URL.createObjectURL = (blob) => { urls.push(blob); return saved.createObjectURL(blob) }
+  try {
+    const picture = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4, 5])
+    const model = await loadModel(glbWithPicture(picture, 'image/jpeg'))
+    let mesh
+    model.root.traverse((n) => { if (n.isMesh) mesh = n })
+    const map = mesh.material.map
+    assert.ok(map, 'the colour map is there')
+    assert.deepEqual([map.image.width, map.flipY], [4, false], 'the decoded picture, set up as GLTFLoader sets up its own')
+    assert.equal(map.userData.mimeType, 'image/jpeg')
+    assert.deepEqual(decoded, [{ type: 'image/jpeg', size: picture.byteLength, options: { premultiplyAlpha: 'none', colorSpaceConversion: 'none' } }])
+    assert.equal(urls.length, 0, 'no object URL: Chrome would keep what is fetched from it in its main process')
+  } finally {
+    globalThis.self = saved.self
+    globalThis.createImageBitmap = saved.createImageBitmap
+    URL.createObjectURL = saved.createObjectURL
+  }
+})

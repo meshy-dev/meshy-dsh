@@ -278,7 +278,7 @@ export type ModelSource =
   | { kind: 'address'; address: string }
   | { kind: 'file'; sessionId: string; file: string }
   | { kind: 'task'; resource: string; taskId: string; variant?: string }
-  /** One of a Showcase work's models by its id (home.ts WorkModel), from the site's CDN through the host; never kept: switching to another or closing the preview lets it go. */
+  /** One of a Showcase work's models by its id (home.ts WorkModel), from the site's CDN through the host; not cached here: its preview keeps the file until it closes (studio-page.tsx WorkModel). */
   | { kind: 'work'; work: string; model: string; site: Site }
   /** A Showcase work's film, the same way (`/api/meshy.film`); taken whole, never kept. */
   | { kind: 'film'; work: string; site: Site }

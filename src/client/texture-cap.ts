@@ -22,12 +22,8 @@ const isPicture = (value: unknown): value is Picture =>
 const shrink = (picture: Picture, width: number, height: number): Promise<Picture> =>
   createImageBitmap(picture as ImageBitmapSource, { resizeWidth: width, resizeHeight: height, resizeQuality: 'high', premultiplyAlpha: 'none', colorSpaceConversion: 'none' })
 
-/**
- * Brings each texture of `root` larger than `max` on a side down to fit, keeping its proportions, before anything is
- * drawn; the full-size picture is closed at once. Textures sharing a picture share the smaller one. Returns every
- * picture its textures hold now, for the viewer to close when it goes: an ImageBitmap stays in memory until closed.
- */
-export async function capTextures(root: Root, max: number, resize = shrink): Promise<Picture[]> {
+/** The picture sources of `root`'s material textures, each once (textures can share one). */
+const sourcesOf = (root: Root): Set<Source> => {
   const sources = new Set<Source>()
   root.traverse((node) => {
     for (const material of [node.material].flat()) {
@@ -38,18 +34,40 @@ export async function capTextures(root: Root, max: number, resize = shrink): Pro
       }
     }
   })
+  return sources
+}
+
+/** Closes every picture `root`'s textures hold, for a model let go before it was drawn. */
+export function closeTextures(root: Root): void {
+  for (const source of sourcesOf(root)) if (isPicture(source.data)) source.data.close?.()
+}
+
+/**
+ * Brings each texture of `root` larger than `max` on a side down to fit, keeping its proportions, before anything is
+ * drawn; the full-size picture is closed at once. Textures sharing a picture share the smaller one. Returns every
+ * picture its textures hold now, for the viewer to close when it goes: an ImageBitmap stays in memory until closed.
+ * If a picture cannot be brought down, every picture is closed (nothing will be drawn from this model) and it throws.
+ */
+export async function capTextures(root: Root, max: number, resize = shrink): Promise<Picture[]> {
+  const sources = sourcesOf(root)
   const kept: Picture[] = []
-  for (const source of sources) {
-    const picture = source.data
-    if (!isPicture(picture)) continue
-    const size = cappedSize(picture.width, picture.height, max)
-    if (size) {
-      const smaller = await resize(picture, size[0], size[1])
-      picture.close?.()
-      source.data = smaller
-      source.needsUpdate = true
-      kept.push(smaller)
-    } else kept.push(picture)
+  try {
+    for (const source of sources) {
+      const picture = source.data
+      if (!isPicture(picture)) continue
+      const size = cappedSize(picture.width, picture.height, max)
+      if (size) {
+        const smaller = await resize(picture, size[0], size[1])
+        picture.close?.()
+        source.data = smaller
+        source.needsUpdate = true
+        kept.push(smaller)
+      } else kept.push(picture)
+    }
+  } catch (error) {
+    // The smaller ones are in their sources by now, the rest still full size.
+    for (const source of sources) if (isPicture(source.data)) source.data.close?.()
+    throw error
   }
   return kept
 }

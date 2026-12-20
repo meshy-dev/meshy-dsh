@@ -590,11 +590,12 @@ test('showcase models: one drawn at a time; a switch lets the drawn one go befor
   let preparing = 0
   let mostPreparing = 0
   const view = createModelView({
-    mount: (id) => new Promise((resolve, reject) => {
+    mount: (id, signal) => new Promise((resolve, reject) => {
       mostPreparing = Math.max(mostPreparing, ++preparing)
       const done = () => { preparing-- }
       mounts.push({
         id,
+        signal,
         resolve: () => { done(); most = Math.max(most, ++held); resolve({ id, disposed: false, dispose() { if (!this.disposed) { this.disposed = true; held-- } } }) },
         reject: (e) => { done(); reject(e) },
       })
@@ -620,9 +621,11 @@ test('showcase models: one drawn at a time; a switch lets the drawn one go befor
   view.show('ai')
   await settle()
   assert.deepEqual(mounts.map((m) => m.id), ['xi', 'nu'], 'sorrow waits until anger has finished preparing')
+  assert.equal(mounts[1].signal.aborted, true, 'anger is told to stop preparing')
   mounts[1].resolve()
   await settle()
   assert.equal(held, 0, 'anger, no longer wanted, is let go as soon as it is ready')
+  assert.ok(!states.some((s) => s.drawn === 'nu'), 'and never shown as drawn')
   assert.deepEqual(mounts.map((m) => m.id), ['xi', 'nu', 'ai'])
   mounts[2].resolve()
   await settle()
@@ -652,9 +655,11 @@ test('showcase models: one drawn at a time; a switch lets the drawn one go befor
   await settle()
   assert.equal(mounts.length, 6)
   view.close()
+  assert.equal(mounts[5].signal.aborted, true, 'closing tells the one being prepared to stop')
   mounts[5].resolve()
   await settle()
   assert.equal(held, 0, 'a model ready after the preview closed is let go')
+  assert.deepEqual(states.at(-1), {}, 'and never shown as drawn')
   view.show('nu')
   await settle()
   assert.equal(mounts.length, 6, 'nothing is prepared after closing')
@@ -697,12 +702,37 @@ test('showcase textures: brought down to the limit at the same proportions befor
   assert.deepEqual(kept.map((p) => p.name).sort(), ['base@2048', 'normal@2048', 'small'], 'every picture held now, for the viewer to close')
 })
 
+test('showcase textures: a picture that cannot be brought down closes them all; a model let go before it is drawn closes its pictures', async () => {
+  const { capTextures, closeTextures } = await import('../src/client/texture-cap.ts')
+  const closed = []
+  const picture = (name, width, height) => ({ name, width, height, close() { closed.push(name) } })
+  const texture = (pic) => ({ isTexture: true, source: { data: pic, needsUpdate: false } })
+  const model = () => {
+    const textures = [texture(picture('base', 8192, 8192)), texture(picture('normal', 4096, 4096)), texture(picture('small', 1024, 1024))]
+    return { traverse: (visit) => visit({ material: { map: textures[0], normalMap: textures[1], roughnessMap: textures[2] } }) }
+  }
+  const resize = async (pic, w, h) => {
+    if (pic.name === 'normal') throw new Error('out of memory')
+    return { name: `${pic.name}@${w}`, width: w, height: h, close() { closed.push(`${pic.name}@${w}`) } }
+  }
+  await assert.rejects(capTextures(model(), 2048, resize), /out of memory/)
+  assert.deepEqual(closed.sort(), ['base', 'base@2048', 'normal', 'small'], 'the smaller one made so far, the one that failed and the rest')
+  closed.length = 0
+  closeTextures(model())
+  assert.deepEqual(closed.sort(), ['base', 'normal', 'small'])
+})
+
 test('showcase textures: only the Showcase brings textures down; the Studio draws a model as it is', async () => {
   const { readFileSync } = await import('node:fs')
   const read = (f) => readFileSync(new URL(`../src/client/${f}`, import.meta.url), 'utf8')
-  assert.match(read('studio-page.tsx'), /mountViewer\(el, data, \{ autoRotate: true \}, \{ textureLimit: WORK_TEXTURE_LIMIT \}\)/)
+  assert.match(read('studio-page.tsx'), /mountViewer\(el, data, \{ autoRotate: true \}, \{ textureLimit: WORK_TEXTURE_LIMIT, signal \}\)/)
   assert.match(read('studio-page.tsx'), /const WORK_TEXTURE_LIMIT = 2048/)
   assert.doesNotMatch(read('stage.tsx'), /textureLimit/)
-  // The viewer closes the pictures it holds when it goes.
-  assert.match(read('viewer.ts'), /for \(const picture of pictures\) picture\.close\?\.\(\)/)
+  // The viewer closes the pictures it holds when it goes, when it is let go before it is drawn, and when it cannot draw.
+  const viewer = read('viewer.ts')
+  assert.match(viewer, /const closePictures = \(\) => \{\n\s+for \(const picture of pictures\) picture\.close\?\.\(\)/)
+  assert.match(viewer, /renderer\.domElement\.remove\(\)\n\s+closePictures\(\)/)
+  assert.match(viewer, /if \(signal\?\.aborted\) \{\n\s+closeTextures\(root\)/)
+  assert.match(viewer, /if \(signal\?\.aborted\) \{\n\s+closePictures\(\)/)
+  assert.match(viewer, /new WebGLRenderer\(\{ antialias: true, alpha: true \}\)\n\s+\} catch \(error\) \{\n\s+closePictures\(\)/)
 })

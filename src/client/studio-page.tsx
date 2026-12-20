@@ -1691,8 +1691,6 @@ function WorkModel({ t, site, work, shown, states, onState, title }: {
   onState(id: string, state: ModelState): void; title: string
 }) {
   const host = useRef<HTMLDivElement>(null)
-  /** The files down so far, by model; a work with one model lets its file go once it is drawn. */
-  const files = useRef(new Map<string, Uint8Array>())
   const queue = useRef<ModelQueue | undefined>(undefined)
   const view = useRef<ModelView | undefined>(undefined)
   const [drawn, setDrawn] = useState<ViewState>({})
@@ -1700,15 +1698,18 @@ function WorkModel({ t, site, work, shown, states, onState, title }: {
   const shownRef = useRef(shown)
   shownRef.current = shown
   useEffect(() => {
-    const kept = files.current
+    // The files down so far, by model, for this preview only (a late answer from an earlier one cannot touch them); a
+    // work with one model lets its file go once it is drawn.
+    const kept = new Map<string, Uint8Array>()
     const single = work.models.length === 1
     const models = createModelView<Viewer>({
-      async mount(id) {
+      async mount(id, signal) {
         const data = kept.get(id)
         const el = host.current
         if (!data || !el) throw new Error('model not available')
         const mod = await loadViewer()
-        const viewer = await mod.mountViewer(el, data, { autoRotate: true }, { textureLimit: WORK_TEXTURE_LIMIT })
+        signal.throwIfAborted()
+        const viewer = await mod.mountViewer(el, data, { autoRotate: true }, { textureLimit: WORK_TEXTURE_LIMIT, signal })
         if (single) kept.delete(id)
         return viewer
       },
