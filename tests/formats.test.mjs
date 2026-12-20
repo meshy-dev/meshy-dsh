@@ -177,6 +177,6 @@ test('loadModel: the GLBs a model\'s animations come in are read the same way, t
   // A clip read in after the viewer was disposed starts no playing (and so no drawing) on it.
   const clips = viewer.slice(viewer.indexOf('async addClips('))
   assert.ok(clips.indexOf('if (disposed) return []') < clips.indexOf('addClipList(other.animations'), 'checked before the clips are added')
-  assert.ok(clips.indexOf('if (disposed) return []') > clips.indexOf('parseAsync(buf'), 'and after the other model is read')
+  assert.ok(clips.indexOf('if (disposed) return []') > clips.indexOf('picturesOf(other.scene)'), 'and after the other model is read and let go')
   assert.match(viewer, /dispose\(\) \{\n\s+disposed = true/)
 })
