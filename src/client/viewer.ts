@@ -621,6 +621,8 @@ export async function mountViewer(
 
   // One loop runs only while something moves (auto-rotate or a playing clip).
   let spin = 0
+  /** Disposed: a clip that comes in later starts nothing. */
+  let disposed = false
   let last = 0
   const tick = (now: number) => {
     const delta = last ? Math.min(0.1, (now - last) / 1000) : 0
@@ -766,8 +768,6 @@ export async function mountViewer(
       assertNotDraco(extra)
       const buf = extra.buffer.slice(extra.byteOffset, extra.byteOffset + extra.byteLength) as ArrayBuffer
       const other = await gltfLoader().parseAsync(buf, '')
-      const before = clipList.length
-      addClipList(other.animations, label)
       // Only the clips are kept; the other model's meshes, textures and pictures are released.
       for (const picture of picturesOf(other.scene)) picture.close?.()
       other.scene.traverse((node) => {
@@ -776,6 +776,10 @@ export async function mountViewer(
         m.geometry?.dispose()
         for (const mat of ([] as Material[]).concat(m.material ?? [])) disposeMaterial(mat)
       })
+      // Disposed while the other model was read: playing would start drawing again on a viewer that is gone.
+      if (disposed) return []
+      const before = clipList.length
+      addClipList(other.animations, label)
       if (clipList.length !== before) {
         if (!action && !userPaused) playClip(0)
         else emit()
@@ -787,6 +791,7 @@ export async function mountViewer(
       return () => { listeners.delete(listener) }
     },
     dispose() {
+      disposed = true
       cancelAnimationFrame(spin)
       spin = 0
       listeners.clear()

@@ -168,10 +168,15 @@ test('loadModel: a GLB\'s embedded pictures are decoded from their bytes, never 
   }
 })
 
-test('loadModel: the GLBs a model\'s animations come in are read the same way, and their pictures closed', async () => {
+test('loadModel: the GLBs a model\'s animations come in are read the same way, their pictures closed, and none plays once the viewer is gone', async () => {
   const { readFileSync } = await import('node:fs')
   const viewer = readFileSync(new URL('../src/client/viewer.ts', import.meta.url), 'utf8')
   assert.doesNotMatch(viewer, /new GLTFLoader\(/, 'every GLB goes through models.ts gltfLoader()')
   assert.match(viewer, /const other = await gltfLoader\(\)\.parseAsync\(buf, ''\)/)
   assert.match(viewer, /for \(const picture of picturesOf\(other\.scene\)\) picture\.close\?\.\(\)/)
+  // A clip read in after the viewer was disposed starts no playing (and so no drawing) on it.
+  const clips = viewer.slice(viewer.indexOf('async addClips('))
+  assert.ok(clips.indexOf('if (disposed) return []') < clips.indexOf('addClipList(other.animations'), 'checked before the clips are added')
+  assert.ok(clips.indexOf('if (disposed) return []') > clips.indexOf('parseAsync(buf'), 'and after the other model is read')
+  assert.match(viewer, /dispose\(\) \{\n\s+disposed = true/)
 })
