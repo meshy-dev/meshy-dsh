@@ -5,15 +5,15 @@
 ### Changed
 
 - A low-poly model is made with the smart topology model Meshy picks, Meshy T3 Preview today.
-  When you ask for a game asset or character, props for a game scene, a low-poly or game-ready
-  model, or a face count, the agent sends `meshy-smart-topology-latest`, and Meshy T2.5 or T2 only
-  when you name it. Meshy T3 Preview makes quads by default; the agent asks for triangles when
-  Meshy N1 paints the model (N1 paints triangles only), when the character is to be rigged, and
-  when you give a face count. Its price list column is the estimate the agent shows: 10 credits
-  for the mesh, 20 with a 2K texture (Meshy T2.5 costs 5 and 15). Meshy cannot remesh a Meshy T3
-  Preview model yet, so another face count or an LOD of one is a new generation, and the agent
-  asks before it. Before, the agent followed the skills and the CLI's model notes, which name
-  Meshy T2.5 for these jobs.
+  When you ask for a game asset, props for a game scene, a low-poly or game-ready model, or a face
+  count, the agent sends `meshy-smart-topology-latest`, and Meshy T2.5 or T2 only when you name
+  it. A game character to rig and animate stays on Meshy T2.5, since a Meshy T3 Preview rig has no
+  finger bones. Meshy T3 Preview makes quads by default; the agent asks for triangles when Meshy
+  N1 paints the model (N1 paints triangles only) and when you give a face count. Its price list
+  column is the estimate the agent shows: 10 credits for the mesh, 20 with a 2K texture (Meshy
+  T2.5 costs 5 and 15). Meshy cannot remesh a Meshy T3 Preview model yet, so another face count
+  or an LOD of one is a new generation, and the agent asks before it. Before, the agent followed
+  the skills and the CLI's model notes, which name Meshy T2.5 for all of these jobs.
 
 ## [0.7.1] - 2026-12-19
 
