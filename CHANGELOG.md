@@ -4,6 +4,16 @@
 
 ### Changed
 
+- The welcome's **Text / image to 3D** card opens a new session with "Use Meshy to make a 3D model
+  for me" ("用 Meshy 帮我生成一个 3D 模型" in Chinese) in the message box, ready to send or
+  change. Before, it opened an example in the Examples tab.
+- Every link out to a Meshy site carries `utm_source=dsh`, so Meshy can tell the visits and
+  subscriptions DeepSeek Harness brings: the website, pricing, profile settings and integrations
+  pages, the docs, and the sign-in link and its QR code (which keep their code). They go, as
+  before, to the site the account signed in on (meshy.cn for a China-site account, meshy.ai
+  otherwise), or before sign-in to the one guessed from the time zone; all of them now go through
+  one helper, `siteUrl` / `tagged` in `src/client/sites.ts`, and a test fails on a link that does
+  not.
 - A low-poly model is made with the smart topology model Meshy picks, Meshy T3 Preview today.
   When you ask for a game asset, props for a game scene, a low-poly or game-ready model, or a face
   count, the agent sends `meshy-smart-topology-latest`, and Meshy T2.5 or T2 only when you name
