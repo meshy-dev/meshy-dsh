@@ -11,9 +11,10 @@
   finger bones. Meshy T3 Preview makes quads by default; the agent asks for triangles when Meshy
   N1 paints the model (N1 paints triangles only) and when you give a face count. Its price list
   column is the estimate the agent shows: 10 credits for the mesh, 20 with a 2K texture (Meshy
-  T2.5 costs 5 and 15). Meshy cannot remesh a Meshy T3 Preview model yet, so another face count
-  or an LOD of one is a new generation, and the agent asks before it. Before, the agent followed
-  the skills and the CLI's model notes, which name Meshy T2.5 for all of these jobs.
+  T2.5 costs 5 and 15). Meshy does not yet remesh a Meshy T3 Preview task by its ID, so for
+  another face count or an LOD the agent remeshes the model's saved GLB file instead. Before, the
+  agent followed the skills and the CLI's model notes, which name Meshy T2.5 for all of these
+  jobs.
 
 ## [0.7.1] - 2026-12-19
 
