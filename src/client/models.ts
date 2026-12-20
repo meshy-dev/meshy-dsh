@@ -57,6 +57,16 @@ type GltfParser = {
   }
 }
 
+/** A picture's type from its first bytes (JPEG, PNG, WebP or AVIF), for the browser to decode it as; '' when unknown. */
+export function pictureType(bytes: Uint8Array): string {
+  const has = (at: number, text: string) => [...text].every((c, i) => bytes[at + i] === c.charCodeAt(0))
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg'
+  if (bytes[0] === 0x89 && has(1, 'PNG')) return 'image/png'
+  if (has(0, 'RIFF') && has(8, 'WEBP')) return 'image/webp'
+  if (has(4, 'ftypavif') || has(4, 'ftypavis')) return 'image/avif'
+  return ''
+}
+
 const textureOf = (bitmap: ImageBitmap) => {
   const texture = new Texture(bitmap)
   texture.needsUpdate = true
@@ -79,8 +89,8 @@ function embeddedPictures(parser: GltfParser) {
       // GLTFLoader hands a picture's bytes, not a URL, to a loader marked so (the way it feeds KTX2Loader).
       isKTX2Loader: true,
       parse(bytes: ArrayBuffer, onLoad: (texture: Texture) => void, onError: (error: unknown) => void) {
-        // The format is read from the bytes, as for any image.
-        createImageBitmap(new Blob([bytes]), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })
+        // Typed as the object URL's fetch typed it, so no browser has to tell the format itself.
+        createImageBitmap(new Blob([bytes], { type: pictureType(new Uint8Array(bytes)) }), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })
           .then((bitmap) => onLoad(textureOf(bitmap)), onError)
       },
       load(url: string, onLoad: (texture: Texture) => void, onProgress: unknown, onError: (error: unknown) => void) {

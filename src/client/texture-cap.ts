@@ -18,8 +18,11 @@ export function cappedSize(width: number, height: number, max: number): [number,
 const isPicture = (value: unknown): value is Picture =>
   typeof value === 'object' && value !== null && typeof (value as Picture).width === 'number' && typeof (value as Picture).height === 'number'
 
-/** A smaller copy of `picture`, decoded as GLTFLoader decodes its own (no premultiplied alpha, no colour conversion). */
-const shrink = (picture: Picture, width: number, height: number): Promise<Picture> =>
+/**
+ * A smaller copy of `picture`, decoded as GLTFLoader decodes its own (no premultiplied alpha, no colour conversion);
+ * rejects where this browser cannot make one (no createImageBitmap, or one that does not resize).
+ */
+const shrink = async (picture: Picture, width: number, height: number): Promise<Picture> =>
   createImageBitmap(picture as ImageBitmapSource, { resizeWidth: width, resizeHeight: height, resizeQuality: 'high', premultiplyAlpha: 'none', colorSpaceConversion: 'none' })
 
 /** The picture sources of `root`'s material textures, each once (textures can share one). */
@@ -44,30 +47,25 @@ export function picturesOf(root: Root): Picture[] {
 
 /**
  * Brings each texture of `root` larger than `max` on a side down to fit, keeping its proportions, before anything is
- * drawn; the full-size picture is closed at once. Textures sharing a picture share the smaller one. Returns every
+ * drawn; the full-size picture is closed at once. Textures sharing a picture share the smaller one. A picture this
+ * browser cannot bring down (no createImageBitmap, or none that resizes) is drawn full size, as before. Returns every
  * picture its textures hold now, for the viewer to close when it goes: an ImageBitmap stays in memory until closed.
- * If a picture cannot be brought down, every picture is closed (nothing will be drawn from this model) and it throws.
  */
 export async function capTextures(root: Root, max: number, resize = shrink): Promise<Picture[]> {
-  const sources = sourcesOf(root)
   const kept: Picture[] = []
-  try {
-    for (const source of sources) {
-      const picture = source.data
-      if (!isPicture(picture)) continue
-      const size = cappedSize(picture.width, picture.height, max)
-      if (size) {
-        const smaller = await resize(picture, size[0], size[1])
-        picture.close?.()
-        source.data = smaller
-        source.needsUpdate = true
-        kept.push(smaller)
-      } else kept.push(picture)
+  for (const source of sourcesOf(root)) {
+    const picture = source.data
+    if (!isPicture(picture)) continue
+    const size = cappedSize(picture.width, picture.height, max)
+    const smaller = size ? await resize(picture, size[0], size[1]).catch(() => null) : null
+    if (!smaller) {
+      kept.push(picture)
+      continue
     }
-  } catch (error) {
-    // The smaller ones are in their sources by now, the rest still full size.
-    for (const source of sources) if (isPicture(source.data)) source.data.close?.()
-    throw error
+    picture.close?.()
+    source.data = smaller
+    source.needsUpdate = true
+    kept.push(smaller)
   }
   return kept
 }

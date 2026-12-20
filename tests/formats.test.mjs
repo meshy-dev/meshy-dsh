@@ -146,9 +146,10 @@ test('loadModel: a GLB\'s embedded pictures are decoded from their bytes, never 
   }
   URL.createObjectURL = (blob) => { urls.push(blob); return saved.createObjectURL(blob) }
   try {
-    const picture = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4, 5])
+    const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4, 5])
+    const webpBytes = new Uint8Array([...text('RIFF'), 9, 0, 0, 0, ...text('WEBPVP8 ')])
     // A plain texture, and one through EXT_texture_webp (whose own plugin comes before any other).
-    for (const [mimeType, webp] of [['image/jpeg', false], ['image/webp', true]]) {
+    for (const [mimeType, picture, webp] of [['image/jpeg', jpeg, false], ['image/webp', webpBytes, true]]) {
       decoded.length = 0
       const model = await loadModel(glbWithPicture(picture, mimeType, { webp }))
       let mesh
@@ -157,8 +158,8 @@ test('loadModel: a GLB\'s embedded pictures are decoded from their bytes, never 
       assert.ok(map, `the ${mimeType} colour map is there`)
       assert.deepEqual([map.image.width, map.flipY], [4, false], 'the decoded picture, set up as GLTFLoader sets up its own')
       assert.equal(map.userData.mimeType, mimeType)
-      // The format is read from the bytes, as for any image.
-      assert.deepEqual(decoded, [{ type: '', size: picture.byteLength, options: { premultiplyAlpha: 'none', colorSpaceConversion: 'none' } }])
+      // Typed from its first bytes, as the object URL's fetch typed it.
+      assert.deepEqual(decoded, [{ type: mimeType, size: picture.byteLength, options: { premultiplyAlpha: 'none', colorSpaceConversion: 'none' } }])
     }
     assert.equal(urls.length, 0, 'no object URL: Chrome would keep what is fetched from it in its main process')
   } finally {
@@ -179,4 +180,16 @@ test('loadModel: the GLBs a model\'s animations come in are read the same way, t
   assert.ok(clips.indexOf('if (disposed) return []') < clips.indexOf('addClipList(other.animations'), 'checked before the clips are added')
   assert.ok(clips.indexOf('if (disposed) return []') > clips.indexOf('picturesOf(other.scene)'), 'and after the other model is read and let go')
   assert.match(viewer, /dispose\(\) \{\n\s+disposed = true/)
+})
+
+test('pictureType: JPEG, PNG, WebP and AVIF told from their first bytes; anything else left untyped', async () => {
+  const { pictureType } = await import('../src/client/models.ts')
+  const bytes = (...parts) => new Uint8Array(parts.flatMap((p) => (typeof p === 'string' ? [...text(p)] : [p])))
+  assert.equal(pictureType(bytes(0xff, 0xd8, 0xff, 0xdb)), 'image/jpeg')
+  assert.equal(pictureType(bytes(0x89, 'PNG', 0x0d, 0x0a, 0x1a, 0x0a)), 'image/png')
+  assert.equal(pictureType(bytes('RIFF', 1, 2, 3, 4, 'WEBPVP8 ')), 'image/webp')
+  assert.equal(pictureType(bytes(0, 0, 0, 0x20, 'ftypavif')), 'image/avif')
+  assert.equal(pictureType(bytes(0, 0, 0, 0x20, 'ftypavis')), 'image/avif')
+  assert.equal(pictureType(bytes('GIF89a')), '')
+  assert.equal(pictureType(new Uint8Array(0)), '')
 })

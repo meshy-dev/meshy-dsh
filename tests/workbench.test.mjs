@@ -702,21 +702,29 @@ test('showcase textures: brought down to the limit at the same proportions befor
   assert.deepEqual(kept.map((p) => p.name).sort(), ['base@2048', 'normal@2048', 'small'], 'every picture held now, for the viewer to close')
 })
 
-test('showcase textures: a picture that cannot be brought down closes them all; a model\'s pictures are there to close', async () => {
+test('showcase textures: a picture this browser cannot bring down is drawn full size, as before; a model\'s pictures are there to close', async () => {
   const { capTextures, picturesOf } = await import('../src/client/texture-cap.ts')
   const closed = []
   const picture = (name, width, height) => ({ name, width, height, close() { closed.push(name) } })
   const texture = (pic) => ({ isTexture: true, source: { data: pic, needsUpdate: false } })
   const model = () => {
     const textures = [texture(picture('base', 8192, 8192)), texture(picture('normal', 4096, 4096)), texture(picture('small', 1024, 1024))]
-    return { traverse: (visit) => visit({ material: { map: textures[0], normalMap: textures[1], roughnessMap: textures[2] } }) }
+    return { textures, traverse: (visit) => visit({ material: { map: textures[0], normalMap: textures[1], roughnessMap: textures[2] } }) }
   }
   const resize = async (pic, w, h) => {
-    if (pic.name === 'normal') throw new Error('out of memory')
+    if (pic.name === 'normal') throw new Error('cannot resize')
     return { name: `${pic.name}@${w}`, width: w, height: h, close() { closed.push(`${pic.name}@${w}`) } }
   }
-  await assert.rejects(capTextures(model(), 2048, resize), /out of memory/)
-  assert.deepEqual(closed.sort(), ['base', 'base@2048', 'normal', 'small'], 'the smaller one made so far, the one that failed and the rest')
+  const one = model()
+  const kept = await capTextures(one, 2048, resize)
+  assert.deepEqual(kept.map((p) => p.name).sort(), ['base@2048', 'normal', 'small'], 'the one that could not be brought down stays full size')
+  assert.deepEqual(closed, ['base'], 'only a picture that was replaced is closed')
+  assert.equal(one.textures[1].source.needsUpdate, false)
+  // No createImageBitmap at all (as here, in Node): every picture stays as it came, and the model still opens.
+  closed.length = 0
+  const bare = model()
+  assert.deepEqual((await capTextures(bare, 2048)).map((p) => p.name).sort(), ['base', 'normal', 'small'])
+  assert.deepEqual(closed, [])
   assert.deepEqual(picturesOf(model()).map((p) => p.name).sort(), ['base', 'normal', 'small'])
 })
 
