@@ -19,12 +19,11 @@
   count, the agent sends `meshy-smart-topology-latest`, and Meshy T2.5 or T2 only when you name
   it. A game character to rig and animate stays on Meshy T2.5, since a Meshy T3 Preview quad mesh
   rigs without finger bones. Meshy T3 Preview makes quads by default; the agent asks for
-  triangles when Meshy N1 paints the model (N1 paints triangles only) and when you give a face
-  count. Its price list column is the estimate the agent shows: 10 credits for the mesh, 20 with
-  a 2K texture (Meshy T2.5 costs 5 and 15). Meshy does not yet remesh a Meshy T3 Preview task by
-  its ID, so for another face count or an LOD the agent remeshes a saved GLB of the model
-  instead. Before, the agent followed the skills and the CLI's model notes, which name Meshy T2.5
-  or T2 for these jobs.
+  triangles when you give a face count, which it counts in triangles. Its price list column is
+  the estimate the agent shows: 10 credits for the mesh, 20 with a 2K texture (Meshy T2.5 costs 5
+  and 15). Meshy does not yet remesh a Meshy T3 Preview task by its ID, so for another face count
+  or an LOD the agent remeshes a saved GLB of the model instead. Before, the agent followed the
+  skills and the CLI's model notes, which name Meshy T2.5 or T2 for these jobs.
 
 ## [0.7.1] - 2026-12-19
 
