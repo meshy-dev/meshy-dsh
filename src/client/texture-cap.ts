@@ -20,7 +20,8 @@ const isPicture = (value: unknown): value is Picture =>
 
 /**
  * A smaller copy of `picture`, decoded as GLTFLoader decodes its own (no premultiplied alpha, no colour conversion);
- * rejects where this browser cannot make one (no createImageBitmap, or one that does not resize).
+ * rejects where this browser has no createImageBitmap or refuses to resize. One that ignores the size would hand back a
+ * full-size copy instead, drawn as the original would be.
  */
 const shrink = async (picture: Picture, width: number, height: number): Promise<Picture> =>
   createImageBitmap(picture as ImageBitmapSource, { resizeWidth: width, resizeHeight: height, resizeQuality: 'high', premultiplyAlpha: 'none', colorSpaceConversion: 'none' })
@@ -48,7 +49,7 @@ export function picturesOf(root: Root): Picture[] {
 /**
  * Brings each texture of `root` larger than `max` on a side down to fit, keeping its proportions, before anything is
  * drawn; the full-size picture is closed at once. Textures sharing a picture share the smaller one. A picture this
- * browser cannot bring down (no createImageBitmap, or none that resizes) is drawn full size, as before. Returns every
+ * browser cannot bring down (`resize` rejects) is drawn full size, as before. Returns every
  * picture its textures hold now, for the viewer to close when it goes: an ImageBitmap stays in memory until closed.
  */
 export async function capTextures(root: Root, max: number, resize = shrink): Promise<Picture[]> {
