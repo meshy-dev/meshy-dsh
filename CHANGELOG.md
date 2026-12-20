@@ -4,15 +4,25 @@
 
 ### Changed
 
+- The welcome's **Text / image to 3D** card opens a new session with "Use Meshy to make a 3D model
+  for me" ("用 Meshy 帮我生成一个 3D 模型" in Chinese) in the message box, ready to send or
+  change. Before, it opened an example in the Examples tab.
+- Every link out to a Meshy site carries `utm_source=dsh`, so Meshy can tell the visits and
+  subscriptions DeepSeek Harness brings: the website, pricing, profile settings and integrations
+  pages, the docs, and the sign-in link and its QR code (which keep their code). They go, as
+  before, to the site the account signed in on (meshy.cn for a China-site account, meshy.ai
+  otherwise), or before sign-in to the one guessed from the time zone; all of them now go through
+  one helper, `siteUrl` / `tagged` in `src/client/sites.ts`, and a test fails on a link that does
+  not.
 - Showcase holds one model at a time, with its textures at most 2048 pixels on a side. A work with
   several models (the old woman's four moods) still downloads their files one at a time while it
   is open, the shown one first, but keeps them as files and prepares only the one shown: a switch
   lets the drawn model go before the next is prepared, which takes a second or two. Its 8K and 4K
   textures are brought down to 2048 before they are drawn; the Studio and My assets still draw a
   model's textures at full size. With the four moods open in DeepSeek Harness, the browser took
-  about 2.8 GB after switching between them three times. Before, all of a work's models were
-  prepared and held at once at full texture size, so a switch was instant but the four moods took
-  about 6.3 GB.
+  about 2.2 GB after switching between them three times, and 10 seconds after the work closed it
+  was back to what it took before it opened. Before, all of a work's models were prepared and held
+  at once at full texture size, so a switch was instant but the four moods took about 6.3 GB.
   Each model's button now tells screen readers whether its file is waiting, downloading,
   downloaded or could not download.
 - Opening a GLB no longer leaves a copy of its pictures in the browser's main process, in the

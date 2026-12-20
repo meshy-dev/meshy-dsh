@@ -8,7 +8,7 @@ import {
   IconCheckOutlineRegular, IconCopyOutlineRegular, IconInspectOutlineRegular,
   IconRightUpOutlineRegular, IconWarningOutlineRegular,
 } from '@deepseek-ai/dsh-client-ui-primitives'
-import { checkSession, insertPrompt, MeshyGlyph, openStudio, useTask, useWorkspaceImage } from './common.tsx'
+import { checkSession, insertPrompt, MeshyGlyph, openStudio, tagged, useTask, useWorkspaceImage } from './common.tsx'
 import { detectLocale, type T } from './locales.ts'
 import {
   actionPrompt, agoText, cardOf, displayPath, kindOf, phaseOf, titleOf,
@@ -332,7 +332,7 @@ function SignInCard({ card, inspect, t }: { card: MeshyCard | null; inspect?: ()
               </span>
             )}
             {card?.verificationUrl?.startsWith('https://') && (
-              <a className="meshy-link meshy-link-sm meshy-accent" href={card.verificationUrl} target="_blank" rel="noreferrer">
+              <a className="meshy-link meshy-link-sm meshy-accent" href={tagged(card.verificationUrl)} target="_blank" rel="noreferrer">
                 {t('signIn.open')}
                 <IconRightUpOutlineRegular size={12} />
               </a>

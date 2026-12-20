@@ -7,7 +7,7 @@ import {
   fileAddress, phaseOf, putInComposer, sessionFileOf,
   type InputActions, type ModelFile, type TaskRow,
 } from './workbench.ts'
-import { SITES, type Site } from './sites.ts'
+import { SITES, siteUrl, tagged, type Site } from './sites.ts'
 
 /** The module loader's lazy chunk import (dsh-client-modules lazy-CJS model). */
 declare const require: { async(path: string): Promise<typeof import('./viewer.ts')> }
@@ -29,7 +29,7 @@ export const UPDATE_POLL_MS = 6 * 3600_000
 export const WINDOW = 2 << 20
 export const MAX_GLB = 256 << 20
 
-export { SITES, type Site }
+export { SITES, siteUrl, tagged, type Site }
 
 const CN_ZONES = new Set(['Asia/Shanghai', 'Asia/Chongqing', 'Asia/Chungking', 'Asia/Harbin', 'Asia/Urumqi', 'Asia/Kashgar', 'PRC'])
 
@@ -64,7 +64,7 @@ export const setSite = (next: Site): void => site.set(next)
 export const useSite = (): Site => useSyncExternalStore(site.subscribe, site.get)
 
 export function docsUrl(s: Site): string {
-  return s === 'global' && /^zh/i.test(globalThis.navigator?.language ?? '') ? `${SITES.global.docs}/zh` : SITES[s].docs
+  return tagged(s === 'global' && /^zh/i.test(globalThis.navigator?.language ?? '') ? `${SITES.global.docs}/zh` : SITES[s].docs)
 }
 
 // ---------------------------------------------------------------------------
