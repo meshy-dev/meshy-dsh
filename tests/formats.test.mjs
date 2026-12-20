@@ -92,3 +92,104 @@ test('loadModel: an OBJ takes its MTL through the reader and comes out PBR; STL 
 
   await assert.rejects(loadModel(text('not a model')), /Unsupported model format/)
 })
+
+/**
+ * A GLB of one triangle whose material's colour map is a picture embedded in the file (its bytes are not decoded here),
+ * as a plain texture or through EXT_texture_webp.
+ */
+function glbWithPicture(picture, mimeType, { webp = false } = {}) {
+  const positions = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0])
+  const pad = (n) => (n + 3) & ~3
+  const bin = new Uint8Array(pad(positions.byteLength) + pad(picture.byteLength))
+  bin.set(new Uint8Array(positions.buffer), 0)
+  bin.set(picture, pad(positions.byteLength))
+  const json = text(JSON.stringify({
+    asset: { version: '2.0' },
+    buffers: [{ byteLength: bin.byteLength }],
+    bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: positions.byteLength }, { buffer: 0, byteOffset: pad(positions.byteLength), byteLength: picture.byteLength }],
+    accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [1, 1, 0] }],
+    images: [{ bufferView: 1, mimeType }],
+    textures: [webp ? { extensions: { EXT_texture_webp: { source: 0 } } } : { source: 0 }],
+    ...(webp ? { extensionsUsed: ['EXT_texture_webp'] } : {}),
+    materials: [{ pbrMetallicRoughness: { baseColorTexture: { index: 0 } } }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 }, material: 0 }] }],
+    nodes: [{ mesh: 0 }],
+    scenes: [{ nodes: [0] }],
+    scene: 0,
+  }))
+  const jsonChunk = new Uint8Array(pad(json.byteLength)).fill(0x20)
+  jsonChunk.set(json)
+  const out = new Uint8Array(12 + 8 + jsonChunk.byteLength + 8 + bin.byteLength)
+  const view = new DataView(out.buffer)
+  view.setUint32(0, 0x46546c67, true)
+  view.setUint32(4, 2, true)
+  view.setUint32(8, out.byteLength, true)
+  view.setUint32(12, jsonChunk.byteLength, true)
+  view.setUint32(16, 0x4e4f534a, true)
+  out.set(jsonChunk, 20)
+  view.setUint32(20 + jsonChunk.byteLength, bin.byteLength, true)
+  view.setUint32(24 + jsonChunk.byteLength, 0x004e4942, true)
+  out.set(bin, 28 + jsonChunk.byteLength)
+  return out
+}
+
+test('loadModel: a GLB\'s embedded pictures are decoded from their bytes, never through an object URL', async () => {
+  const { loadModel } = await import('../src/client/models.ts')
+  // What a browser gives GLTFLoader: `self`, createImageBitmap (here a stand-in that records what it decodes).
+  const decoded = []
+  const urls = []
+  const saved = { self: globalThis.self, createImageBitmap: globalThis.createImageBitmap, createObjectURL: URL.createObjectURL }
+  globalThis.self = globalThis
+  globalThis.createImageBitmap = async (blob, options) => {
+    decoded.push({ type: blob.type, size: blob.size, options })
+    return { width: 4, height: 4, close() {} }
+  }
+  URL.createObjectURL = (blob) => { urls.push(blob); return saved.createObjectURL(blob) }
+  try {
+    const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4, 5])
+    const webpBytes = new Uint8Array([...text('RIFF'), 9, 0, 0, 0, ...text('WEBPVP8 ')])
+    // A plain texture, and one through EXT_texture_webp (whose own plugin comes before any other).
+    for (const [mimeType, picture, webp] of [['image/jpeg', jpeg, false], ['image/webp', webpBytes, true]]) {
+      decoded.length = 0
+      const model = await loadModel(glbWithPicture(picture, mimeType, { webp }))
+      let mesh
+      model.root.traverse((n) => { if (n.isMesh) mesh = n })
+      const map = mesh.material.map
+      assert.ok(map, `the ${mimeType} colour map is there`)
+      assert.deepEqual([map.image.width, map.flipY], [4, false], 'the decoded picture, set up as GLTFLoader sets up its own')
+      assert.equal(map.userData.mimeType, mimeType)
+      // Typed from its first bytes, as the object URL's fetch typed it.
+      assert.deepEqual(decoded, [{ type: mimeType, size: picture.byteLength, options: { premultiplyAlpha: 'none', colorSpaceConversion: 'none' } }])
+    }
+    assert.equal(urls.length, 0, 'no object URL: Chrome would keep what is fetched from it in its main process')
+  } finally {
+    globalThis.self = saved.self
+    globalThis.createImageBitmap = saved.createImageBitmap
+    URL.createObjectURL = saved.createObjectURL
+  }
+})
+
+test('loadModel: the GLBs a model\'s animations come in are read the same way, their pictures closed, and none plays once the viewer is gone', async () => {
+  const { readFileSync } = await import('node:fs')
+  const viewer = readFileSync(new URL('../src/client/viewer.ts', import.meta.url), 'utf8')
+  assert.doesNotMatch(viewer, /new GLTFLoader\(/, 'every GLB goes through models.ts gltfLoader()')
+  assert.match(viewer, /const other = await gltfLoader\(\)\.parseAsync\(buf, ''\)/)
+  assert.match(viewer, /for \(const picture of picturesOf\(other\.scene\)\) picture\.close\?\.\(\)/)
+  // A clip read in after the viewer was disposed starts no playing (and so no drawing) on it.
+  const clips = viewer.slice(viewer.indexOf('async addClips('))
+  assert.ok(clips.indexOf('if (disposed) return []') < clips.indexOf('addClipList(other.animations'), 'checked before the clips are added')
+  assert.ok(clips.indexOf('if (disposed) return []') > clips.indexOf('picturesOf(other.scene)'), 'and after the other model is read and let go')
+  assert.match(viewer, /dispose\(\) \{\n\s+disposed = true/)
+})
+
+test('pictureType: JPEG, PNG, WebP and AVIF told from their first bytes; anything else left untyped', async () => {
+  const { pictureType } = await import('../src/client/models.ts')
+  const bytes = (...parts) => new Uint8Array(parts.flatMap((p) => (typeof p === 'string' ? [...text(p)] : [p])))
+  assert.equal(pictureType(bytes(0xff, 0xd8, 0xff, 0xdb)), 'image/jpeg')
+  assert.equal(pictureType(bytes(0x89, 'PNG', 0x0d, 0x0a, 0x1a, 0x0a)), 'image/png')
+  assert.equal(pictureType(bytes('RIFF', 1, 2, 3, 4, 'WEBPVP8 ')), 'image/webp')
+  assert.equal(pictureType(bytes(0, 0, 0, 0x20, 'ftypavif')), 'image/avif')
+  assert.equal(pictureType(bytes(0, 0, 0, 0x20, 'ftypavis')), 'image/avif')
+  assert.equal(pictureType(bytes('GIF89a')), '')
+  assert.equal(pictureType(new Uint8Array(0)), '')
+})

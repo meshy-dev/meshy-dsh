@@ -278,7 +278,7 @@ export type ModelSource =
   | { kind: 'address'; address: string }
   | { kind: 'file'; sessionId: string; file: string }
   | { kind: 'task'; resource: string; taskId: string; variant?: string }
-  /** One of a Showcase work's models by its id (home.ts WorkModel), from the site's CDN through the host; never kept: switching to another or closing the preview lets it go. */
+  /** One of a Showcase work's models by its id (home.ts WorkModel), from the site's CDN through the host; not cached here: its preview keeps the file until it closes (studio-page.tsx WorkModel). */
   | { kind: 'work'; work: string; model: string; site: Site }
   /** A Showcase work's film, the same way (`/api/meshy.film`); taken whole, never kept. */
   | { kind: 'film'; work: string; site: Site }
@@ -1088,8 +1088,6 @@ body[data-ds-dark-theme] .meshy-root .meshy-slider{--meshy-slider-on:var(--meshy
 .meshy-work-preview-media{position:relative;display:flex;align-items:center;justify-content:center;aspect-ratio:16/9;max-height:calc(100dvh - 220px);background:#111318;color:rgba(255,255,255,.35)}
 .meshy-video :is(.meshy-work-backdrop>:is(img,video),.meshy-work-film){position:absolute;inset:0;width:100%;height:100%;max-height:none;object-fit:contain;border-radius:0;background:none;box-shadow:none}
 .meshy-work-model{position:absolute;inset:0;cursor:grab;touch-action:none}
-/* A work's other models, ready or coming, wait unseen under the shown one (and out of the pointer's way). */
-.meshy-work-model[data-hidden]{visibility:hidden}
 .meshy-work-backdrop{position:absolute;inset:0;pointer-events:none;transition:opacity .3s}
 .meshy-work-backdrop[data-gone]{opacity:0}
 /* The film's loading overlay, fading out as the film takes over. */
@@ -1115,7 +1113,7 @@ body[data-ds-dark-theme] .meshy-root .meshy-slider{--meshy-slider-on:var(--meshy
 .meshy-model-picker button:hover img{opacity:.85}
 .meshy-model-picker button[aria-pressed=true] img{opacity:1;box-shadow:0 0 0 2px #fff}
 .meshy-model-picker button:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color);outline-offset:3px}
-/* Where each model stands: in colour once ready, grey until then; a bar filling as it comes down, a clock while it waits, "!" if it failed. */
+/* Where each model's file stands: in colour once down, grey until then; a bar filling as it comes down, a clock while it waits, "!" if it failed. */
 .meshy-model-picker button:not([data-status=ready]) img{filter:grayscale(1)}
 .meshy-model-bar{position:absolute;left:5px;right:5px;bottom:5px;height:3px;border-radius:2px;background:rgba(255,255,255,.3);overflow:hidden;pointer-events:none}
 .meshy-model-bar>span{display:block;height:100%;background:#fff;transform:scaleX(0);transform-origin:left;transition:transform .2s linear}
