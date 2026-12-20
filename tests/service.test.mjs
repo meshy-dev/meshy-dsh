@@ -134,7 +134,20 @@ test("compose: guides the meshy tool and the skills' cost rule, adapts only to i
   for (const [file, skills] of [[named[0], ["meshy-3d-generation", "meshy-3d-printing"]], [named[1], ["meshy-3d-printing"]]]) {
     for (const skill of skills) assert.ok(existsSync(new URL(`../skills/${skill}/${file}`, import.meta.url)), `${skill}/${file}`);
   }
-  // No CLI flag, model or price lives in the prompt: the skills teach those.
+  // The low-poly model is the model Meshy picks, over the skills' and the CLI's Meshy T2.5; Meshy
+  // N1 takes the triangles Meshy T3 Preview makes on request, and the estimate is T3 Preview's.
+  const lowPoly = base.split("\n").find((line) => line.startsWith("- Low-poly model"));
+  assert.ok(lowPoly, "the prompt has the low-poly rule");
+  assert.match(lowPoly, /takes precedence over the skills and the CLI's `ai_model` description, which still name `meshy-t2\.5` here/);
+  assert.match(lowPoly, /a game asset or a game character, rigged or not, many props for a game scene, a low-poly or game-ready model, or a face-count budget, image-to-3d and text-to-3d take `--ai-model meshy-smart-topology-latest`/);
+  assert.match(lowPoly, /Name `meshy-t2\.5` or `meshy-t2` only when the user asks for that model/);
+  assert.match(lowPoly, /with `--texture-model meshy-n1` add `--topology triangle`/);
+  assert.match(lowPoly, /`meshy-t3-preview` column, not the `meshy-t2\.5` one/);
+  // Nowhere does the prompt hand the agent a Meshy T2.5 or T2 create.
+  assert.ok(!/--ai-model meshy-t2/.test(base));
+  // Apart from that rule, no CLI flag, model or price lives in the prompt: the skills teach those.
+  const rest = base.split("\n").filter((line) => line !== lowPoly).join("\n");
+  assert.ok(!/--image-url|--ai-model|--texture-model|meshy-(?:[67]|n1|t[23])|credits\b.*\d/.test(rest));
   assert.ok(!/--image-url|meshy-7|meshy-6|credits\b.*\d/.test(base));
   assert.ok(!/canvas_write/.test(base));
   assert.ok(!/interactive UI rendering/.test(base));
