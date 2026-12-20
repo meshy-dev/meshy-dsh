@@ -11,15 +11,15 @@ test('avatar menu: My profile, plugin info, the GitHub star, then About us; no G
 
 test('avatar menu: My profile and About us on the global site', () => {
   assert.deepEqual(menuLinks('global'), {
-    profile: 'https://www.meshy.ai/settings/profile',
-    about: 'https://www.meshy.ai',
+    profile: 'https://www.meshy.ai/settings/profile?utm_source=dsh',
+    about: 'https://www.meshy.ai/?utm_source=dsh',
   })
 })
 
 test('avatar menu: My profile and About us on the China site', () => {
   assert.deepEqual(menuLinks('cn'), {
-    profile: 'https://meshy.cn/settings/profile',
-    about: 'https://meshy.cn',
+    profile: 'https://meshy.cn/settings/profile?utm_source=dsh',
+    about: 'https://meshy.cn/?utm_source=dsh',
   })
 })
 
