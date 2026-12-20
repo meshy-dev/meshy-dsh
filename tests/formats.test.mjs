@@ -93,8 +93,11 @@ test('loadModel: an OBJ takes its MTL through the reader and comes out PBR; STL 
   await assert.rejects(loadModel(text('not a model')), /Unsupported model format/)
 })
 
-/** A GLB of one triangle whose material's colour map is a picture embedded in the file (its bytes are not decoded here). */
-function glbWithPicture(picture, mimeType) {
+/**
+ * A GLB of one triangle whose material's colour map is a picture embedded in the file (its bytes are not decoded here),
+ * as a plain texture or through EXT_texture_webp.
+ */
+function glbWithPicture(picture, mimeType, { webp = false } = {}) {
   const positions = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0])
   const pad = (n) => (n + 3) & ~3
   const bin = new Uint8Array(pad(positions.byteLength) + pad(picture.byteLength))
@@ -106,7 +109,8 @@ function glbWithPicture(picture, mimeType) {
     bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: positions.byteLength }, { buffer: 0, byteOffset: pad(positions.byteLength), byteLength: picture.byteLength }],
     accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [1, 1, 0] }],
     images: [{ bufferView: 1, mimeType }],
-    textures: [{ source: 0 }],
+    textures: [webp ? { extensions: { EXT_texture_webp: { source: 0 } } } : { source: 0 }],
+    ...(webp ? { extensionsUsed: ['EXT_texture_webp'] } : {}),
     materials: [{ pbrMetallicRoughness: { baseColorTexture: { index: 0 } } }],
     meshes: [{ primitives: [{ attributes: { POSITION: 0 }, material: 0 }] }],
     nodes: [{ mesh: 0 }],
@@ -129,7 +133,7 @@ function glbWithPicture(picture, mimeType) {
   return out
 }
 
-test('loadModel: a GLB\'s embedded picture is decoded from its bytes, never through an object URL', async () => {
+test('loadModel: a GLB\'s embedded pictures are decoded from their bytes, never through an object URL', async () => {
   const { loadModel } = await import('../src/client/models.ts')
   // What a browser gives GLTFLoader: `self`, createImageBitmap (here a stand-in that records what it decodes).
   const decoded = []
@@ -143,18 +147,31 @@ test('loadModel: a GLB\'s embedded picture is decoded from its bytes, never thro
   URL.createObjectURL = (blob) => { urls.push(blob); return saved.createObjectURL(blob) }
   try {
     const picture = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4, 5])
-    const model = await loadModel(glbWithPicture(picture, 'image/jpeg'))
-    let mesh
-    model.root.traverse((n) => { if (n.isMesh) mesh = n })
-    const map = mesh.material.map
-    assert.ok(map, 'the colour map is there')
-    assert.deepEqual([map.image.width, map.flipY], [4, false], 'the decoded picture, set up as GLTFLoader sets up its own')
-    assert.equal(map.userData.mimeType, 'image/jpeg')
-    assert.deepEqual(decoded, [{ type: 'image/jpeg', size: picture.byteLength, options: { premultiplyAlpha: 'none', colorSpaceConversion: 'none' } }])
+    // A plain texture, and one through EXT_texture_webp (whose own plugin comes before any other).
+    for (const [mimeType, webp] of [['image/jpeg', false], ['image/webp', true]]) {
+      decoded.length = 0
+      const model = await loadModel(glbWithPicture(picture, mimeType, { webp }))
+      let mesh
+      model.root.traverse((n) => { if (n.isMesh) mesh = n })
+      const map = mesh.material.map
+      assert.ok(map, `the ${mimeType} colour map is there`)
+      assert.deepEqual([map.image.width, map.flipY], [4, false], 'the decoded picture, set up as GLTFLoader sets up its own')
+      assert.equal(map.userData.mimeType, mimeType)
+      // The format is read from the bytes, as for any image.
+      assert.deepEqual(decoded, [{ type: '', size: picture.byteLength, options: { premultiplyAlpha: 'none', colorSpaceConversion: 'none' } }])
+    }
     assert.equal(urls.length, 0, 'no object URL: Chrome would keep what is fetched from it in its main process')
   } finally {
     globalThis.self = saved.self
     globalThis.createImageBitmap = saved.createImageBitmap
     URL.createObjectURL = saved.createObjectURL
   }
+})
+
+test('loadModel: the GLBs a model\'s animations come in are read the same way, and their pictures closed', async () => {
+  const { readFileSync } = await import('node:fs')
+  const viewer = readFileSync(new URL('../src/client/viewer.ts', import.meta.url), 'utf8')
+  assert.doesNotMatch(viewer, /new GLTFLoader\(/, 'every GLB goes through models.ts gltfLoader()')
+  assert.match(viewer, /const other = await gltfLoader\(\)\.parseAsync\(buf, ''\)/)
+  assert.match(viewer, /for \(const picture of picturesOf\(other\.scene\)\) picture\.close\?\.\(\)/)
 })

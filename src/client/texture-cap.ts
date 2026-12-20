@@ -37,9 +37,9 @@ const sourcesOf = (root: Root): Set<Source> => {
   return sources
 }
 
-/** Closes every picture `root`'s textures hold, for a model let go before it was drawn. */
-export function closeTextures(root: Root): void {
-  for (const source of sourcesOf(root)) if (isPicture(source.data)) source.data.close?.()
+/** The pictures `root`'s textures hold now, each once: for the viewer to close when the model goes. */
+export function picturesOf(root: Root): Picture[] {
+  return [...sourcesOf(root)].map((source) => source.data).filter(isPicture)
 }
 
 /**

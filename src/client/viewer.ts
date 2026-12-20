@@ -10,12 +10,11 @@ import {
 } from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js'
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { defaultZUp, type ModelFormat } from './formats.ts'
-import { assertNotDraco, CLAY, loadModel, type RelatedReader } from './models.ts'
-import { capTextures, closeTextures } from './texture-cap.ts'
+import { assertNotDraco, CLAY, gltfLoader, loadModel, type RelatedReader } from './models.ts'
+import { capTextures, picturesOf } from './texture-cap.ts'
 
 export type { RelatedReader }
 
@@ -266,11 +265,12 @@ export async function mountViewer(
   const { root, animations } = model
   const { signal } = options
   if (signal?.aborted) {
-    closeTextures(root)
+    for (const picture of picturesOf(root)) picture.close?.()
     signal.throwIfAborted()
   }
-  // With a limit, the pictures its textures hold, closed when it goes (an ImageBitmap stays in memory until then).
-  const pictures = options.textureLimit ? await capTextures(root, options.textureLimit) : []
+  // The pictures its textures hold (brought down to the limit, if there is one), taken now, before any of its materials
+  // is swapped for another: closed when it goes, as an ImageBitmap stays in memory until it is.
+  const pictures = options.textureLimit ? await capTextures(root, options.textureLimit) : picturesOf(root)
   const closePictures = () => {
     for (const picture of pictures) picture.close?.()
   }
@@ -765,10 +765,11 @@ export async function mountViewer(
     async addClips(extra, label) {
       assertNotDraco(extra)
       const buf = extra.buffer.slice(extra.byteOffset, extra.byteOffset + extra.byteLength) as ArrayBuffer
-      const other = await new GLTFLoader().parseAsync(buf, '')
+      const other = await gltfLoader().parseAsync(buf, '')
       const before = clipList.length
       addClipList(other.animations, label)
-      // Only the clips are kept; the other model's meshes and textures are released.
+      // Only the clips are kept; the other model's meshes, textures and pictures are released.
+      for (const picture of picturesOf(other.scene)) picture.close?.()
       other.scene.traverse((node) => {
         const m = node as Mesh
         if (!m.isMesh) return

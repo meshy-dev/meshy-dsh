@@ -51,12 +51,10 @@ type LoadedModel = {
 
 /** What embeddedPictures uses of GLTFLoader's parser (GLTFParser in three/examples/jsm/loaders/GLTFLoader.js). */
 type GltfParser = {
-  json: { textures: { source?: number }[]; images?: { bufferView?: number; mimeType?: string }[] }
   textureLoader: {
     isImageBitmapLoader?: boolean
     load(url: string, onLoad: (bitmap: ImageBitmap) => void, onProgress?: unknown, onError?: (error: unknown) => void): void
   }
-  loadTextureImage(textureIndex: number, sourceIndex: number, loader: object): Promise<Texture | null>
 }
 
 const textureOf = (bitmap: ImageBitmap) => {
@@ -66,35 +64,35 @@ const textureOf = (bitmap: ImageBitmap) => {
 }
 
 /**
- * A GLTFLoader plugin that decodes a GLB's embedded pictures from their bytes, as GLTFLoader's own ImageBitmapLoader
- * decodes them (createImageBitmap, no premultiplied alpha, no colour conversion), rather than through an object URL it
- * then fetches: Chrome keeps what is fetched from an object URL in its main process for as long as it runs, so every
- * model opened left its pictures' size there (65 MB for an 8K and two 4K JPEGs, measured). The rest of the texture
- * (sampler, flip, name) is still GLTFLoader's. Pictures named by URI, and browsers it decodes another way, go its way.
+ * A GLTFLoader plugin that has a GLB's embedded pictures decoded from their bytes, as GLTFLoader's own
+ * ImageBitmapLoader decodes them (createImageBitmap, no premultiplied alpha, no colour conversion), rather than through
+ * an object URL it then fetches: Chrome keeps what is fetched from an object URL in its main process for as long as it
+ * runs, so every GLB opened left its pictures' size there (65 MB for an 8K and two 4K JPEGs, measured). It swaps the
+ * parser's picture loader, which every texture goes through (plain, WebP and AVIF alike); GLTFLoader still sets each
+ * texture up (sampler, flip, name). Pictures named by URL are loaded as before, and where GLTFLoader decodes another way
+ * (TextureLoader, on older Safari and Firefox) nothing changes.
  */
 function embeddedPictures(parser: GltfParser) {
   const bitmaps = parser.textureLoader
-  return {
-    name: 'meshy_embedded_pictures',
-    loadTexture(textureIndex: number): Promise<Texture | null> | null {
-      const sourceIndex = parser.json.textures[textureIndex]?.source
-      const source = sourceIndex === undefined ? undefined : parser.json.images?.[sourceIndex]
-      if (sourceIndex === undefined || source?.bufferView === undefined || !bitmaps.isImageBitmapLoader) return null
-      return parser.loadTextureImage(textureIndex, sourceIndex, {
-        // GLTFLoader hands a picture's bytes, not a URL, to a loader marked so (the way it feeds KTX2Loader).
-        isKTX2Loader: true,
-        parse(bytes: ArrayBuffer, onLoad: (texture: Texture) => void, onError: (error: unknown) => void) {
-          createImageBitmap(new Blob([bytes], { type: source.mimeType }), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })
-            .then((bitmap) => onLoad(textureOf(bitmap)), onError)
-        },
-        // Should GLTFLoader ask for a URL instead, the picture is decoded as it always was.
-        load(url: string, onLoad: (texture: Texture) => void, onProgress: unknown, onError: (error: unknown) => void) {
-          bitmaps.load(url, (bitmap) => onLoad(textureOf(bitmap)), onProgress, onError)
-        },
-      })
-    },
+  if (bitmaps.isImageBitmapLoader) {
+    parser.textureLoader = {
+      // GLTFLoader hands a picture's bytes, not a URL, to a loader marked so (the way it feeds KTX2Loader).
+      isKTX2Loader: true,
+      parse(bytes: ArrayBuffer, onLoad: (texture: Texture) => void, onError: (error: unknown) => void) {
+        // The format is read from the bytes, as for any image.
+        createImageBitmap(new Blob([bytes]), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })
+          .then((bitmap) => onLoad(textureOf(bitmap)), onError)
+      },
+      load(url: string, onLoad: (texture: Texture) => void, onProgress: unknown, onError: (error: unknown) => void) {
+        bitmaps.load(url, (bitmap) => onLoad(textureOf(bitmap)), onProgress, onError)
+      },
+    } as GltfParser['textureLoader']
   }
+  return { name: 'meshy_embedded_pictures' }
 }
+
+/** The GLTFLoader every GLB is read with: the model, and the other GLBs a model's animations come in (viewer.ts addClips). */
+export const gltfLoader = () => new GLTFLoader().register((parser) => embeddedPictures(parser as unknown as GltfParser))
 
 const MAX_TEXTURES = 32
 /** An image URL that fails at once, for texture files that could not be read. */
@@ -244,7 +242,7 @@ export async function loadModel(data: Uint8Array, related?: RelatedReader): Prom
     }
     case 'glb': {
       assertNotDraco(data)
-      const gltf = await new GLTFLoader().register((parser) => embeddedPictures(parser as unknown as GltfParser)).parseAsync(arrayBuffer(data), '')
+      const gltf = await gltfLoader().parseAsync(arrayBuffer(data), '')
       return { format, root: gltf.scene, animations: gltf.animations, colored: false, zUpBaked: false }
     }
     case 'fbx': {
