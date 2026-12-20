@@ -4,7 +4,7 @@
 // page's footer.
 import { useEffect, useRef, useState } from 'react'
 import { IconRightUpOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
-import { Logo, REPO, SITES, type Site } from './common.tsx'
+import { Logo, REPO, SITES, siteUrl, type Site } from './common.tsx'
 import { HomeIcon } from './home-icons.tsx'
 import { mediaUrl, BANNER_ART, type PresetId } from './home.ts'
 import type { T } from './locales.ts'
@@ -59,15 +59,16 @@ export function useWelcome(container: React.RefObject<HTMLElement | null>) {
 }
 
 /**
- * What Meshy can do, one card each, with the ChatGPT app's own pictures on Meshy's CDN; each opens the
+ * What Meshy can do, one card each, with the ChatGPT app's own pictures on Meshy's CDN. Text / image
+ * to 3D starts a new session with its request in the message box (`onCreate`); the others open the
  * example in the Examples tab that shows it best.
  */
 const TRIES = [
-  { id: 'create', preset: 'photoFigurine', media: 'home-image-to-3d-cover-bbcf90d8860850ea' },
+  { id: 'create', media: 'home-image-to-3d-cover-bbcf90d8860850ea' },
   // Games: the game-props example's own cover, a set of medieval game assets (the user's pick), opening that example.
   { id: 'games', preset: 'gameProps', media: 'home-batch-models-cover-188be3680695da1f' },
   { id: 'print', preset: 'catLamp', media: 'lamp_header_1-3340552d870fb8a2' },
-] as const satisfies readonly { id: string; preset: PresetId; media: string }[]
+] as const satisfies readonly { id: string; preset?: PresetId; media: string }[]
 
 /** Meshy's main plugins for other apps, each on its own integrations page (checked to exist on both sites). */
 const TOOLS = [
@@ -93,7 +94,7 @@ function StarMark() {
   )
 }
 
-export function WelcomeDialog({ t, site, linkTo, version, signedIn, onDismiss, onSignIn, onExample, onShowcase, onStart }: {
+export function WelcomeDialog({ t, site, linkTo, version, signedIn, onDismiss, onSignIn, onCreate, onExample, onShowcase, onStart }: {
   t: T
   /** For the pictures, from the CDN near the user. */
   site: Site
@@ -106,6 +107,8 @@ export function WelcomeDialog({ t, site, linkTo, version, signedIn, onDismiss, o
   onDismiss(): void
   /** The page's own sign-in, the account and plugin settings. */
   onSignIn(): void
+  /** Text / image to 3D: a new session with `welcome.try.create.prompt` in its message box, for the user to send. */
+  onCreate(): void
   onExample(preset: PresetId): void
   onShowcase(): void
   /** "Start creating": the Examples tab. */
@@ -128,7 +131,6 @@ export function WelcomeDialog({ t, site, linkTo, version, signedIn, onDismiss, o
     run()
   }
   const signedOut = signedIn === false
-  const web = SITES[linkTo].web
   return (
     <dialog
       ref={dialog}
@@ -171,7 +173,7 @@ export function WelcomeDialog({ t, site, linkTo, version, signedIn, onDismiss, o
             </div>
             <div className="meshy-welcome-tries">
               {TRIES.map((item) => (
-                <button key={item.id} type="button" className="meshy-welcome-card" data-kind={item.id} onClick={then(() => onExample(item.preset))}>
+                <button key={item.id} type="button" className="meshy-welcome-card" data-kind={item.id} onClick={then('preset' in item ? () => onExample(item.preset) : onCreate)}>
                   <Media className="meshy-welcome-card-media" src={mediaUrl(site, item.media)} />
                   <span className="meshy-welcome-card-copy">
                     <strong>
@@ -185,20 +187,20 @@ export function WelcomeDialog({ t, site, linkTo, version, signedIn, onDismiss, o
             </div>
             <div className="meshy-welcome-row">
               <h3>{t('welcome.tools')}</h3>
-              <a className="meshy-welcome-more" href={web + ALL_TOOLS} target="_blank" rel="noreferrer">
+              <a className="meshy-welcome-more" href={siteUrl(linkTo, ALL_TOOLS)} target="_blank" rel="noreferrer">
                 {t('welcome.tools.seeAll')}
                 <HomeIcon name="arrowRight" size={15} />
               </a>
             </div>
             {/* One row of four: the icon and the name; what each one is shows on hover. */}
             <div className="meshy-welcome-tools">
-              <a href={web} target="_blank" rel="noreferrer" title={SITES[linkTo].host}>
+              <a href={siteUrl(linkTo)} target="_blank" rel="noreferrer" title={SITES[linkTo].host}>
                 <Logo size={28} />
                 <strong>{t('page.site')}</strong>
                 <IconRightUpOutlineRegular size={12} />
               </a>
               {TOOLS.map((tool) => (
-                <a key={tool.id} href={web + tool.path} target="_blank" rel="noreferrer" title={t(`welcome.tools.${tool.id}.detail`)}>
+                <a key={tool.id} href={siteUrl(linkTo, tool.path)} target="_blank" rel="noreferrer" title={t(`welcome.tools.${tool.id}.detail`)}>
                   <span className="meshy-welcome-tool-mark" data-dark={'dark' in tool || undefined}><img src={tool.icon} alt="" draggable={false} /></span>
                   <strong>{t(`welcome.tools.${tool.id}`)}</strong>
                   <IconRightUpOutlineRegular size={12} />

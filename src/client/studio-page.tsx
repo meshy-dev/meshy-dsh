@@ -10,7 +10,7 @@ import qrcode from 'qrcode-generator'
 import {
   api, authRevisionNow, CreditIcon, docsUrl, fetchModelBytes, getOpenBundle, getStartSession, loadViewer, Logo, MeshyGlyph,
   notifyAuthChanged, readPlugin, setSite, useAuthRevision, usePlugin, useSite,
-  PACKAGE, RELEASES, REPO, SITES,
+  PACKAGE, RELEASES, REPO, SITES, siteUrl, tagged,
   type PluginInfo, type Site,
 } from './common.tsx'
 import { linkSite, menuLinks, MENU_ITEMS } from './account-menu.ts'
@@ -398,7 +398,7 @@ export function MeshyPanel({ t, view, place }: { t: T; view?: 'page' | 'summary'
                   </Button>
                   <a
                     className={low ? 'meshy-link meshy-accent' : 'meshy-link'}
-                    href={`${SITES[shownSite].web}/pricing`}
+                    href={siteUrl(shownSite, '/pricing')}
                     target="_blank"
                     rel="noreferrer"
                   >
@@ -438,7 +438,7 @@ export function MeshyPanel({ t, view, place }: { t: T; view?: 'page' | 'summary'
 
           {flow && (
             <div className="meshy-card meshy-signin">
-              <img className="meshy-qr" src={qr(flow.verification_url)} alt="" />
+              <img className="meshy-qr" src={qr(tagged(flow.verification_url))} alt="" />
               <div className="meshy-copy">
                 <span className="meshy-name">{t('signIn.scan')}</span>
                 <span className="meshy-muted">{t('signIn.scanHint', { host: SITES[site].host })}</span>
@@ -460,7 +460,7 @@ export function MeshyPanel({ t, view, place }: { t: T; view?: 'page' | 'summary'
                   <TextShimmer active>{t('signIn.waiting')}</TextShimmer>
                 </span>
                 <div className="meshy-actions" style={{ justifyContent: 'flex-start' }}>
-                  <a className="meshy-link meshy-accent" href={flow.verification_url} target="_blank" rel="noreferrer">
+                  <a className="meshy-link meshy-accent" href={tagged(flow.verification_url)} target="_blank" rel="noreferrer">
                     {t('signIn.open')}
                     <IconRightUpOutlineRegular size={12} />
                   </a>
@@ -722,7 +722,7 @@ function PageHeader({ t, tab, onTab, onAccount, onSignOut, status, linkTo, plugi
   } else if (status.cli && auth?.authenticated) {
     account = (
       <>
-        <a className="meshy-bar-credits" href={`${SITES[linkTo].web}/pricing`} target="_blank" rel="noreferrer" title={t('credits.get')}>
+        <a className="meshy-bar-credits" href={siteUrl(linkTo, '/pricing')} target="_blank" rel="noreferrer" title={t('credits.get')}>
           <CreditIcon />
           <span className="meshy-credit-num">{auth.balance === null ? '—' : auth.balance.toLocaleString()}</span>
           <span className="meshy-credit-plus"><HomeIcon name="plus" size={16} /></span>
@@ -1872,7 +1872,7 @@ export function MeshyPage({ t }: { t: T }) {
             {t('page.docs')}
             <IconRightUpOutlineRegular size={12} />
           </a>
-          <a className="meshy-textlink" href={SITES[linkTo].web} target="_blank" rel="noreferrer">
+          <a className="meshy-textlink" href={siteUrl(linkTo)} target="_blank" rel="noreferrer">
             {t('page.site')}
             <IconRightUpOutlineRegular size={12} />
           </a>
@@ -1911,6 +1911,7 @@ export function MeshyPage({ t }: { t: T }) {
           signedIn={signedIn}
           onDismiss={welcome.dismiss}
           onSignIn={() => setSettings(true)}
+          onCreate={() => { void run({ request: () => t('welcome.try.create.prompt') }) }}
           onExample={(id) => openTab('examples', id)}
           onShowcase={() => openTab('showcase')}
           onStart={() => openTab('examples')}
