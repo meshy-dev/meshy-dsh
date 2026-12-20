@@ -140,7 +140,7 @@ test("compose: guides the meshy tool and the skills' cost rule, adapts only to i
   const lowPoly = base.split("\n").find((line) => line.startsWith("- Low-poly model"));
   assert.ok(lowPoly, "the prompt has the low-poly rule");
   assert.match(lowPoly, /takes precedence over the skills and over the CLI's descriptions of `ai_model`, `target_polycount`, `topology` and `model_type`, which still describe Meshy T2\.5 here/);
-  assert.match(lowPoly, /for a game asset, many props for a game scene, a low-poly or game-ready model, or a face-count budget, image-to-3d and text-to-3d take `--ai-model meshy-smart-topology-latest`/);
+  assert.match(lowPoly, /for a game asset, many props for a game scene, a low-poly or game-ready model, or a face-count budget, image-to-3d and text-to-3d take `--ai-model meshy-smart-topology-latest`, the smart topology model Meshy picks \(Meshy T3 Preview today\)/);
   assert.match(lowPoly, /A game character to rig and animate stays on `meshy-t2\.5`, as the skills say \(a Meshy T3 Preview quad mesh rigs without finger bones\)/);
   assert.match(lowPoly, /Otherwise name `meshy-t2\.5` or `meshy-t2` only when the user asks for that model/);
   // Triangles wherever the quads would not do: Meshy N1, and a budget the skills count in triangles.
