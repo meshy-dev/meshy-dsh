@@ -716,14 +716,18 @@ test('showcase textures: a picture this browser cannot bring down is drawn full 
     return { name: `${pic.name}@${w}`, width: w, height: h, close() { closed.push(`${pic.name}@${w}`) } }
   }
   const one = model()
+  const fullNormal = one.textures[1].source.data
   const kept = await capTextures(one, 2048, resize)
   assert.deepEqual(kept.map((p) => p.name).sort(), ['base@2048', 'normal', 'small'], 'the one that could not be brought down stays full size')
   assert.deepEqual(closed, ['base'], 'only a picture that was replaced is closed')
+  assert.equal(one.textures[1].source.data, fullNormal, 'its texture keeps the very same picture')
   assert.equal(one.textures[1].source.needsUpdate, false)
   // No createImageBitmap at all (as here, in Node): every picture stays as it came, and the model still opens.
   closed.length = 0
   const bare = model()
+  const before = bare.textures.map((tx) => tx.source.data)
   assert.deepEqual((await capTextures(bare, 2048)).map((p) => p.name).sort(), ['base', 'normal', 'small'])
+  assert.ok(bare.textures.every((tx, i) => tx.source.data === before[i] && !tx.source.needsUpdate), 'every texture keeps its picture')
   assert.deepEqual(closed, [])
   assert.deepEqual(picturesOf(model()).map((p) => p.name).sort(), ['base', 'normal', 'small'])
 })

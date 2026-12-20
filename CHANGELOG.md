@@ -18,8 +18,9 @@
   several models (the old woman's four moods) still downloads their files one at a time while it
   is open, the shown one first, but keeps them as files and prepares only the one shown: a switch
   lets the drawn model go before the next is prepared, which takes a second or two. Its 8K and 4K
-  textures are brought down to 2048 before they are drawn; the Studio and My assets still draw a
-  model's textures at full size. With the four moods open in DeepSeek Harness, the browser took
+  textures are brought down to 2048 before they are drawn (a browser that cannot resize a picture
+  draws it full size, as before); the Studio and My assets still draw a model's textures at full
+  size. With the four moods open in DeepSeek Harness, the browser took
   about 2.2 GB after switching between them three times, and 10 seconds after the work closed it
   was back to what it took before it opened. Before, all of a work's models were prepared and held
   at once at full texture size, so a switch was instant but the four moods took about 6.3 GB.
