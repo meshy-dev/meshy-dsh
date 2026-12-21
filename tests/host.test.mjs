@@ -1,12 +1,12 @@
 // The host half, run against a fake Meshy CLI 1.x (MESHY_DSH_CLI): fixed arguments, validated input,
-// session env and its renewal, the device-code sign-in, the three tools, all 11 /api/meshy.* routes
+// session env and its renewal, the device-code sign-in, the three tools, all 13 /api/meshy.* routes
 // (including SSE filtering, env.hdr and the composer's image input), Cordis service registration,
 // and adaptive compose prompt. No network, no real CLI.
 import test from "node:test";
 import childProcess from "node:child_process";
 import { syncBuiltinESMExports } from "node:module";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SCHEMA } from "./fixtures/schema.mjs";
@@ -116,7 +116,8 @@ else if (args.startsWith("balance get") && fs.existsSync(${JSON.stringify(join(d
   fs.rmSync(${JSON.stringify(join(dir, "expires-at"))}, { force: true });
   out({ ok: true, command: "balance.get", result: { balance: 1085, monthly_credits: 1000, permanent_credits: 85, monthly_resets_at: null } });
 }
-else if (args.startsWith("balance get")) out({ ok: true, command: "balance.get", result: { balance: apiKey ? 5 : 1085, monthly_credits: 1000, permanent_credits: 85, monthly_resets_at: null } });
+// A plan in balance-plan is what the API sends a browser sign-in once it says plans.
+else if (args.startsWith("balance get")) out({ ok: true, command: "balance.get", result: { balance: apiKey ? 5 : 1085, monthly_credits: 1000, permanent_credits: 85, monthly_resets_at: null, ...(fs.existsSync(${JSON.stringify(join(dir, "balance-plan"))}) ? JSON.parse(fs.readFileSync(${JSON.stringify(join(dir, "balance-plan"))}, "utf8")) : {}) } });
 else if (argv[0] === "auth" && argv[1] === "login") {
   const site = argv.includes("cn") ? "cn" : "ai";
   process.stderr.write("To sign in, open https://www.meshy." + site + "/device and enter the code ABCD-1234\\n  (or open https://www.meshy." + site + "/device?user_code=ABCD-1234)\\nWaiting for the approval (the code expires in 9m0s)...\\n");
@@ -209,9 +210,10 @@ const post = (body) => new Request("http://host/api/x", { method: "POST", body: 
 // The fake CLI writes the log on its first call: before that there are no calls.
 const calls = () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
 const ran = (args) => calls().some((c) => c.args === args);
+const withoutError = ({ error: _e, ...rest }) => rest;
 const execution = { agent: { session: { header: { id: "s1", cwd: ws } } } };
 
-test("host: apply registers session refresh, meshy service, shellEnv, 3 tools, systemPrompt, and 12 routes", () => {
+test("host: apply registers session refresh, meshy service, shellEnv, 3 tools, systemPrompt, and 13 routes", () => {
   const routes = [];
   const pending = [];
   const effects = [];
@@ -248,6 +250,7 @@ test("host: apply registers session refresh, meshy service, shellEnv, 3 tools, s
     "GET /api/meshy.tasks",
     "GET /api/meshy.library",
     "GET /api/meshy.model",
+    "GET /api/meshy.access",
     "GET /api/meshy.film",
     "POST /api/meshy.input",
     "GET /api/meshy.events",
@@ -1005,7 +1008,7 @@ test("host: the routes serve this chat's tasks, the library, local models, image
   ac.abort();
 });
 
-test("host: restricted models keep their thumbnails but cannot be opened by task, variant or saved path", async () => {
+test("host: while the plan is unknown, restricted models keep their thumbnails but cannot be opened by task, variant or saved path, and no plan is named", async () => {
   const ws5 = join(dir, "workspace-free");
   const ops = join(ws5, ".meshy", "sessions", "sess-free", "operations");
   mkdirSync(ops, { recursive: true });
@@ -1034,13 +1037,13 @@ test("host: restricted models keep their thumbnails but cannot be opened by task
   try {
     const saved = await route("/api/meshy.model")(new Request(`http://host/api/meshy.model?session=sess-free&file=${encodeURIComponent(model.localFile)}`));
     assert.equal(saved.status, 403);
-    assert.equal((await saved.json()).code, "links_withheld");
-    for (const query of ["resource=rig&task=0190freerig0001", "resource=rig&task=0190freerig0001&variant=walking", "resource=image-to-3d&task=0190freemodel01"]) {
+    assert.deepEqual(withoutError(await saved.json()), { code: "links_withheld", taskId: "0190freemodel01", plan: null, unmetered: null });
+    for (const [query, taskId] of [["resource=rig&task=0190freerig0001", "0190freerig0001"], ["resource=rig&task=0190freerig0001&variant=walking", "0190freerig0001"], ["resource=image-to-3d&task=0190freemodel01", "0190freemodel01"]]) {
       const res = await route("/api/meshy.model")(new Request(`http://host/api/meshy.model?${query}`));
       assert.equal(res.status, 403, query);
       const body = await res.json();
-      assert.equal(body.code, "links_withheld", query);
-      assert.match(body.error, /upgrade/, query);
+      assert.deepEqual(withoutError(body), { code: "links_withheld", taskId, plan: null, unmetered: null }, query);
+      assert.doesNotMatch(body.error, /plan|upgrade/i, query);
     }
   } finally {
     globalThis.fetch = realFetch;
@@ -1050,20 +1053,196 @@ test("host: restricted models keep their thumbnails but cannot be opened by task
   assert.ok(!calls().some((c) => /(^| )(download|-o)( |$)/.test(c.args ?? "")));
 });
 
-test("host: returning from pricing rechecks task access without requesting any files", async () => {
-  const id = "0190freeupgrade";
-  const calls = [];
+// A host whose CLI reads tasks sent without file links (`<id>` a model, an id with "-rig" a rig),
+// answers `balance get` with `plan` (or what it returns) and `download` with `download(args)`,
+// saving the file named by -o when that succeeds. Its chat `name` saved a copy of the model; its
+// cache and the CLI calls it saw are its own.
+function planHost(name, { plan = {}, download = () => ({ ok: true, result: {} }), links = () => ({}), now } = {}) {
+  const ws = join(dir, `workspace-${name}`);
+  const ops = join(ws, ".meshy", "sessions", name, "operations");
+  mkdirSync(ops, { recursive: true });
+  mkdirSync(join(ws, "meshy_output"), { recursive: true });
+  const task = `0190-${name}-model`;
+  const rig = `0190-${name}-rig`;
+  writeFileSync(join(ops, "op-model.json"), JSON.stringify({
+    schema_version: 1, operation_id: `op-${name}`, resource: "image-to-3d.create", state: "accepted", task_id: task, started_at: new Date(Date.now() - 60_000).toISOString(),
+  }));
+  writeFileSync(join(ws, "meshy_output", `${task}.glb`), Buffer.from("glTF-saved-copy"));
+  const cache = join(dir, `cache-${name}`);
+  const cli = [];
+  const runtime = createHostRuntime({ sessions: new Map([[name, { header: { id: name, cwd: ws, createdAt: 0 } }]]) }, {
+    modelCache: cache,
+    ...(now ? { now } : {}),
+    cliImpl: async (args, opts) => {
+      cli.push({ args, workspace: opts?.workspace ?? null });
+      if (args[0] === "balance") return { ok: true, result: { balance: 100, ...(typeof plan === "function" ? plan() : plan) } };
+      if (args[0] === "tasks") {
+        const id = args[2];
+        return { ok: true, result: { task: id.includes("-rig")
+          ? { id, type: "rig", status: "SUCCEEDED", output: { rigged_character_glb_url: null, basic_animations: { walking_glb_url: null, running_glb_url: null } } }
+          : { id, type: "image-to-3d", status: "SUCCEEDED", output: { model_urls: links(), thumbnail_url: "https://assets.meshy.ai/free.png" } } } };
+      }
+      if (args[0] === "download") {
+        const out = await download(args);
+        if (out.ok) writeFileSync(args[args.indexOf("-o") + 1], `glTF-${args.includes("--asset") ? args[args.indexOf("--asset") + 1] : "model"}`);
+        return out;
+      }
+      return { ok: false, error: { message: `unexpected ${args.join(" ")}` } };
+    },
+  });
+  const route = (path) => runtime.routes.find(([p]) => p === path)[2];
+  return {
+    task, rig, cache, cli,
+    open: (query) => route("/api/meshy.model")(new Request(`http://host/api/meshy.model?${query}`)),
+    access: (query = "") => route("/api/meshy.access")(new Request(`http://host/api/meshy.access${query}`)),
+    count: (verb) => cli.filter((c) => c.args[0] === verb).length,
+    saved: `session=${name}&file=meshy_output/${task}.glb`,
+  };
+}
+
+test("host: on a plan whose downloads are not counted, a model sent without links is downloaded once, kept, and opened by task, clip and saved copy", async () => {
+  await signedIn();
+  const host = planHost("unmetered", { plan: { plan: "pro", downloads_unmetered: true } });
+  // Two previews at once share one download.
+  const both = await Promise.all([host.open(`resource=image-to-3d&task=${host.task}`), host.open(`resource=image-to-3d&task=${host.task}`)]);
+  for (const res of both) {
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get("content-type"), "model/gltf-binary");
+    assert.equal(await res.text(), "glTF-model");
+  }
+  // The next preview is the kept file.
+  const again = await host.open(`resource=image-to-3d&task=${host.task}`);
+  assert.equal(again.status, 200);
+  assert.equal(await again.text(), "glTF-model");
+  assert.equal(host.count("download"), 1);
+  const [{ args, workspace }] = host.cli.filter((c) => c.args[0] === "download");
+  assert.deepEqual(args, ["download", host.task, "-o", join(workspace, `${host.task}.glb`)]);
+  assert.ok(workspace.startsWith(join(host.cache, ".part-")), "saved in a directory of its own, then moved into the cache");
+
+  // A rig's clip is asked for by its key.
+  const walking = await host.open(`resource=rig&task=${host.rig}&variant=walking`);
+  assert.equal(walking.status, 200);
+  assert.equal(await walking.text(), "glTF-basic_animations.walking_glb_url");
+  const clip = host.cli.filter((c) => c.args[0] === "download")[1];
+  assert.deepEqual(clip.args, ["download", host.rig, "-o", join(clip.workspace, `${host.rig}.walking.glb`), "--asset", "basic_animations.walking_glb_url"]);
+  // A name that is no variant is never passed on.
+  assert.equal((await host.open(`resource=rig&task=${host.rig}&variant=..%2Fx`)).status, 404);
+
+  // The saved copy opens as it is.
+  const saved = await host.open(host.saved);
+  assert.equal(saved.status, 200);
+  assert.equal(await saved.text(), "glTF-saved-copy");
+
+  // One plan read served all of it, and only whole files are kept.
+  assert.equal(host.count("balance"), 1);
+  assert.equal(host.count("download"), 2);
+  assert.deepEqual(readdirSync(host.cache).sort(), [`${host.task}.glb`, `${host.rig}.walking.glb`]);
+});
+
+test("host: the cache keeps the newest 40 models and removes what a stopped download left a day ago", async () => {
+  await signedIn();
+  const host = planHost("cache-limit", { plan: { plan: "pro", downloads_unmetered: true } });
+  mkdirSync(join(host.cache, ".part-left"), { recursive: true });
+  utimesSync(join(host.cache, ".part-left"), new Date(Date.now() - 25 * 3600_000), new Date(Date.now() - 25 * 3600_000));
+  const ids = Array.from({ length: 41 }, (_, i) => `0190-cache-${String(i).padStart(2, "0")}`);
+  for (const id of ids) assert.equal((await host.open(`resource=image-to-3d&task=${id}`)).status, 200, id);
+  const left = () => readdirSync(host.cache).sort();
+  for (let i = 0; i < 100 && (left().length > 40 || left().includes(".part-left")); i++) await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(left(), ids.slice(1).map((id) => `${id}.glb`));
+});
+
+test("host: on a counted plan (free, starter) or an unknown one, a model sent without links is refused with that plan and nothing is downloaded", async () => {
+  await signedIn();
+  for (const [name, balance, plan, unmetered] of [
+    ["metered-free", { plan: "free", downloads_unmetered: false }, "free", false],
+    ["metered-starter", { plan: "Starter", downloads_unmetered: false }, "starter", false],
+    // An API key, a Meshy API that does not send plans yet, or a plan it could not read.
+    ["plan-unknown", {}, null, null],
+  ]) {
+    const host = planHost(name, { plan: balance });
+    for (const [query, taskId] of [[`resource=image-to-3d&task=${host.task}`, host.task], [`resource=rig&task=${host.rig}&variant=walking`, host.rig], [host.saved, host.task]]) {
+      const res = await host.open(query);
+      assert.equal(res.status, 403, `${name} ${query}`);
+      const body = await res.json();
+      assert.deepEqual(withoutError(body), { code: "links_withheld", taskId, plan, unmetered }, `${name} ${query}`);
+      if (unmetered === null) assert.doesNotMatch(body.error, /plan|upgrade/i);
+    }
+    assert.equal(host.count("download"), 0, name);
+    assert.equal(host.count("balance"), 1, name);
+    assert.ok(!existsSync(host.cache), name);
+  }
+});
+
+test("host: a download refused for the plan reads the plan again and is not tried again while it is kept; refused for the sign-in it asks for a new one; any other failure is plain", async () => {
+  await signedIn();
+  const credit = { ok: false, error: { code: "credit", message: "The account's plan does not download this file.", details: { code: "plan_upgrade_required" } } };
+  const open = async (host) => {
+    const res = await host.open(`resource=image-to-3d&task=${host.task}`);
+    return [res.status, withoutError(await res.json())];
+  };
+
+  // The plan kept said downloads are not counted, and the plan read again says otherwise.
+  let balance = { plan: "pro", downloads_unmetered: true };
+  const lapsed = planHost("refused-lapsed", { plan: () => balance, download: () => { balance = { plan: "starter", downloads_unmetered: false }; return credit; } });
+  assert.deepEqual(await open(lapsed), [403, { code: "links_withheld", taskId: lapsed.task, plan: "starter", unmetered: false }]);
+  assert.deepEqual(await open(lapsed), [403, { code: "links_withheld", taskId: lapsed.task, plan: "starter", unmetered: false }]);
+  assert.deepEqual([lapsed.count("balance"), lapsed.count("download")], [2, 1]);
+
+  // The plan read again still says so: no plan is named, and no download is tried while it is kept.
+  let clock = 1_800_000_000_000;
+  const stale = planHost("refused-stale", { plan: { plan: "pro", downloads_unmetered: true }, download: () => credit, now: () => clock });
+  const refused = [403, { code: "links_withheld", taskId: stale.task, plan: null, unmetered: false }];
+  assert.deepEqual(await open(stale), refused);
+  assert.deepEqual(await open(stale), refused);
+  const check = await stale.open(`resource=image-to-3d&task=${stale.task}&access=1`);
+  assert.deepEqual(await check.json(), { available: false, plan: null, unmetered: false });
+  assert.deepEqual([stale.count("balance"), stale.count("download")], [3, 1]);
+  clock += 5 * 60_000;
+  assert.deepEqual(await open(stale), refused);
+  assert.equal(stale.count("download"), 2);
+
+  // The sign-in may not download files: sign in again.
+  const auth = planHost("refused-auth", { plan: { plan: "pro", downloads_unmetered: true }, download: () => ({ ok: false, error: { code: "auth", message: "The login the task was read with may not download files; sign in again." } }) });
+  assert.deepEqual(await open(auth), [403, { code: "download_auth", taskId: auth.task }]);
+
+  // Anything else is a failure to try again.
+  const network = planHost("refused-network", { plan: { plan: "pro", downloads_unmetered: true }, download: () => ({ ok: false, error: { code: "network", message: "the file host could not be reached" } }) });
+  assert.deepEqual(await open(network), [502, {}]);
+  const res = await network.open(`resource=image-to-3d&task=${network.task}`);
+  assert.equal((await res.json()).error, "the file host could not be reached");
+  assert.equal(network.count("download"), 2);
+
+  for (const host of [lapsed, stale, auth, network]) assert.deepEqual(readdirSync(host.cache), [], "nothing is kept of a failed download");
+});
+
+test("host: returning from pricing reads the task and the plan anew; the access route answers the kept plan, a fresh one when asked, and the one a status read saw", async () => {
+  await signedIn();
   let links = {};
-  const runtime = createHostRuntime({}, { cliImpl: async (args) => {
-    calls.push(args);
-    return { ok: true, result: { task: { id, type: "image-to-3d", status: "SUCCEEDED", output: { model_urls: links } } } };
-  } });
-  const handle = runtime.routes.find(([p]) => p === "/api/meshy.model")[2];
-  const check = async () => (await handle(new Request(`http://host/api/meshy.model?task=${id}&resource=image-to-3d&access=1`))).json();
-  assert.deepEqual(await check(), { available: false });
+  let balance = { plan: "free", downloads_unmetered: false };
+  const host = planHost("access", { plan: () => balance, links: () => links });
+  const check = async () => (await host.open(`resource=image-to-3d&task=${host.task}&access=1`)).json();
+  assert.deepEqual(await check(), { available: false, plan: "free", unmetered: false });
+  balance = { plan: "pro", downloads_unmetered: true };
+  assert.deepEqual(await check(), { available: true, plan: "pro", unmetered: true });
   links = { glb: "https://assets.meshy.ai/model.glb" };
-  assert.deepEqual(await check(), { available: true });
-  assert.deepEqual(calls, [["tasks", "get", id], ["tasks", "get", id]]);
+  assert.deepEqual(await check(), { available: true, plan: "pro", unmetered: true });
+  assert.deepEqual([host.count("tasks"), host.count("balance"), host.count("download")], [3, 3, 0]);
+
+  balance = { plan: "free", downloads_unmetered: false };
+  assert.deepEqual(await (await host.access()).json(), { plan: "pro", unmetered: true });
+  assert.equal(host.count("balance"), 3);
+  assert.deepEqual(await (await host.access("?fresh=1")).json(), { plan: "free", unmetered: false });
+  assert.equal(host.count("balance"), 4);
+
+  // The status page's balance read is kept as the plan, so the next ask reads nothing.
+  writeFileSync(join(dir, "balance-plan"), JSON.stringify({ plan: "max", downloads_unmetered: true }));
+  try {
+    await status();
+    assert.deepEqual(await (await host.access()).json(), { plan: "max", unmetered: true });
+    assert.equal(host.count("balance"), 4);
+  } finally {
+    rmSync(join(dir, "balance-plan"), { force: true });
+  }
 });
 
 test("host: rows that cannot be read or never finished are stale, and a 404 is not read again", async () => {
