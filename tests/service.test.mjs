@@ -135,17 +135,19 @@ test("compose: guides the meshy tool and the skills' cost rule, adapts only to i
     for (const skill of skills) assert.ok(existsSync(new URL(`../skills/${skill}/${file}`, import.meta.url)), `${skill}/${file}`);
   }
   // The low-poly model is the model Meshy picks, over the skills' and the CLI's Meshy T2.5, but for
-  // a character to rig; a face-count budget takes the triangles Meshy T3 Preview makes on request,
-  // and the estimate is T3 Preview's.
+  // a character to rig; Meshy N1 is paired with the triangles Meshy T3 Preview makes on request, the
+  // pairing the price list prices, and the estimate is T3 Preview's.
   const lowPoly = base.split("\n").find((line) => line.startsWith("- Low-poly model"));
   assert.ok(lowPoly, "the prompt has the low-poly rule");
   assert.match(lowPoly, /takes precedence over the skills and over the CLI's descriptions of `ai_model`, `target_polycount`, `topology` and `model_type`, which still describe Meshy T2\.5 here/);
   assert.match(lowPoly, /for a game asset, many props for a game scene, a low-poly or game-ready model, or a face-count budget, image-to-3d and text-to-3d take `--ai-model meshy-smart-topology-latest`, the smart topology model Meshy picks \(Meshy T3 Preview today\)/);
   assert.match(lowPoly, /A game character to rig and animate stays on `meshy-t2\.5`, as the skills say \(a Meshy T3 Preview quad mesh rigs without finger bones\)/);
   assert.match(lowPoly, /Otherwise name `meshy-t2\.5` or `meshy-t2` only when the user asks for that model/);
-  // Triangles for a budget, which the skills count in triangles. Meshy N1 textures Meshy T3
-  // Preview's own quads, so the rule asks for none with it.
-  assert.match(lowPoly, /Meshy T3 Preview makes quads by default; add `--topology triangle` for a face-count budget, which the skills measure in triangles\./);
+  // Meshy N1 can paint Meshy T3 Preview's quads, but the price list prices that pair only as
+  // triangles, so the skills' recipe pairs `--texture-model meshy-n1` with `--topology triangle`;
+  // a face-count budget, which the skills count in triangles, takes `--topology triangle` too.
+  assert.match(lowPoly, /Meshy T3 Preview makes quads by default, which Meshy N1 also paints, but the price list prices Meshy N1 on it only as triangles: pair `--texture-model meshy-n1` with `--topology triangle`, the skills' recipe for these jobs, so the create matches the pairing it is estimated from\./);
+  assert.match(lowPoly, /A face-count budget also takes `--topology triangle`, which the skills measure in triangles\./);
   assert.match(lowPoly, /100 to 30,000 triangles \(default 15,000\), or 100 to 15,000 quads \(default 7,500\)/);
   // The skills' remesh for another face count or an LOD is refused on such a task's ID, not on its file.
   assert.match(lowPoly, /Remesh refuses a Meshy T3 Preview task by its ID: for another face count or an LOD of one, save a GLB of it and remesh that file with `--model-url`/);
