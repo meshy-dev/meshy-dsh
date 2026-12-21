@@ -116,8 +116,12 @@ else if (args.startsWith("balance get") && fs.existsSync(${JSON.stringify(join(d
   fs.rmSync(${JSON.stringify(join(dir, "expires-at"))}, { force: true });
   out({ ok: true, command: "balance.get", result: { balance: 1085, monthly_credits: 1000, permanent_credits: 85, monthly_resets_at: null } });
 }
-// A plan in balance-plan is what the API sends a browser sign-in once it says plans.
-else if (args.startsWith("balance get")) out({ ok: true, command: "balance.get", result: { balance: apiKey ? 5 : 1085, monthly_credits: 1000, permanent_credits: 85, monthly_resets_at: null, ...(fs.existsSync(${JSON.stringify(join(dir, "balance-plan"))}) ? JSON.parse(fs.readFileSync(${JSON.stringify(join(dir, "balance-plan"))}, "utf8")) : {}) } });
+else if (args.startsWith("balance get")) out({ ok: true, command: "balance.get", result: { balance: apiKey ? 5 : 1085, monthly_credits: 1000, permanent_credits: 85, monthly_resets_at: null } });
+// Meshy's account endpoint, which says the plan, is not there yet.
+else if (args.startsWith("api GET /v2/me")) {
+  out({ ok: false, command: "api", result: null, error: { code: "not_found", http_status: 404, message: "GET /v2/me returned 404: Not Found" } });
+  process.exitCode = 5;
+}
 else if (argv[0] === "auth" && argv[1] === "login") {
   const site = argv.includes("cn") ? "cn" : "ai";
   process.stderr.write("To sign in, open https://www.meshy." + site + "/device and enter the code ABCD-1234\\n  (or open https://www.meshy." + site + "/device?user_code=ABCD-1234)\\nWaiting for the approval (the code expires in 9m0s)...\\n");
@@ -1054,10 +1058,10 @@ test("host: while the plan is unknown, restricted models keep their thumbnails b
 });
 
 // A host whose CLI reads tasks sent without file links (`<id>` a model, an id with "-rig" a rig),
-// answers `balance get` with `plan` (or what it returns) and `download` with `download(args)`,
+// answers `api GET /v2/me` with `plan` (or what it returns) and `download` with `download(args)`,
 // saving the file named by -o when that succeeds. Its chat `name` saved a copy of the model; its
 // cache and the CLI calls it saw are its own.
-function planHost(name, { plan = {}, download = () => ({ ok: true, result: {} }), links = () => ({}), now } = {}) {
+function planHost(name, { plan = null, download = () => ({ ok: true, result: {} }), links = () => ({}), now } = {}) {
   const ws = join(dir, `workspace-${name}`);
   const ops = join(ws, ".meshy", "sessions", name, "operations");
   mkdirSync(ops, { recursive: true });
@@ -1075,7 +1079,13 @@ function planHost(name, { plan = {}, download = () => ({ ok: true, result: {} })
     ...(now ? { now } : {}),
     cliImpl: async (args, opts) => {
       cli.push({ args, workspace: opts?.workspace ?? null });
-      if (args[0] === "balance") return { ok: true, result: { balance: 100, ...(typeof plan === "function" ? plan() : plan) } };
+      if (args[0] === "api" && args[2] === "/v2/me") {
+        // The body `GET /v2/me` replies with; null is a Meshy API without it yet, "network" a read that failed.
+        const body = typeof plan === "function" ? plan() : plan;
+        if (body === null) return { ok: false, error: { code: "not_found", http_status: 404, message: "GET /v2/me returned 404: Not Found" } };
+        if (body === "network") return { ok: false, error: { code: "network", message: "the API could not be reached" } };
+        return { ok: true, result: { http_status: 200, method: "GET", path: "/v2/me", body } };
+      }
       if (args[0] === "tasks") {
         const id = args[2];
         return { ok: true, result: { task: id.includes("-rig")
@@ -1134,7 +1144,7 @@ test("host: on a plan whose downloads are not counted, a model sent without link
   assert.equal(await saved.text(), "glTF-saved-copy");
 
   // One plan read served all of it, and only whole files are kept.
-  assert.equal(host.count("balance"), 1);
+  assert.equal(host.count("api"), 1);
   assert.equal(host.count("download"), 2);
   assert.deepEqual(readdirSync(host.cache).sort(), [`${host.task}.glb`, `${host.rig}.walking.glb`]);
 });
@@ -1153,13 +1163,17 @@ test("host: the cache keeps the newest 40 models and removes what a stopped down
 
 test("host: on a counted plan (free, starter) or an unknown one, a model sent without links is refused with that plan and nothing is downloaded", async () => {
   await signedIn();
-  for (const [name, balance, plan, unmetered] of [
-    ["metered-free", { plan: "free", downloads_unmetered: false }, "free", false],
-    ["metered-starter", { plan: "Starter", downloads_unmetered: false }, "starter", false],
-    // An API key, a Meshy API that does not send plans yet, or a plan it could not read.
-    ["plan-unknown", {}, null, null],
+  for (const [name, me, plan, unmetered, reads] of [
+    ["metered-free", { plan: "free", downloads_unmetered: false }, "free", false, 1],
+    ["metered-starter", { plan: "Starter", downloads_unmetered: false }, "starter", false, 1],
+    // A Meshy API without the account endpoint yet: kept as unknown, not asked again on each preview.
+    ["plan-missing", null, null, null, 1],
+    // A reply that does not say the plan.
+    ["plan-unnamed", {}, null, null, 1],
+    // A read that failed is unknown too, and not kept.
+    ["plan-failed", "network", null, null, 3],
   ]) {
-    const host = planHost(name, { plan: balance });
+    const host = planHost(name, { plan: me });
     for (const [query, taskId] of [[`resource=image-to-3d&task=${host.task}`, host.task], [`resource=rig&task=${host.rig}&variant=walking`, host.rig], [host.saved, host.task]]) {
       const res = await host.open(query);
       assert.equal(res.status, 403, `${name} ${query}`);
@@ -1168,7 +1182,7 @@ test("host: on a counted plan (free, starter) or an unknown one, a model sent wi
       if (unmetered === null) assert.doesNotMatch(body.error, /plan|upgrade/i);
     }
     assert.equal(host.count("download"), 0, name);
-    assert.equal(host.count("balance"), 1, name);
+    assert.equal(host.count("api"), reads, name);
     assert.ok(!existsSync(host.cache), name);
   }
 });
@@ -1182,19 +1196,19 @@ test("host: a download refused for the plan reads the plan again and is not trie
   };
 
   // The plan kept said downloads are not counted, and the plan read again says otherwise.
-  let balance = { plan: "pro", downloads_unmetered: true };
+  let me = { plan: "pro", downloads_unmetered: true };
   let lapse = true;
-  const lapsed = planHost("refused-lapsed", { plan: () => balance, download: () => {
+  const lapsed = planHost("refused-lapsed", { plan: () => me, download: () => {
     if (!lapse) return { ok: true, result: {} };
     lapse = false;
-    balance = { plan: "starter", downloads_unmetered: false };
+    me = { plan: "starter", downloads_unmetered: false };
     return credit;
   } });
   assert.deepEqual(await open(lapsed), [403, { code: "links_withheld", taskId: lapsed.task, plan: "starter", unmetered: false }]);
   assert.deepEqual(await open(lapsed), [403, { code: "links_withheld", taskId: lapsed.task, plan: "starter", unmetered: false }]);
-  assert.deepEqual([lapsed.count("balance"), lapsed.count("download")], [2, 1]);
+  assert.deepEqual([lapsed.count("api"), lapsed.count("download")], [2, 1]);
   // An upgrade right after is not held off: the recheck reads the plan anew, and the preview downloads.
-  balance = { plan: "pro", downloads_unmetered: true };
+  me = { plan: "pro", downloads_unmetered: true };
   const back = await lapsed.open(`resource=image-to-3d&task=${lapsed.task}&access=1`);
   assert.deepEqual(await back.json(), { available: true, plan: "pro", unmetered: true });
   const upgraded = await lapsed.open(`resource=image-to-3d&task=${lapsed.task}`);
@@ -1210,7 +1224,7 @@ test("host: a download refused for the plan reads the plan again and is not trie
   assert.deepEqual(await open(stale), refused);
   const check = await stale.open(`resource=image-to-3d&task=${stale.task}&access=1`);
   assert.deepEqual(await check.json(), { available: false, plan: null, unmetered: false });
-  assert.deepEqual([stale.count("balance"), stale.count("download")], [3, 1]);
+  assert.deepEqual([stale.count("api"), stale.count("download")], [3, 1]);
   clock += 5 * 60_000;
   assert.deepEqual(await open(stale), refused);
   assert.equal(stale.count("download"), 2);
@@ -1229,34 +1243,37 @@ test("host: a download refused for the plan reads the plan again and is not trie
   for (const host of [lapsed, stale, auth, network]) assert.deepEqual(readdirSync(host.cache), [], "nothing is kept of a failed download");
 });
 
-test("host: returning from pricing reads the task and the plan anew; the access route answers the kept plan, a fresh one when asked, and the one a status read saw", async () => {
+test("host: returning from pricing reads the task and the plan anew; the access route answers the kept plan, and a fresh one when asked", async () => {
   await signedIn();
   let links = {};
-  let balance = { plan: "free", downloads_unmetered: false };
-  const host = planHost("access", { plan: () => balance, links: () => links });
+  let me = null;
+  let clock = 1_800_000_000_000;
+  const host = planHost("access", { plan: () => me, links: () => links, now: () => clock });
   const check = async () => (await host.open(`resource=image-to-3d&task=${host.task}&access=1`)).json();
+  // Without the account endpoint (404) the plan is unknown, kept for hours rather than asked for again.
+  const unknown = { plan: null, unmetered: null };
+  assert.deepEqual(await (await host.access()).json(), unknown);
+  clock += 2 * 3600_000;
+  assert.deepEqual(await (await host.access()).json(), unknown);
+  assert.equal(host.count("api"), 1);
+  clock += 2 * 3600_000;
+  assert.deepEqual(await (await host.access()).json(), unknown);
+  assert.equal(host.count("api"), 2);
+
+  // The recheck asks anew, an unknown plan kept or not.
+  me = { plan: "free", downloads_unmetered: false };
   assert.deepEqual(await check(), { available: false, plan: "free", unmetered: false });
-  balance = { plan: "pro", downloads_unmetered: true };
+  me = { plan: "pro", downloads_unmetered: true };
   assert.deepEqual(await check(), { available: true, plan: "pro", unmetered: true });
   links = { glb: "https://assets.meshy.ai/model.glb" };
   assert.deepEqual(await check(), { available: true, plan: "pro", unmetered: true });
-  assert.deepEqual([host.count("tasks"), host.count("balance"), host.count("download")], [3, 3, 0]);
+  assert.deepEqual([host.count("tasks"), host.count("api"), host.count("download")], [3, 5, 0]);
 
-  balance = { plan: "free", downloads_unmetered: false };
+  me = { plan: "free", downloads_unmetered: false };
   assert.deepEqual(await (await host.access()).json(), { plan: "pro", unmetered: true });
-  assert.equal(host.count("balance"), 3);
+  assert.equal(host.count("api"), 5);
   assert.deepEqual(await (await host.access("?fresh=1")).json(), { plan: "free", unmetered: false });
-  assert.equal(host.count("balance"), 4);
-
-  // The status page's balance read is kept as the plan, so the next ask reads nothing.
-  writeFileSync(join(dir, "balance-plan"), JSON.stringify({ plan: "max", downloads_unmetered: true }));
-  try {
-    await status();
-    assert.deepEqual(await (await host.access()).json(), { plan: "max", unmetered: true });
-    assert.equal(host.count("balance"), 4);
-  } finally {
-    rmSync(join(dir, "balance-plan"), { force: true });
-  }
+  assert.equal(host.count("api"), 6);
 });
 
 test("host: rows that cannot be read or never finished are stale, and a 404 is not read again", async () => {

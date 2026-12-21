@@ -5,18 +5,19 @@
 ### Changed
 
 - A model Meshy returns with no file links (one made in a Meshy connector, or before an upgrade),
-  or with only a web preview, follows the account's plan as Meshy reports it with the balance,
-  instead of being taken for a Free plan's. On a plan whose downloads are not counted (Pro and
-  above), the Studio, My assets and in-chat previews fetch it with the Meshy CLI and keep the file,
-  and the agent's `download` and `-o` save it as usual. On Free, the viewer says the Free plan
-  does not preview or download models here; on Starter, that its downloads count toward the
-  monthly limit, so none is made automatically. Both offer **Upgrade** (the account's Meshy pricing
-  page) and a link to preview the model for free on the Meshy website (the owner's task on
-  meshy.ai or meshy.cn, keeping `utm_source=dsh`). While the plan is unknown (an API key, or a
-  Meshy API that does not report it yet), nothing names a plan or downloads the model: the viewer
-  says it is previewed and downloaded on the Meshy website and links there. It no longer offers to
-  save such a model to the workspace. Returning from the Meshy site rechecks the selected task and
-  the plan, and the preview loads once they allow it.
+  or with only a web preview, follows the account's plan as Meshy's account endpoint reports it
+  (`meshy api GET /v2/me`), instead of being taken for a Free plan's. On a plan whose downloads
+  are not counted (Pro and above), the Studio, My assets and in-chat previews fetch it with the
+  Meshy CLI and keep the file, and the agent's `download` and `-o` save it as usual. On Free, the
+  viewer says the Free plan does not preview or download models here; on Starter, that its
+  downloads count toward the monthly limit, so models are not downloaded here. Both offer
+  **Upgrade** (the account's Meshy pricing page) and a link to preview the model for free on the
+  Meshy website (the owner's task on meshy.ai or meshy.cn, keeping `utm_source=dsh`). While the
+  plan is unknown (a Meshy API without that endpoint yet, asked again after a few hours, or a
+  failed read), nothing names a plan or downloads the model: the viewer says it is previewed and
+  downloaded on the Meshy website and links there. It no longer offers to save such a model to
+  the workspace. Returning from the Meshy site rechecks the selected task and the plan, and the
+  preview loads once they allow it.
 - The welcome's **Text / image to 3D** card opens a new session with "Use Meshy to make a 3D model
   for me" ("用 Meshy 帮我生成一个 3D 模型" in Chinese) in the message box, ready to send or
   change. Before, it opened an example in the Examples tab.
