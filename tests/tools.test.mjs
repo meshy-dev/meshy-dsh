@@ -44,18 +44,23 @@ const taskView = (status, progress, extra = {}) => ({
   ...extra,
 });
 
-/** The tools over a stand-in CLI. `outcome(argv, opts)` answers every command but `schema`/`balance get`. */
-function harness({ approvalOutcome = "allowed-once", hasApproval = true, jobs = null, outcome, preset = null, policy } = {}) {
+/**
+ * The tools over a stand-in CLI. `outcome(argv, opts)` answers every command but `schema`/`balance get`;
+ * `plan` (or `plan(argv)`) is what `balance get` adds about the plan, and `balanceReads` lists those reads.
+ */
+function harness({ approvalOutcome = "allowed-once", hasApproval = true, jobs = null, outcome, preset = null, policy, plan = {} } = {}) {
   const events = createEventBus();
   const emitted = [];
   events.subscribe((e) => emitted.push(e));
   const approvals = [];
   const runs = [];
   const bound = [];
+  const balanceReads = [];
   const cli = withSchema(async (argv, opts) => {
     if (argv[0] === "balance" && argv[1] === "get") {
+      balanceReads.push(argv);
       const balance = argv.includes("--profile") ? (argv[argv.indexOf("--profile") + 1] === "other" ? 17 : 0) : 420;
-      return { ok: true, result: { balance, monthly_credits: 0, permanent_credits: balance, monthly_resets_at: null } };
+      return { ok: true, result: { balance, monthly_credits: 0, permanent_credits: balance, monthly_resets_at: null, ...(typeof plan === "function" ? plan(argv) : plan) } };
     }
     runs.push({ argv, opts });
     if (outcome) return outcome(argv, opts);
@@ -77,7 +82,7 @@ function harness({ approvalOutcome = "allowed-once", hasApproval = true, jobs = 
   });
   const byName = new Map(tools.map((t) => [t.name, t]));
   const exec = (overrides = {}) => ({ callId: "call-42", agent: { session: { header: { id: "sess-1", cwd: ws } } }, ...overrides });
-  return { byName, meshy: byName.get("meshy"), approvals, runs, emitted, exec, bound };
+  return { byName, meshy: byName.get("meshy"), approvals, runs, emitted, exec, bound, balanceReads };
 }
 
 /** A fake dsh job registry: records each spec and keeps the hooks `run` returned. */
@@ -928,9 +933,22 @@ test("tools: the tasks a command ran come from where the CLI's envelope reports 
   assert.deepEqual(collectTasks(null), []);
 });
 
-test("tools: check the selected profile before saving a restricted task, not for thumbnails or linked models", async () => {
+/** A finished task Meshy sent without its model's file links, as `tasks get` prints it. */
+const withheldTask = () => taskView("SUCCEEDED", 100, { output: { model_urls: {} } });
+/** What `balance get` says about a plan, for a browser sign-in once Meshy sends it. */
+const PLANS = {
+  free: { plan: "free", downloads_unmetered: false },
+  starter: { plan: "starter", downloads_unmetered: false },
+  // A plan that counts downloads and that the messages do not know by name.
+  basic: { plan: "basic", downloads_unmetered: false },
+  pro: { plan: "pro", downloads_unmetered: true },
+};
+/** The error a call rejects with, or null. */
+const rejection = (promise) => promise.then(() => null, (err) => err);
+
+test("tools: check the selected profile before saving a task without file links; an unknown plan downloads none and names none", async () => {
   let output = { model_urls: {} };
-  const { meshy, runs, exec } = harness({
+  const { meshy, runs, exec, balanceReads } = harness({
     outcome: () => ({ ok: true, result: { task: taskView("SUCCEEDED", 100, { output }) } }),
   });
   for (const args of [
@@ -938,10 +956,15 @@ test("tools: check the selected profile before saving a restricted task, not for
     ["download", "--all", TASK, "--output=out"],
     ["download", "--asset=model_urls.glb", TASK, "-oout"],
   ]) {
-    await assert.rejects(meshy.execute({ args: [...args, "--profile", "other"] }, exec()), /cannot be downloaded/);
+    const err = await rejection(meshy.execute({ args: [...args, "--profile", "other"] }, exec()));
+    assert.match(err?.message, /^This model needs to be previewed and downloaded on the Meshy website\. Open the task with meshy_preview_model so the user can preview it there\./);
+    assert.match(err.message, /Do not download, export or convert it here any other way, including through the shell\./);
+    assert.doesNotMatch(err.message, /free|starter|plan|upgrade/i);
     assert.deepEqual(runs.pop().argv, ["tasks", "get", TASK, "--profile=other"]);
     assert.equal(runs.length, 0);
   }
+  // The profile's plan was read once and kept.
+  assert.deepEqual(balanceReads, [["balance", "get", "--profile", "other"]]);
   await meshy.execute({ args: ["download", TASK, "--asset", "thumbnail_url", "-o", "preview.png"] }, exec());
   assert.equal(runs.pop().argv[0], "download");
   output = { model_urls: { glb: "https://assets.meshy.ai/model.glb" } };
@@ -958,11 +981,105 @@ test("tools: defer automatic saves until the completed task has downloadable fil
     const request = { args: [...args, "--output=out", "--profile", "other"] };
     const result = await meshy.execute(request, exec());
     assert.equal(result.envelope.result.downloads.state, "skipped");
+    assert.match(result.envelope.result.downloads.message, /^This model needs to be previewed and downloaded on the Meshy website\./);
     assert.deepEqual(runs.map((r) => r.argv), [[...args, "--profile", "other"]]);
     output = { model_urls: { glb: "https://assets.meshy.ai/model.glb" } };
     await meshy.execute(request, exec());
     assert.deepEqual(runs.at(-1).argv, ["download", TASK, "--profile=other", "-o", "out"]);
   }
+});
+
+test("tools: a plan whose downloads go uncounted downloads a task without file links, directly and after -o", async () => {
+  const { meshy, runs, exec, approvals, balanceReads } = harness({
+    plan: PLANS.pro,
+    outcome: (argv) => argv[0] === "download"
+      ? { ok: true, command: "download", result: { task_id: TASK, downloads: { state: "completed", files: [] } } }
+      : { ok: true, result: { task: withheldTask() } },
+  });
+  // The create's approval reads the balance, and with it the plan, which the downloads then use.
+  const made = await meshy.execute({ args: ["make", "fox", "-o", "out"] }, exec());
+  assert.equal(approvals.length, 1);
+  assert.equal(made.envelope.result.downloads.state, "completed");
+  assert.deepEqual(runs.map((r) => r.argv), [["make", "fox"], ["download", TASK, "-o", "out"]]);
+  runs.length = 0;
+  await meshy.execute({ args: ["download", TASK, "-o", "out"] }, exec());
+  assert.deepEqual(runs.map((r) => r.argv), [["tasks", "get", TASK], ["download", TASK, "-o", "out"]]);
+  runs.length = 0;
+  const read = await meshy.execute({ args: ["tasks", "get", TASK, "-o", "out"] }, exec());
+  assert.equal(read.envelope.result.downloads.state, "completed");
+  assert.deepEqual(runs.map((r) => r.argv), [["tasks", "get", TASK], ["download", TASK, "-o", "out"]]);
+  assert.deepEqual(balanceReads, [["balance", "get"]]);
+});
+
+test("tools: a plan that counts downloads never downloads a task without file links, and says so by plan", async () => {
+  for (const [plan, said, unsaid] of [
+    [PLANS.free, /^On the Free plan, DeepSeek Harness does not download this model\. Open the task with meshy_preview_model so the user can preview it on the Meshy website for free, or upgrade\./, /Starter|counts/],
+    [PLANS.starter, /^On the Starter plan each download counts toward the monthly downloads, so DeepSeek Harness does not download this model on its own\. Open the task with meshy_preview_model: the user can preview it on the Meshy website for free, download it there \(which counts\), or upgrade to Pro, whose downloads are not counted\./, /Free/],
+    [PLANS.basic, /^The account's plan counts each download of this model, so DeepSeek Harness does not download it\. Open the task with meshy_preview_model: the user can preview it on the Meshy website for free, download it there \(which counts\), or upgrade\./, /Free|Starter|basic|Pro\b/],
+  ]) {
+    const { meshy, runs, exec, balanceReads } = harness({ plan, outcome: () => ({ ok: true, result: { task: withheldTask() } }) });
+    const err = await rejection(meshy.execute({ args: ["download", TASK, "-o", "out"] }, exec()));
+    assert.match(err?.message, said);
+    assert.doesNotMatch(err.message, unsaid);
+    assert.match(err.message, /Do not download, export or convert it here any other way, including through the shell\.$/);
+    const read = await meshy.execute({ args: ["tasks", "get", TASK, "-o", "out"] }, exec());
+    assert.equal(read.ok, true);
+    assert.deepEqual(read.envelope.result.downloads, { state: "skipped", message: err.message });
+    assert.deepEqual(runs.map((r) => r.argv), [["tasks", "get", TASK], ["tasks", "get", TASK]]);
+    assert.equal(balanceReads.length, 1);
+  }
+});
+
+test("tools: a download Meshy refuses for the plan reads the plan again, says so by it and is not tried again", async () => {
+  const refused = { ok: false, command: "download", error: { code: "credit", message: "Your plan does not include this download.", details: { code: "plan_upgrade_required" } } };
+  // The kept plan says uncounted; read again, Meshy says Starter.
+  let plans = [PLANS.pro, PLANS.starter];
+  let { meshy, runs, exec, balanceReads } = harness({
+    plan: () => plans.shift(),
+    outcome: (argv) => argv[0] === "download" ? refused : { ok: true, result: { task: withheldTask() } },
+  });
+  const direct = await meshy.execute({ args: ["download", TASK, "-o", "out"] }, exec());
+  assert.equal(direct.ok, false);
+  assert.equal(direct.envelope.error.code, "credit");
+  assert.match(direct.envelope.error.message, /^On the Starter plan each download counts/);
+  assert.deepEqual(runs.map((r) => r.argv), [["tasks", "get", TASK], ["download", TASK, "-o", "out"]]);
+  assert.equal(balanceReads.length, 2);
+  // Read again, the plan still says uncounted, which Meshy just contradicted: a plan that counts them, unnamed.
+  plans = [PLANS.pro, PLANS.pro];
+  ({ meshy, runs, exec, balanceReads } = harness({
+    plan: () => plans.shift(),
+    outcome: (argv) => argv[0] === "download" ? refused : { ok: true, result: { task: withheldTask() } },
+  }));
+  const read = await meshy.execute({ args: ["tasks", "get", TASK, "-o", "out"] }, exec());
+  assert.equal(read.ok, true);
+  assert.equal(read.envelope.result.downloads.state, "skipped");
+  assert.match(read.envelope.result.downloads.message, /^The account's plan counts each download of this model/);
+  assert.deepEqual(runs.map((r) => r.argv), [["tasks", "get", TASK], ["download", TASK, "-o", "out"]]);
+  assert.equal(balanceReads.length, 2);
+});
+
+test("tools: a download refused for the sign-in asks for meshy_sign_in; any other failure stays the CLI's", async () => {
+  let failure = { code: "auth", message: "The login lacks the download permission." };
+  const { meshy, byName, runs, exec, balanceReads } = harness({
+    plan: PLANS.pro,
+    outcome: (argv) => argv[0] === "download" ? { ok: false, command: "download", error: failure } : { ok: true, result: { task: withheldTask() } },
+  });
+  const signInAgain = /^Meshy refused the download: this sign-in lacks the permission to download files\. Call meshy_sign_in to sign in again, then run the download again\.$/;
+  const direct = await meshy.execute({ args: ["download", TASK, "-o", "out"] }, exec());
+  assert.equal(direct.ok, false);
+  assert.equal(direct.envelope.error.code, "auth");
+  assert.match(direct.envelope.error.message, signInAgain);
+  const read = await meshy.execute({ args: ["tasks", "get", TASK, "-o", "out"] }, exec());
+  assert.equal(read.ok, false);
+  assert.match(read.envelope.error.message, signInAgain);
+  assert.equal(runs.filter((r) => r.argv[0] === "download").length, 2);
+  assert.equal(balanceReads.length, 1);
+  // Signing in again reads the plan again: the new sign-in may be another account.
+  await byName.get("meshy_sign_in").execute({}, exec());
+  failure = { code: "network", message: "The download failed on the network." };
+  const other = await meshy.execute({ args: ["download", TASK, "-o", "out"] }, exec());
+  assert.deepEqual(other.envelope.error, failure);
+  assert.equal(balanceReads.length, 2);
 });
 
 test("tools: a download's or delete's partial answer never turns a finished model's row into nothing", async () => {
