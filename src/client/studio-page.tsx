@@ -9,7 +9,7 @@ import {
 import qrcode from 'qrcode-generator'
 import {
   api, authRevisionNow, CreditIcon, docsUrl, fetchModelBytes, getOpenBundle, getStartSession, loadViewer, Logo, MeshyGlyph,
-  notifyAuthChanged, readPlugin, setSite, useAuthRevision, usePlugin, useSite,
+  notifyAuthChanged, readPlugin, setSite, signInShown, useAuthRevision, usePlan, usePlugin, useSignInAsked, useSite,
   PACKAGE, RELEASES, REPO, SITES, siteUrl, tagged,
   type PluginInfo, type Site,
 } from './common.tsx'
@@ -24,6 +24,7 @@ import {
   type PresetFilter, type PresetId, type SuggestionId, type WorkModel as WorkModelChoice,
 } from './home.ts'
 import { detectLocale, type T } from './locales.ts'
+import { modelAccess } from './model-access.ts'
 import { createModelQueue, createModelView, type ModelQueue, type ModelState, type ModelView, type ViewState } from './model-queue.ts'
 import { StageViewer, ViewerFailed, ViewerLoading, viewerError, WithheldStage } from './stage.tsx'
 import type { Viewer } from './viewer.ts'
@@ -896,6 +897,14 @@ function MyAssets({ t, onCreate }: { t: T; onCreate(): void }) {
   const shownPage = Math.min(page, pages)
   const shown = assets.slice((shownPage - 1) * ASSETS_PAGE_SIZE, shownPage * ASSETS_PAGE_SIZE)
   const running = live.some((it) => phaseOf({ status: it.status }) === 'active')
+  // A model without links opens and goes to a new session only on a plan that downloads it uncounted (model-access.ts).
+  const plan = usePlan(live.some((it) => it.withheld))
+  const opens = (item: LibraryItem) => modelAccess(item.withheld, plan) === 'open'
+  // A sign-in asked for from the preview (stage.tsx ViewerSignIn) opens in the page's settings, over nothing.
+  const signInAsked = useSignInAsked()
+  useEffect(() => {
+    if (signInAsked) setPreview(null)
+  }, [signInAsked])
 
   useEffect(() => {
     if (!running || loading || Date.now() - shownAt > RECENT_POLL_FOR_MS) return
@@ -970,7 +979,7 @@ function MyAssets({ t, onCreate }: { t: T; onCreate(): void }) {
                       <span className="meshy-recent-meta">{[state, item.createdAt ? dateOf(item.createdAt) : null].filter(Boolean).join(' · ')}</span>
                     )}
                   </span>
-                  {phase === 'done' && !item.withheld && (
+                  {phase === 'done' && opens(item) && (
                     <button
                       type="button"
                       className="meshy-recent-action"
@@ -1041,7 +1050,7 @@ function MyAssets({ t, onCreate }: { t: T; onCreate(): void }) {
         closeLabel={t('close')}
         className="meshy-root meshy-modal"
         footer={
-          preview && !preview.withheld ? (
+          preview && opens(preview) ? (
             <>
               <Button variant="outline" onClick={() => setPreview(null)}>{t('close')}</Button>
               <Button
@@ -1060,7 +1069,7 @@ function MyAssets({ t, onCreate }: { t: T; onCreate(): void }) {
       >
         {preview && previewKind === 'model' && (
           <div className="meshy-modal-viewer">
-            {preview.withheld ? (
+            {!opens(preview) ? (
               <WithheldStage t={t} taskId={preview.taskId} resource={preview.resource} onAvailable={() => {
                 setPreview({ ...preview, withheld: false })
                 void loadLibrary(true)
@@ -1769,6 +1778,13 @@ export function MeshyPage({ t }: { t: T }) {
   const pageRef = useRef<HTMLDivElement>(null)
   const [settings, setSettings] = useState(false)
   const [status] = usePageStatus()
+  // A stage asked for a sign-in (a model the sign-in has no access to download): the settings hold it.
+  const signInAsked = useSignInAsked()
+  useEffect(() => {
+    if (!signInAsked) return
+    setSettings(true)
+    signInShown()
+  }, [signInAsked])
   // Where the page's links go, its one source (account-menu.ts linkSite): the account's site once
   // signed in. The pictures stay on `site`, the CDN guessed near the user.
   const linkTo = linkSite(status?.auth, site)
