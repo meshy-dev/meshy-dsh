@@ -134,7 +134,27 @@ test("compose: guides the meshy tool and the skills' cost rule, adapts only to i
   for (const [file, skills] of [[named[0], ["meshy-3d-generation", "meshy-3d-printing"]], [named[1], ["meshy-3d-printing"]]]) {
     for (const skill of skills) assert.ok(existsSync(new URL(`../skills/${skill}/${file}`, import.meta.url)), `${skill}/${file}`);
   }
-  // No CLI flag, model or price lives in the prompt: the skills teach those.
+  // The low-poly model is the model Meshy picks, over the skills' and the CLI's Meshy T2.5, but for
+  // a character to rig; a face-count budget takes the triangles Meshy T3 Preview makes on request,
+  // and the estimate is T3 Preview's.
+  const lowPoly = base.split("\n").find((line) => line.startsWith("- Low-poly model"));
+  assert.ok(lowPoly, "the prompt has the low-poly rule");
+  assert.match(lowPoly, /takes precedence over the skills and over the CLI's descriptions of `ai_model`, `target_polycount`, `topology` and `model_type`, which still describe Meshy T2\.5 here/);
+  assert.match(lowPoly, /for a game asset, many props for a game scene, a low-poly or game-ready model, or a face-count budget, image-to-3d and text-to-3d take `--ai-model meshy-smart-topology-latest`, the smart topology model Meshy picks \(Meshy T3 Preview today\)/);
+  assert.match(lowPoly, /A game character to rig and animate stays on `meshy-t2\.5`, as the skills say \(a Meshy T3 Preview quad mesh rigs without finger bones\)/);
+  assert.match(lowPoly, /Otherwise name `meshy-t2\.5` or `meshy-t2` only when the user asks for that model/);
+  // Triangles for a budget, which the skills count in triangles. Meshy N1 textures Meshy T3
+  // Preview's own quads, so the rule asks for none with it.
+  assert.match(lowPoly, /Meshy T3 Preview makes quads by default; add `--topology triangle` for a face-count budget, which the skills measure in triangles\./);
+  assert.match(lowPoly, /100 to 30,000 triangles \(default 15,000\), or 100 to 15,000 quads \(default 7,500\)/);
+  // The skills' remesh for another face count or an LOD is refused on such a task's ID, not on its file.
+  assert.match(lowPoly, /Remesh refuses a Meshy T3 Preview task by its ID: for another face count or an LOD of one, save a GLB of it and remesh that file with `--model-url`/);
+  assert.match(lowPoly, /Estimate a create on `meshy-smart-topology-latest` from the published price list's `meshy-t3-preview` column, not the `meshy-t2\.5` one/);
+  // Nowhere does the prompt hand the agent a Meshy T2.5 or T2 create.
+  assert.ok(!/--ai-model meshy-t2/.test(base));
+  // Apart from that rule, no CLI flag, model or price lives in the prompt: the skills teach those.
+  const rest = base.split("\n").filter((line) => line !== lowPoly).join("\n");
+  assert.ok(!/--image-url|--ai-model|--texture-model|meshy-(?:[67]|n1|t[23])|credits\b.*\d/.test(rest));
   assert.ok(!/--image-url|meshy-7|meshy-6|credits\b.*\d/.test(base));
   assert.ok(!/canvas_write/.test(base));
   assert.ok(!/interactive UI rendering/.test(base));
