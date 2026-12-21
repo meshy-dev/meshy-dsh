@@ -4,6 +4,14 @@
 
 ### Changed
 
+- A model DeepSeek Harness cannot download — one Meshy returns with no file links, or with only a
+  web preview — no longer offers to save it to the workspace. The viewer tells the user their plan
+  does not include model previews or downloads here, with **Upgrade to unlock** (the account's
+  Meshy pricing page) and a link to preview the model for free on the Meshy website (the owner's
+  task opens on meshy.ai or meshy.cn, keeping `utm_source=dsh`). When the account gains access,
+  returning from the Meshy site rechecks only the selected task and the preview loads without a
+  download. The Studio, My assets and in-chat previews share this, and the check never requests a
+  counted download.
 - The welcome's **Text / image to 3D** card opens a new session with "Use Meshy to make a 3D model
   for me" ("用 Meshy 帮我生成一个 3D 模型" in Chinese) in the message box, ready to send or
   change. Before, it opened an example in the Examples tab.

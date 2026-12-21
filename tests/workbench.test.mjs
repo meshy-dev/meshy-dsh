@@ -314,7 +314,7 @@ test('assetsOf: splits models from images, expands multi-image tasks, keeps work
   assert.equal(findAsset(assets, { taskId: 'nope' }), undefined)
 })
 
-test('assetsOf: a model whose files came without links is listed, and once saved shows its file', () => {
+test('assetsOf: a restricted model stays restricted even with a matching workspace file', () => {
   const T0 = 1_700_000_000_000
   // As the host reads such a task: a model with its preview, no formats, nothing to fetch.
   const row = { id: 'w', resource: 'image-to-3d', kind: 'model', taskId: 'free1', status: 'SUCCEEDED', progress: 100, startedAt: T0, createdAt: T0, thumbnail: 'https://assets.meshy.ai/preview.png', model: false, withheld: true, formats: [] }
@@ -322,9 +322,7 @@ test('assetsOf: a model whose files came without links is listed, and once saved
   assert.deepEqual([unsaved.key, unsaved.kind, unsaved.phase, unsaved.withheld, unsaved.file, unsaved.thumbnail], ['task:free1', 'model', 'done', true, null, 'https://assets.meshy.ai/preview.png'])
   const [saved] = assetsOf([{ ...row, localFile: 'meshy_output/free1.glb' }], [{ file: 'meshy_output/free1.glb', size: 1, mtimeMs: T0 + 10 }], 'en', { now: T0 + 60_000 })
   assert.deepEqual([saved.key, saved.file], ['task:free1', 'meshy_output/free1.glb'])
-  // The request the stage offers names the task, and spends nothing by itself.
-  assert.equal(actionPrompt('save', { taskId: 'free1', resource: 'image-to-3d' }, 'en'), 'Save the model of task free1 to the workspace so I can preview it.')
-  assert.equal(actionPrompt('save', { taskId: 'free1', resource: 'image-to-3d' }, 'zh'), '把 任务 free1 的模型保存到工作区，我要预览。')
+  assert.equal(saved.withheld, true)
 })
 
 test('fileAddress: round-trips through sessionFileOf', () => {

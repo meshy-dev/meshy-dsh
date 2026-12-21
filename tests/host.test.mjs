@@ -1005,7 +1005,7 @@ test("host: the routes serve this chat's tasks, the library, local models, image
   ac.abort();
 });
 
-test("host: a task whose model files came without links is a model; its saved copy shows, and nothing is fetched for it", async () => {
+test("host: restricted models keep their thumbnails but cannot be opened by task, variant or saved path", async () => {
   const ws5 = join(dir, "workspace-free");
   const ops = join(ws5, ".meshy", "sessions", "sess-free", "operations");
   mkdirSync(ops, { recursive: true });
@@ -1032,17 +1032,15 @@ test("host: a task whose model files came without links is a model; its saved co
   const realFetch = globalThis.fetch;
   globalThis.fetch = async (url) => { fetched.push(String(url)); throw new Error("nothing is fetched for a task without links"); };
   try {
-    // The saved copy is what the Studio opens.
     const saved = await route("/api/meshy.model")(new Request(`http://host/api/meshy.model?session=sess-free&file=${encodeURIComponent(model.localFile)}`));
-    assert.equal(saved.status, 200);
-    assert.equal(await saved.text(), "glTF-saved-copy");
-    // With nothing saved, the route says why, so the page can offer to have the agent save it.
+    assert.equal(saved.status, 403);
+    assert.equal((await saved.json()).code, "links_withheld");
     for (const query of ["resource=rig&task=0190freerig0001", "resource=rig&task=0190freerig0001&variant=walking", "resource=image-to-3d&task=0190freemodel01"]) {
       const res = await route("/api/meshy.model")(new Request(`http://host/api/meshy.model?${query}`));
-      assert.equal(res.status, 404, query);
+      assert.equal(res.status, 403, query);
       const body = await res.json();
       assert.equal(body.code, "links_withheld", query);
-      assert.match(body.error, /save it to the workspace/, query);
+      assert.match(body.error, /upgrade/, query);
     }
   } finally {
     globalThis.fetch = realFetch;
@@ -1050,6 +1048,22 @@ test("host: a task whose model files came without links is a model; its saved co
   assert.deepEqual(fetched, []);
   // Neither the plugin nor its reads asked the API for a file: that counts as a download.
   assert.ok(!calls().some((c) => /(^| )(download|-o)( |$)/.test(c.args ?? "")));
+});
+
+test("host: returning from pricing rechecks task access without requesting any files", async () => {
+  const id = "0190freeupgrade";
+  const calls = [];
+  let links = {};
+  const runtime = createHostRuntime({}, { cliImpl: async (args) => {
+    calls.push(args);
+    return { ok: true, result: { task: { id, type: "image-to-3d", status: "SUCCEEDED", output: { model_urls: links } } } };
+  } });
+  const handle = runtime.routes.find(([p]) => p === "/api/meshy.model")[2];
+  const check = async () => (await handle(new Request(`http://host/api/meshy.model?task=${id}&resource=image-to-3d&access=1`))).json();
+  assert.deepEqual(await check(), { available: false });
+  links = { glb: "https://assets.meshy.ai/model.glb" };
+  assert.deepEqual(await check(), { available: true });
+  assert.deepEqual(calls, [["tasks", "get", id], ["tasks", "get", id]]);
 });
 
 test("host: rows that cannot be read or never finished are stale, and a 404 is not read again", async () => {

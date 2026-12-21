@@ -4,10 +4,11 @@
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import {
   Button, Menu, Switch, TextShimmer, Tooltip, fileSizeText, IconRefreshOutlineRegular,
-  IconChevronDownOutlineRegular, IconDownloadOutlineRegular, IconLightOutlineRegular, IconPauseOutlineRegular, IconPlayOutlineRegular,
+  IconChevronDownOutlineRegular, IconRightUpOutlineRegular, IconLightOutlineRegular, IconPauseOutlineRegular, IconPlayOutlineRegular,
   IconSlidersTwoOutlineRegular, IconWarningOutlineRegular,
 } from '@deepseek-ai/dsh-client-ui-primitives'
-import { fetchModelBytes, LinksWithheld, loadViewer, Logo, saveSnapshot, snapshotKey, TooLarge, MAX_GLB, WINDOW, type ModelSource } from './common.tsx'
+import { api, fetchModelBytes, LinksWithheld, loadViewer, Logo, saveSnapshot, snapshotKey, TooLarge, useSite, MAX_GLB, WINDOW, type ModelSource } from './common.tsx'
+import { modelPreviewUrl, siteUrl, type Site } from './sites.ts'
 import { defaultZUp, relatedPath } from './formats.ts'
 import type { T } from './locales.ts'
 import type { Channel, ClipInfo, PlaybackState, RelatedReader, RenderMode, Viewer, ViewSettings } from './viewer.ts'
@@ -563,34 +564,64 @@ export function ViewerFailed({ t, error, onRetry }: { t: T; error: string; onRet
   )
 }
 
-/** A request for the agent that a stage offers when it has nothing to show. */
-export type SaveAction = { label: string; run(): void }
+type ModelAccess = {
+  t: T
+  taskId: string
+  resource: string
+  region?: Site | null
+  onAvailable(): void
+}
 
-/**
- * A task model Meshy sent without links: why it does not show, and a way to have the agent save
- * it. Nothing is downloaded from here, since each download counts against the account.
- */
-export function ViewerWithheld({ t, save }: { t: T; save?: SaveAction }) {
+function ViewerWithheld({ t, taskId, resource, region, onAvailable }: ModelAccess) {
+  const activeSite = useSite()
+  const site = region ?? activeSite
+  const available = useRef(onAvailable)
+  available.current = onAvailable
+  useEffect(() => {
+    // Re-read only the selected task on return from checkout. Never request a counted download.
+    const abort = new AbortController()
+    let pending = false
+    const check = async () => {
+      if (document.hidden || pending) return
+      pending = true
+      try {
+        const query = new URLSearchParams({ task: taskId, resource, access: '1' })
+        const { data } = await api(`meshy.model?${query}`, undefined, abort.signal)
+        if (data.available && !abort.signal.aborted) available.current()
+      } catch {
+        // Keep the web preview available while offline.
+      } finally {
+        pending = false
+      }
+    }
+    window.addEventListener('focus', check)
+    document.addEventListener('visibilitychange', check)
+    return () => {
+      abort.abort()
+      window.removeEventListener('focus', check)
+      document.removeEventListener('visibilitychange', check)
+    }
+  }, [taskId, resource])
   return (
-    <div className="meshy-overlay" role="status">
-      <IconDownloadOutlineRegular size={20} />
-      <span>{t('viewer.withheld')}</span>
+    <div className="meshy-overlay meshy-access" role="status">
+      <strong>{t('viewer.withheld')}</strong>
+      <a className="meshy-accent" href={siteUrl(site, '/pricing')} target="_blank" rel="noreferrer">
+        {t('viewer.upgrade')} <IconRightUpOutlineRegular size={14} />
+      </a>
       <span className="meshy-muted meshy-small">{t('viewer.withheldHint')}</span>
-      {save && (
-        <Button size="sm" className="meshy-accent" onClick={save.run}>
-          {save.label}
-        </Button>
-      )}
+      <a href={modelPreviewUrl(site, taskId)} target="_blank" rel="noreferrer">
+        {t('viewer.previewOnline')} <IconRightUpOutlineRegular size={14} />
+      </a>
     </div>
   )
 }
 
 /** The same on a stage of its own, for a model already known to have no file to fetch. */
-export function WithheldStage({ t, save }: { t: T; save?: SaveAction }) {
+export function WithheldStage(props: ModelAccess) {
   return (
     <div className="meshy-root meshy-viewer">
       <div className="meshy-canvas">
-        <ViewerWithheld t={t} save={save} />
+        <ViewerWithheld {...props} />
       </div>
     </div>
   )
@@ -622,7 +653,7 @@ export function StageViewer({
   onLoaded,
   onFailed,
   onModel,
-  save,
+  region,
   showSize = true,
   className = '',
 }: {
@@ -637,8 +668,7 @@ export function StageViewer({
   onFailed?: () => void
   /** What the loaded model turned out to be (a walk cycle saved under any name is still animated). */
   onModel?: (info: { animated: boolean }) => void
-  /** Offered when the task's model files came without links (`LinksWithheld`). */
-  save?: SaveAction
+  region?: Site | null
   showSize?: boolean
   className?: string
 }) {
@@ -649,7 +679,7 @@ export function StageViewer({
   const [view, setView] = useState<ViewSettings>()
   const [stats, setStatsState] = useState(remembered.stats)
   const [error, setError] = useState<string>()
-  const [withheld, setWithheld] = useState(false)
+  const [withheld, setWithheld] = useState<string>()
   const [size, setSize] = useState(0)
   const [progress, setProgress] = useState<[number, number]>()
   const [preparing, setPreparing] = useState(false)
@@ -672,7 +702,7 @@ export function StageViewer({
     const abort = new AbortController()
     let mounted: Viewer | undefined
     setError(undefined)
-    setWithheld(false)
+    setWithheld(undefined)
     setViewer(undefined)
     setView(undefined)
     setProgress(undefined)
@@ -733,7 +763,7 @@ export function StageViewer({
       })
       .catch((err) => {
         if (abort.signal.aborted) return
-        if (err instanceof LinksWithheld) setWithheld(true)
+        if (err instanceof LinksWithheld) setWithheld(err.taskId ?? clipTask?.taskId)
         else setError(viewerError(err, t))
         onFailed?.()
       })
@@ -766,7 +796,7 @@ export function StageViewer({
       <div className="meshy-canvas">
         <div ref={host} className="meshy-stage" role="img" aria-label={t('viewer.title')} />
         {!viewer && !error && !withheld && <ViewerLoading t={t} preparing={preparing} progress={progress} />}
-        {withheld && <ViewerWithheld t={t} save={save} />}
+        {withheld && <ViewerWithheld t={t} taskId={withheld} resource={clipTask?.resource ?? 'model'} region={region} onAvailable={() => setRetry((n) => n + 1)} />}
         {error && <ViewerFailed t={t} error={error} onRetry={() => setRetry((n) => n + 1)} />}
         {viewer && stats && <Stats viewer={viewer} size={showSize ? size : 0} t={t} />}
         {viewer && <AnimationBar viewer={viewer} width={width} t={t} />}

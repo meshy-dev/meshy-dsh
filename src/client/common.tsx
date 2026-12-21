@@ -224,8 +224,9 @@ export class TooLarge extends Error {
   }
 }
 
-/** A task whose model files Meshy sent without links: only a copy saved to the workspace shows. */
-export class LinksWithheld extends Error {}
+export class LinksWithheld extends Error {
+  constructor(readonly taskId: string, message: string) { super(message) }
+}
 
 /** Read a workspace file window by window through dsh's `workspaceFiles` Remote. */
 export async function readWindows(
@@ -298,7 +299,7 @@ export async function fetchModelBytes(
     return readWindows(fileAddress(source.sessionId, source.file), signal, progress)
   }
   // Only the Studio's task models are kept: a Showcase work's model (82–221 MB) is let go with its preview.
-  const cacheKey = source.kind === 'task' ? `${source.resource}:${source.taskId}:${source.variant ?? ''}` : null
+  const cacheKey = source.kind === 'task' ? `${authRevisionNow()}:${source.resource}:${source.taskId}:${source.variant ?? ''}` : null
   const cached = cacheKey ? remoteModels.get(cacheKey) : undefined
   if (cacheKey && cached) {
     remoteModels.delete(cacheKey)
@@ -320,7 +321,7 @@ export async function fetchModelBytes(
   const res = await fetch(`api/${source.kind === 'film' ? 'meshy.film' : 'meshy.model'}?${query}`, { cache: 'no-store', signal })
   if (!res.ok) {
     const err = await res.json().catch(() => null)
-    if (err?.code === 'links_withheld') throw new LinksWithheld(err.error)
+    if (err?.code === 'links_withheld') throw new LinksWithheld(err.taskId, err.error)
     throw new Error(err?.error ?? `HTTP ${res.status}`)
   }
   // dsh compresses plugin responses and drops their length; a Showcase model's size comes in its own header.
@@ -398,6 +399,7 @@ export function loadViewer(): Promise<typeof import('./viewer.ts')> {
 // ---------------------------------------------------------------------------
 export type TaskEventPayload = {
   type: 'task'
+  withheld?: boolean
   callId: string | null
   jobId?: string | null
   resource: string
@@ -463,6 +465,7 @@ function mergeLive(rows: TaskRow[], ev: TaskEventPayload): TaskRow[] {
   }
   if (ev.resource) patch.resource = ev.resource
   if (ev.kind) patch.kind = ev.kind
+  if (ev.withheld) patch.withheld = true
   if (ev.stage) patch.stage = ev.stage
   if (ev.thumbnail) patch.thumbnail = ev.thumbnail
   if (ev.title ?? ev.name) patch.title = ev.title ?? ev.name
@@ -862,6 +865,12 @@ body[data-ds-dark-theme] .meshy-root .meshy-tool[aria-pressed=true]{color:var(--
 .meshy-stage{position:absolute;inset:0}
 .meshy-overlay{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:16px;text-align:center;color:var(--dsw-alias-label-secondary)}
 .meshy-overlay .meshy-logo{width:28px;height:28px;opacity:.9;animation:meshy-pulse 1.4s ease-in-out infinite}
+.meshy-access{overflow:auto;justify-content:flex-start;gap:12px;line-height:1.5;text-wrap:balance}
+.meshy-access strong{margin-top:auto;max-width:22em;color:var(--dsw-alias-label-primary);font-weight:600}
+.meshy-access span{max-width:24em;margin-top:10px}
+.meshy-access a{flex:none;display:inline-flex;align-items:center;gap:6px;padding:8px 16px;border-radius:999px;border:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-primary);text-decoration:none;font-size:13px;font-weight:500}
+.meshy-access a:last-child{margin-bottom:auto}
+.meshy-access a:not(.meshy-accent):hover{background:color-mix(in srgb,currentColor 6%,transparent)}
 .meshy-viewer-progress{width:min(200px,60%)}
 .meshy-chan{appearance:none;position:relative;display:inline-flex;align-items:center;justify-content:center;gap:2px;min-width:28px;height:28px;margin:0;padding:3px;border:0;border-radius:8px;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer}
 .meshy-chan:hover{background:var(--dsw-alias-interactive-bg-hover)}

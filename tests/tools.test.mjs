@@ -928,6 +928,43 @@ test("tools: the tasks a command ran come from where the CLI's envelope reports 
   assert.deepEqual(collectTasks(null), []);
 });
 
+test("tools: check the selected profile before saving a restricted task, not for thumbnails or linked models", async () => {
+  let output = { model_urls: {} };
+  const { meshy, runs, exec } = harness({
+    outcome: () => ({ ok: true, result: { task: taskView("SUCCEEDED", 100, { output }) } }),
+  });
+  for (const args of [
+    ["download", TASK, "-o", "out"],
+    ["download", "--all", TASK, "--output=out"],
+    ["download", "--asset=model_urls.glb", TASK, "-oout"],
+  ]) {
+    await assert.rejects(meshy.execute({ args: [...args, "--profile", "other"] }, exec()), /cannot be downloaded/);
+    assert.deepEqual(runs.pop().argv, ["tasks", "get", TASK, "--profile=other"]);
+    assert.equal(runs.length, 0);
+  }
+  await meshy.execute({ args: ["download", TASK, "--asset", "thumbnail_url", "-o", "preview.png"] }, exec());
+  assert.equal(runs.pop().argv[0], "download");
+  output = { model_urls: { glb: "https://assets.meshy.ai/model.glb" } };
+  await meshy.execute({ args: ["download", TASK, "-o", "out"] }, exec());
+  assert.deepEqual(runs.map((r) => r.argv[0]), ["tasks", "download"]);
+});
+
+test("tools: defer automatic saves until the completed task has downloadable files", async () => {
+  for (const args of [["make", "fox"], ["image-to-3d", "create", "--wait"], ["tasks", "get", TASK], ["tasks", "stream", TASK]]) {
+    let output = { model_urls: {} };
+    const { meshy, runs, exec } = harness({
+      outcome: () => ({ ok: true, result: { task: taskView("SUCCEEDED", 100, { output }) } }),
+    });
+    const request = { args: [...args, "--output=out", "--profile", "other"] };
+    const result = await meshy.execute(request, exec());
+    assert.equal(result.envelope.result.downloads.state, "skipped");
+    assert.deepEqual(runs.map((r) => r.argv), [[...args, "--profile", "other"]]);
+    output = { model_urls: { glb: "https://assets.meshy.ai/model.glb" } };
+    await meshy.execute(request, exec());
+    assert.deepEqual(runs.at(-1).argv, ["download", TASK, "--profile=other", "-o", "out"]);
+  }
+});
+
 test("tools: a download's or delete's partial answer never turns a finished model's row into nothing", async () => {
   const T = "0193aaaa-bbbb-7ccc-8ddd-eeeeffff0002";
   const R = "0193aaaa-bbbb-7ccc-8ddd-eeeeffff0003";
