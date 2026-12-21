@@ -480,7 +480,7 @@ export const zh: typeof en = {
   'viewer.threeMfTooLarge': '这个 3MF 太大，无法预览。请在切片软件中打开。',
   'viewer.withheld.free': '你当前是免费套餐，不能在这里预览和下载模型',
   'viewer.withheld.free.hint': '可以到 Meshy 网站免费预览这个模型，升级后也能在这里预览和下载。',
-  'viewer.withheld.starter': 'Starter 套餐的下载计入每月次数，所以这里不会自动下载模型',
+  'viewer.withheld.starter': 'Starter 套餐的下载计入每月次数，所以不在这里下载模型',
   'viewer.withheld.starter.hint': '可以到 Meshy 网站免费预览，也可以在网站上下载（计入次数）。升级到 Pro 后，下载不计次数。',
   'viewer.withheld.other': '当前套餐不能在这里预览和下载这个模型',
   'viewer.withheld.other.hint': '可以到 Meshy 网站免费预览这个模型，升级后也能在这里预览和下载。',

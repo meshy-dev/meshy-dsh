@@ -15,7 +15,7 @@ import {
 } from './common.tsx'
 import { ENTRIES, handOff, handOffNotice, NoticeToast, type Entry, type Notice } from './handoff.tsx'
 import { detectLocale, type T } from './locales.ts'
-import { extensionOf, STUDIO_EXTENSIONS } from './formats.ts'
+import { extensionOf, MODEL_EXTENSIONS, STUDIO_EXTENSIONS } from './formats.ts'
 import { modelAccess } from './model-access.ts'
 import { glyph, StageViewer, WithheldStage } from './stage.tsx'
 import {
@@ -401,7 +401,8 @@ export function MeshyStudioTab(props: {
 
   const stageSource: ModelSource | undefined =
     current?.kind === 'model' && current.phase === 'done' && sessionId
-      ? current.file
+      // A task whose only saved file is a picture (its thumbnail) shows its model, not the picture.
+      ? current.file && MODEL_EXTENSIONS.includes(extensionOf(current.file))
         ? { kind: 'file', sessionId, file: current.file }
         : current.taskId && current.resource
           ? { kind: 'task', resource: current.resource, taskId: current.taskId }

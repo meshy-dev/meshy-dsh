@@ -94,22 +94,37 @@ export const useAuthRevision = (): number => useSyncExternalStore(authRevision.s
 export const authRevisionNow = (): number => authRevision.get()
 
 // ---------------------------------------------------------------------------
-// The account's plan as far as model downloads go (model-access.ts), read once per sign-in
+// The account's plan as far as model downloads go (model-access.ts), kept a few minutes per sign-in
 // ---------------------------------------------------------------------------
+const PLAN_KEPT_MS = 5 * 60_000
 const planState = observable<{ revision: number; plan?: Plan }>({ revision: -1 })
+/** The last read of the plan: under which sign-in and when; none after one that failed. */
+let planRead: { revision: number; at: number } | undefined
 
-function readPlan(): void {
+/**
+ * Read the signed-in account's plan from the host, unless it was read under this sign-in in the
+ * last few minutes; `again` reads it now. Only this read sets it: a task's own answer (the plan of
+ * the profile it was made with, or a download Meshy refused for that task) stays with its stage.
+ */
+export function readPlan(again = false): void {
   const revision = authRevisionNow()
-  if (planState.get().revision === revision) return
-  planState.set({ revision })
+  if (!again && planRead?.revision === revision && Date.now() - planRead.at < PLAN_KEPT_MS) return
+  planRead = { revision, at: Date.now() }
+  const unread = () => {
+    // Not known: the stage offers the website rather than wait, and its next use reads again.
+    planRead = undefined
+    notePlan(revision, UNKNOWN_PLAN)
+  }
   readForSignIn(authRevisionNow, () => api('meshy.access'))
-    .then((read) => { if (read) notePlan(revision, read.status === 200 ? planFrom(read.data) : UNKNOWN_PLAN) })
-    // Unread, it is not known: the stage offers the website rather than wait.
-    .catch(() => notePlan(revision, UNKNOWN_PLAN))
+    .then((read) => {
+      if (!read) return
+      if (read.status === 200) notePlan(revision, planFrom(read.data))
+      else unread()
+    })
+    .catch(unread)
 }
 
-/** A plan a host answer carried, read under sign-in `revision`; dropped once the sign-in changed. */
-export function notePlan(revision: number, plan: Plan): void {
+function notePlan(revision: number, plan: Plan): void {
   if (revision !== authRevisionNow()) return
   const was = planState.get()
   if (was.revision === revision && was.plan?.plan === plan.plan && was.plan?.unmetered === plan.unmetered) return
@@ -369,9 +384,9 @@ export async function fetchModelBytes(
   if (!res.ok) {
     const err = await res.json().catch(() => null)
     if (err?.code === 'links_withheld') {
-      const plan = planFrom(err)
-      notePlan(revision, plan)
-      throw new LinksWithheld(err.taskId, err.error, plan)
+      // The host may have read the plan anew for this answer: the account's is read again too.
+      readPlan(true)
+      throw new LinksWithheld(err.taskId, err.error, planFrom(err))
     }
     if (err?.code === 'download_auth') throw new DownloadAuth(err.error)
     throw new Error(err?.error ?? `HTTP ${res.status}`)

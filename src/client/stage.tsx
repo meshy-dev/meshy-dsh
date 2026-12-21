@@ -8,7 +8,7 @@ import {
   IconSlidersTwoOutlineRegular, IconWarningOutlineRegular,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import {
-  api, askSignIn, authRevisionNow, DownloadAuth, fetchModelBytes, LinksWithheld, loadViewer, Logo, notePlan, saveSnapshot, snapshotKey,
+  api, askSignIn, DownloadAuth, fetchModelBytes, LinksWithheld, loadViewer, Logo, readPlan, saveSnapshot, snapshotKey,
   TooLarge, useAuthRevision, usePlan, useSite, MAX_GLB, WINDOW, type ModelSource,
 } from './common.tsx'
 import { planFrom, withheldCase, type Plan } from './model-access.ts'
@@ -574,7 +574,7 @@ type ModelAccess = {
   resource: string
   region?: Site | null
   onAvailable(): void
-  /** The plan a `links_withheld` answer carried, while the page's own read of it is not in. */
+  /** The plan this task's `links_withheld` answer carried: it goes before the account's. */
   plan?: Plan
 }
 
@@ -585,22 +585,30 @@ type ModelAccess = {
 function ViewerWithheld({ t, taskId, resource, region, onAvailable, plan: told }: ModelAccess) {
   const activeSite = useSite()
   const site = region ?? activeSite
-  const plan = usePlan() ?? told
+  const account = usePlan()
+  // This task's own answer first (the plan of the profile it was made with, or a download Meshy
+  // refused for it), then the account's.
+  const [checked, setChecked] = useState<Plan>()
+  const plan = checked ?? told ?? account
+  const revision = useAuthRevision()
   const available = useRef(onAvailable)
   available.current = onAvailable
   useEffect(() => {
     // Re-read only the selected task on return from checkout. Never request a counted download.
+    setChecked(undefined)
     const abort = new AbortController()
     let pending = false
     const check = async () => {
       if (document.hidden || pending) return
       pending = true
       try {
-        const revision = authRevisionNow()
         const query = new URLSearchParams({ task: taskId, resource, access: '1' })
         const { status, data } = await api(`meshy.model?${query}`, undefined, abort.signal)
         if (abort.signal.aborted) return
-        if (status === 200) notePlan(revision, planFrom(data))
+        if (status === 200) {
+          setChecked(planFrom(data))
+          readPlan(true)
+        }
         if (data.available) available.current()
       } catch {
         // Keep the web preview available while offline.
@@ -615,7 +623,7 @@ function ViewerWithheld({ t, taskId, resource, region, onAvailable, plan: told }
       window.removeEventListener('focus', check)
       document.removeEventListener('visibilitychange', check)
     }
-  }, [taskId, resource])
+  }, [taskId, resource, revision])
   // Nothing about the plan until it is read, so a plan that downloads the model never flashes this.
   if (!plan) return <ViewerLoading t={t} preparing={false} />
   const shown = withheldCase(plan)
