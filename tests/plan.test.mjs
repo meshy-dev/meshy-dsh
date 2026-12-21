@@ -20,6 +20,8 @@ test('plan: the account endpoint names the plan and whether its downloads are co
   assert.equal(planOf(null), UNKNOWN_PLAN)
   assert.deepEqual(planOf({ plan: '', downloads_unmetered: 'yes' }), UNKNOWN_PLAN)
   assert.deepEqual(planOf({ downloads_unmetered: false }), { plan: null, unmetered: false })
+  // Without whether downloads are counted, a plan's name decides nothing: unknown, kept as such.
+  assert.equal(planOf({ plan: 'pro' }), UNKNOWN_PLAN)
 })
 
 test('plan: a plan that downloads uncounted and one that counts are read, kept per key for minutes, once at a time', async () => {
@@ -61,15 +63,20 @@ test('plan: without the endpoint (404) or the fields the plan is unknown and kep
   at = UNKNOWN_PLAN_TTL_MS
   assert.equal(await plans.get('me'), UNKNOWN_PLAN)
   assert.equal(reads, 2)
-  // A reply without the fields is kept the same way.
+  // A reply without the fields, or with a plan's name only, is kept the same way.
   answer = me({ id: 'user-1' })
   assert.equal(await plans.get('me', { fresh: true }), UNKNOWN_PLAN)
   assert.equal(await plans.get('me'), UNKNOWN_PLAN)
   assert.equal(reads, 3)
+  answer = me({ plan: 'starter' })
+  assert.equal(await plans.get('me', { fresh: true }), UNKNOWN_PLAN)
+  at += PLAN_TTL_MS
+  assert.equal(await plans.get('me'), UNKNOWN_PLAN)
+  assert.equal(reads, 4)
   // Once Meshy has the endpoint, a fresh read (the recheck on return from checkout) sees it at once.
   answer = me({ plan: 'pro', downloads_unmetered: true })
   assert.deepEqual(await plans.get('me', { fresh: true }), { plan: 'pro', unmetered: true })
-  assert.equal(reads, 4)
+  assert.equal(reads, 5)
 })
 
 test('plan: a read that fails is unknown and not kept; a stopped one is passed on', async () => {

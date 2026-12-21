@@ -97,9 +97,12 @@ export const authRevisionNow = (): number => authRevision.get()
 // The account's plan as far as model downloads go (model-access.ts), kept a few minutes per sign-in
 // ---------------------------------------------------------------------------
 const PLAN_KEPT_MS = 5 * 60_000
+// An unknown plan, or a read that failed, is asked for again sooner: the host keeps a Meshy API's
+// lack of one for hours on its own, and reads again after a read of its own that failed.
+const UNKNOWN_PLAN_KEPT_MS = 30_000
 const planState = observable<{ revision: number; plan?: Plan }>({ revision: -1 })
-/** The last read of the plan: under which sign-in and when; none after one that failed. */
-let planRead: { revision: number; at: number } | undefined
+/** The last read of the plan: under which sign-in, and until when it stands. */
+let planRead: { revision: number; until: number } | undefined
 
 /**
  * Read the signed-in account's plan from the host, unless it was read under this sign-in in the
@@ -108,20 +111,17 @@ let planRead: { revision: number; at: number } | undefined
  */
 export function readPlan(again = false): void {
   const revision = authRevisionNow()
-  if (!again && planRead?.revision === revision && Date.now() - planRead.at < PLAN_KEPT_MS) return
-  planRead = { revision, at: Date.now() }
-  const unread = () => {
-    // Not known: the stage offers the website rather than wait, and its next use reads again.
-    planRead = undefined
-    notePlan(revision, UNKNOWN_PLAN)
+  if (!again && planRead?.revision === revision && Date.now() < planRead.until) return
+  const read = { revision, until: Date.now() + PLAN_KEPT_MS }
+  planRead = read
+  // A plan not known still settles the read: the stage offers the website rather than wait.
+  const settle = (plan: Plan) => {
+    if (plan.unmetered === null) read.until = Date.now() + UNKNOWN_PLAN_KEPT_MS
+    notePlan(revision, plan)
   }
   readForSignIn(authRevisionNow, () => api('meshy.access'))
-    .then((read) => {
-      if (!read) return
-      if (read.status === 200) notePlan(revision, planFrom(read.data))
-      else unread()
-    })
-    .catch(unread)
+    .then((answer) => { if (answer) settle(answer.status === 200 ? planFrom(answer.data) : UNKNOWN_PLAN) })
+    .catch(() => settle(UNKNOWN_PLAN))
 }
 
 function notePlan(revision: number, plan: Plan): void {
@@ -135,7 +135,8 @@ function notePlan(revision: number, plan: Plan): void {
 export function usePlan(wanted = true): Plan | undefined {
   const revision = useAuthRevision()
   const state = useSyncExternalStore(planState.subscribe, planState.get)
-  useEffect(() => { if (wanted) readPlan() }, [wanted, revision])
+  // Checked on each render, so a plan that has stood its time is read again on the next model shown.
+  useEffect(() => { if (wanted) readPlan() })
   return state.revision === revision ? state.plan : undefined
 }
 
