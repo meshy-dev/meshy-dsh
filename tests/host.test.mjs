@@ -1183,10 +1183,24 @@ test("host: a download refused for the plan reads the plan again and is not trie
 
   // The plan kept said downloads are not counted, and the plan read again says otherwise.
   let balance = { plan: "pro", downloads_unmetered: true };
-  const lapsed = planHost("refused-lapsed", { plan: () => balance, download: () => { balance = { plan: "starter", downloads_unmetered: false }; return credit; } });
+  let lapse = true;
+  const lapsed = planHost("refused-lapsed", { plan: () => balance, download: () => {
+    if (!lapse) return { ok: true, result: {} };
+    lapse = false;
+    balance = { plan: "starter", downloads_unmetered: false };
+    return credit;
+  } });
   assert.deepEqual(await open(lapsed), [403, { code: "links_withheld", taskId: lapsed.task, plan: "starter", unmetered: false }]);
   assert.deepEqual(await open(lapsed), [403, { code: "links_withheld", taskId: lapsed.task, plan: "starter", unmetered: false }]);
   assert.deepEqual([lapsed.count("balance"), lapsed.count("download")], [2, 1]);
+  // An upgrade right after is not held off: the recheck reads the plan anew, and the preview downloads.
+  balance = { plan: "pro", downloads_unmetered: true };
+  const back = await lapsed.open(`resource=image-to-3d&task=${lapsed.task}&access=1`);
+  assert.deepEqual(await back.json(), { available: true, plan: "pro", unmetered: true });
+  const upgraded = await lapsed.open(`resource=image-to-3d&task=${lapsed.task}`);
+  assert.equal(upgraded.status, 200);
+  assert.equal(lapsed.count("download"), 2);
+  rmSync(join(lapsed.cache, `${lapsed.task}.glb`));
 
   // The plan read again still says so: no plan is named, and no download is tried while it is kept.
   let clock = 1_800_000_000_000;
