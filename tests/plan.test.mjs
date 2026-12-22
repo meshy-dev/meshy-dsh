@@ -5,6 +5,7 @@
 // refused credential) for hours, and a failed read (network, timeout, 5xx) not at all.
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
 import {
   createPlans,
   planOf,
@@ -102,6 +103,45 @@ test('plan: userinfo is asked on the sign-in\'s own site with its token as a bea
   await assert.rejects(stopped, { name: 'AbortError' })
 })
 
+test('plan: a real redirect from userinfo is refused: the read fails and is not kept, and the token goes nowhere else', async () => {
+  const listen = (handle) => new Promise((resolve) => {
+    const server = createServer(handle)
+    server.listen(0, '127.0.0.1', () => resolve(server))
+  })
+  const elsewhere = []
+  const target = await listen((req, res) => {
+    elsewhere.push([req.url, req.headers.authorization ?? null])
+    res.setHeader('content-type', 'application/json')
+    res.end('{"sub":"user-1","plan":"pro"}')
+  })
+  let code = 302
+  const asked = []
+  const origin = await listen((req, res) => {
+    asked.push([req.url, req.headers.authorization])
+    res.writeHead(code, { location: `http://127.0.0.1:${target.address().port}/openapi/oauth/userinfo` })
+    res.end()
+  })
+  try {
+    const base = `http://127.0.0.1:${origin.address().port}/openapi/v2`
+    for (code of [301, 302, 303, 307, 308]) {
+      // The global fetch, as the host reads with it.
+      await assert.rejects(readUserinfo(base, 'eyJhbGci.secret.sig'), TypeError, String(code))
+    }
+    // A failed read: unknown, and asked again next time.
+    const plans = createPlans({ read: () => readUserinfo(base, 'eyJhbGci.secret.sig') })
+    assert.equal(await plans.get('me'), UNKNOWN_PLAN)
+    assert.equal(await plans.get('me'), UNKNOWN_PLAN)
+    assert.equal(asked.length, 7)
+    assert.ok(asked.every(([url, auth]) => url === '/openapi/oauth/userinfo' && auth === 'Bearer eyJhbGci.secret.sig'))
+    assert.deepEqual(elsewhere, [])
+  } finally {
+    for (const server of [origin, target]) {
+      server.closeAllConnections()
+      server.close()
+    }
+  }
+})
+
 test('plan: a stored profile\'s plan is read with the token and site the credentials file holds for it; none to read with is null', async () => {
   const cli = []
   const asked = []
@@ -158,6 +198,90 @@ test('plan: a plan that downloads uncounted and one that counts are read, kept p
   assert.equal(reads.length, 4)
   assert.equal(await plans.get(null), UNKNOWN_PLAN)
   assert.equal(reads.length, 4)
+})
+
+test('plan: one read serves everyone waiting for a key; a caller that stops ends its own wait alone, and the read goes on for the rest', async () => {
+  const reads = []
+  const plans = createPlans({ read: (...args) => new Promise((resolve, reject) => reads.push({ args, resolve, reject })) })
+  const pro = { plan: 'pro', unmetered: true }
+  // The agent's call starts the read; the viewer and another call wait for the same one.
+  const agent = new AbortController()
+  const stopped = plans.get('me', { signal: agent.signal })
+  const viewer = plans.get('me')
+  const other = new AbortController()
+  const waiting = plans.get('me', { signal: other.signal })
+  assert.equal(reads.length, 1)
+  // No caller's stop is handed to the read: it is the reader's own.
+  assert.deepEqual(reads[0].args, ['me'])
+  agent.abort()
+  await assert.rejects(stopped, { name: 'AbortError' })
+  reads[0].resolve(info({ sub: 'user-1', plan: 'pro' }))
+  assert.deepEqual([await viewer, await waiting], [pro, pro])
+  // Its answer is kept as any other.
+  assert.deepEqual(await plans.get('me', { signal: agent.signal }), pro)
+  assert.equal(reads.length, 1)
+
+  // A caller stopped before it asks starts no read.
+  const gone = new AbortController()
+  gone.abort()
+  await assert.rejects(plans.get('you', { signal: gone.signal }), { name: 'AbortError' })
+  assert.equal(reads.length, 1)
+  // The read stopped itself (the plugin unloaded): everyone waiting is stopped, and nothing is kept.
+  const first = plans.get('you')
+  const second = plans.get('you', { signal: new AbortController().signal })
+  reads[1].reject(new DOMException('This operation was aborted', 'AbortError'))
+  await assert.rejects(first, { name: 'AbortError' })
+  await assert.rejects(second, { name: 'AbortError' })
+  const next = plans.get('you')
+  assert.equal(reads.length, 3)
+  reads[2].resolve(info({ sub: 'user-2', plan: 'free' }))
+  assert.deepEqual(await next, { plan: 'free', unmetered: false })
+})
+
+test('plan: a fresh read takes no read started before it; callers after it share it, and the earlier read keeps nothing whenever it ends', async () => {
+  const free = { plan: 'free', unmetered: false }
+  const pro = { plan: 'pro', unmetered: true }
+  const replies = []
+  const plans = createPlans({ read: () => new Promise((resolve) => replies.push(resolve)) })
+  // A read started before an upgrade is still running when the user comes back from checkout.
+  const before = plans.get('me')
+  const fresh = plans.get('me', { fresh: true })
+  assert.equal(replies.length, 2)
+  // A caller after the fresh read shares it.
+  const after = plans.get('me')
+  assert.equal(replies.length, 2)
+  replies[1](info({ sub: 'user-1', plan: 'pro' }))
+  assert.deepEqual([await fresh, await after], [pro, pro])
+  // The earlier read ends later with the plan from before: its own caller gets it; it is not kept.
+  replies[0](info({ sub: 'user-1', plan: 'free' }))
+  assert.deepEqual(await before, free)
+  assert.deepEqual(await plans.get('me'), pro)
+  assert.equal(replies.length, 2)
+
+  // The earlier read ends first: nothing it says is served while the fresh read runs.
+  const answers = []
+  const again = createPlans({ read: () => new Promise((resolve) => answers.push(resolve)) })
+  const old = again.get('me')
+  const recheck = again.get('me', { fresh: true })
+  answers[0](info({ sub: 'user-1', plan: 'free' }))
+  assert.deepEqual(await old, free)
+  const meanwhile = again.get('me')
+  assert.equal(answers.length, 2)
+  answers[1](info({ sub: 'user-1', plan: 'pro' }))
+  assert.deepEqual([await recheck, await meanwhile], [pro, pro])
+  assert.deepEqual(await again.get('me'), pro)
+  assert.equal(answers.length, 2)
+  // An earlier read that fails after the fresh one does not drop what that one kept.
+  const failing = []
+  const third = createPlans({ read: () => new Promise((resolve) => failing.push(resolve)) })
+  const stale = third.get('me')
+  const checked = third.get('me', { fresh: true })
+  failing[1](info({ sub: 'user-1', plan: 'pro' }))
+  assert.deepEqual(await checked, pro)
+  failing[0](replied(503))
+  assert.equal(await stale, UNKNOWN_PLAN)
+  assert.deepEqual(await third.get('me'), pro)
+  assert.equal(failing.length, 2)
 })
 
 test('plan: no plan in the reply, a 404, or a refused credential (401, 403) is unknown and kept for hours; asked fresh, it is read again', async () => {

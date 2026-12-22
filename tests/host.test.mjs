@@ -1075,9 +1075,10 @@ async function userinfoReply(answer) {
 // A host whose CLI reads tasks sent without file links (`<id>` a model, an id with "-rig" a rig)
 // and answers `download` with `download(args)`, saving the file named by -o when that succeeds, and
 // `auth status --show-token --profile=<name>` with `profiles[name]` (signed out without one). Meshy's
-// userinfo answers with `plan` (or what `plan(token, url)` returns), as `userinfoReply` takes it;
-// `reads` lists what it was asked: `{ url, token }`. Its chat `name` saved a copy of the model; its
-// cache and the CLI calls it saw are its own.
+// userinfo answers with `plan` (or what `plan(token, url, signal)` returns or resolves to, `signal`
+// the request's), as `userinfoReply` takes it; `reads` lists what it was asked: `{ url, token }`.
+// Its chat `name` saved a copy of the model, and `meshy(argv, signal)` runs the agent's `meshy` tool
+// in it; its cache and the CLI calls it saw are its own.
 function planHost(name, { plan = null, download = () => ({ ok: true, result: {} }), links = () => ({}), now, profiles = {} } = {}) {
   const ws = join(dir, `workspace-${name}`);
   const ops = join(ws, ".meshy", "sessions", name, "operations");
@@ -1098,7 +1099,7 @@ function planHost(name, { plan = null, download = () => ({ ok: true, result: {} 
     fetchImpl: async (url, init) => {
       const token = init.headers.authorization.replace(/^Bearer /, "");
       reads.push({ url: String(url), token });
-      return userinfoReply(typeof plan === "function" ? plan(token, String(url)) : plan);
+      return userinfoReply(await (typeof plan === "function" ? plan(token, String(url), init.signal) : plan));
     },
     cliImpl: async (args, opts) => {
       cli.push({ args, workspace: opts?.workspace ?? null });
@@ -1129,6 +1130,7 @@ function planHost(name, { plan = null, download = () => ({ ok: true, result: {} 
     bind: (taskId, profile) => runtime.taskStates.bind(taskId, profile),
     open: (query) => route("/api/meshy.model")(new Request(`http://host/api/meshy.model?${query}`)),
     access: (query = "") => route("/api/meshy.access")(new Request(`http://host/api/meshy.access${query}`)),
+    meshy: (argv, signal) => runtime.tools.find((t) => t.name === "meshy").execute({ args: argv }, { callId: `call-${name}`, signal, agent: { session: { header: { id: name, cwd: ws } } } }),
     count: (verb) => cli.filter((c) => c.args[0] === verb).length,
     saved: `session=${name}&file=meshy_output/${task}.glb`,
   };
@@ -1196,9 +1198,11 @@ test("host: on a counted plan (free, starter) or an unknown one, a model sent wi
     ["plan-missing", null, null, null, 1],
     ["plan-401", 401, null, null, 1],
     ["plan-403", 403, null, null, 1],
-    // A read that failed is unknown too, and not kept: the network, a timeout, Meshy's own failure.
+    // A read that failed is unknown too, and not kept: the network, a timeout, too many requests,
+    // Meshy's own failure.
     ["plan-failed", "network", null, null, 3],
     ["plan-timeout", "timeout", null, null, 3],
+    ["plan-429", 429, null, null, 3],
     ["plan-500", 500, null, null, 3],
     ["plan-503", 503, null, null, 3],
   ]) {
@@ -1306,6 +1310,60 @@ test("host: returning from pricing reads the task and the plan anew; the access 
   assert.equal(host.reads.length, 6);
 });
 
+/** Resolves once `done()` holds, polling every 10ms; throws after about 5 seconds. */
+const waitUntil = async (done, what) => {
+  for (let i = 0; !done(); i++) {
+    if (i > 500) throw new Error(`never: ${what}`);
+    await new Promise((r) => setTimeout(r, 10));
+  }
+};
+
+test("host: the recheck on return from Meshy takes no plan read started before it, and what that read says is not kept after it", async () => {
+  await signedIn();
+  const replies = [];
+  const host = planHost("plan-recheck", { plan: () => new Promise((resolve) => replies.push(resolve)) });
+  // The page asked for the plan before the upgrade, and that read is still running.
+  const before = host.access();
+  await waitUntil(() => replies.length === 1, "the page's read");
+  const recheck = host.open(`resource=image-to-3d&task=${host.task}&access=1`);
+  await waitUntil(() => replies.length === 2, "the recheck's own read");
+  replies[1]({ sub: "user-9", plan: "pro" });
+  assert.deepEqual(await (await recheck).json(), { available: true, plan: "pro", unmetered: true });
+  // The earlier read ends with the plan from before the upgrade: its own caller gets it, and the
+  // plan kept is the recheck's.
+  replies[0]({ sub: "user-9", plan: "free" });
+  assert.deepEqual(await (await before).json(), { plan: "free", unmetered: false });
+  assert.deepEqual(await (await host.access()).json(), { plan: "pro", unmetered: true });
+  assert.equal(host.reads.length, 2);
+});
+
+test("host: an agent's download stopped while a preview waits for the same plan read stops that call alone: the read goes on, and the preview opens", async () => {
+  await signedIn();
+  const replies = [];
+  // Userinfo answers when told to, and stops as a real fetch does when its request's signal does.
+  const host = planHost("plan-shared", { plan: (_token, _url, signal) => new Promise((resolve, reject) => {
+    replies.push(resolve);
+    signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+  }) });
+  const stop = new AbortController();
+  const download = host.meshy(["download", host.task, "-o", "meshy_output/agent.glb"], stop.signal);
+  download.catch(() => {});
+  await waitUntil(() => host.reads.length === 1, "the agent's plan read");
+  // The viewer opens the same task with the same sign-in, so it waits for the same read.
+  const preview = host.open(`resource=image-to-3d&task=${host.task}`);
+  await waitUntil(() => host.count("tasks") === 2, "the preview's task read");
+  await new Promise((r) => setTimeout(r, 20));
+  stop.abort();
+  await assert.rejects(download, { name: "AbortError" });
+  replies[0]({ sub: "user-9", plan: "pro" });
+  const res = await preview;
+  assert.equal(res.status, 200);
+  assert.equal(await res.text(), "glTF-model");
+  // One plan read, and the one download is the preview's.
+  assert.equal(host.reads.length, 1);
+  assert.equal(host.count("download"), 1);
+});
+
 test("host: the plan is read from the sign-in's own site with its own token: meshy.cn or meshy.ai, a browser sign-in or an API key", async () => {
   const pro = { sub: "user-9", plan: "pro" };
   try {
@@ -1360,6 +1418,33 @@ test("host: a plan read the API refuses (401) waits for the renewal and is read 
   assert.deepEqual(await (await forbidden.access()).json(), unknown);
   assert.deepEqual(await (await forbidden.access()).json(), unknown);
   assert.equal(forbidden.reads.length, 1);
+});
+
+test("host: with the sign-in's token expired and still so after the renewal, a plan read asks nothing and keeps nothing", async () => {
+  const expiresAt = join(dir, "expires-at");
+  const refusedRenewal = join(dir, "balance-refused");
+  try {
+    // The session holds a token past its expiry, and the renewal (the balance read) is refused.
+    writeFileSync(expiresAt, String(Date.now() - 1000));
+    writeFileSync(refusedRenewal, "");
+    await signedIn();
+    const host = planHost("plan-expired", { plan: { sub: "user-9", plan: "pro" } });
+    const unknown = { plan: null, unmetered: null };
+    assert.deepEqual(await (await host.access()).json(), unknown);
+    assert.deepEqual(await (await host.access()).json(), unknown);
+    // The expired token is never sent, and neither is the credentials file's.
+    assert.deepEqual(host.reads, []);
+    assert.equal(host.count("auth"), 0);
+    // Not kept: once the login is renewed, the next read asks at once.
+    rmSync(refusedRenewal);
+    rmSync(expiresAt);
+    await refreshSession();
+    assert.deepEqual(await (await host.access()).json(), { plan: "pro", unmetered: true });
+    assert.deepEqual(host.reads, [{ url: "https://api.meshy.cn/openapi/oauth/userinfo", token: "eyJhbGci.host-session.sig" }]);
+  } finally {
+    for (const f of [expiresAt, refusedRenewal]) rmSync(f, { force: true });
+    await refreshSession();
+  }
 });
 
 test("host: a task bound to a stored profile takes that profile's plan, read with the token and site the credentials file holds for it", async () => {

@@ -1113,7 +1113,7 @@ test("tools: a download refused for the sign-in asks for meshy_sign_in; any othe
   assert.equal(planReads.length, 2);
 });
 
-test("tools: a plan userinfo cannot say (a refused credential, a 404, no claim) is kept as unknown; a failed read or a profile with no credential is read again", async () => {
+test("tools: a plan userinfo cannot say (a refused credential, a 404, no claim) is kept as unknown; a failed read (429, 5xx, the network) or a profile with no credential is read again", async () => {
   const withheld = () => ({ ok: true, result: { task: withheldTask() } });
   const unknownText = /^This model needs to be previewed and downloaded on the Meshy website\./;
   for (const [label, plan, reads] of [
@@ -1122,7 +1122,8 @@ test("tools: a plan userinfo cannot say (a refused credential, a 404, no claim) 
     ["403", 403, 1],
     ["404", null, 1],
     ["no plan", { sub: "user-1" }, 1],
-    // Meshy failing, or the network: asked again each time.
+    // Too many requests, Meshy failing, or the network: asked again each time.
+    ["429", 429, 2],
     ["500", 500, 2],
     ["503", 503, 2],
     ["network", "network", 2],
