@@ -473,8 +473,9 @@ test("host: on Windows the host runs the native binary itself, so a stop or a ti
   const hook = process.env.MESHY_DSH_CLI;
   delete process.env.MESHY_DSH_CLI;
   try {
-    assert.deepEqual(hostCommand(["--version"], { platform: "win32", binary: "C:/m/bin/meshy.exe" }), { cmd: "C:/m/bin/meshy.exe", args: ["--version"], env: { MESHY_CLI_NPM_PACKAGE: "meshy-cli" } });
+    assert.deepEqual(hostCommand(["--version"], { platform: "win32", binary: "C:/m/bin/meshy.exe" }), { cmd: "C:/m/bin/meshy.exe", args: ["--version"], env: { MESHY_CLI_NPM_PACKAGE: "meshy-cli", MESHY_CLI_CLIENT: "dsh" } });
     const posix = hostCommand(["--version"], { platform: "linux", binary: "/m/bin/meshy" });
+    assert.deepEqual(posix.env, { MESHY_CLI_CLIENT: "dsh" }, "the CLI names DeepSeek Harness in its User-Agent on every host call");
     assert.equal(posix.cmd, process.execPath, "POSIX keeps the launcher, which replaces itself with the binary");
     assert.match(posix.args[0], /meshy-cli[\\/]npm[\\/]meshy\.js$/);
     assert.equal(hostCommand(["--version"], { platform: "win32", binary: null }).cmd, process.execPath, "no binary package: the launcher says why");

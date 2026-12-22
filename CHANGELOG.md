@@ -28,6 +28,11 @@
   otherwise), or before sign-in to the one guessed from the time zone; all of them now go through
   one helper, `siteUrl` / `tagged` in `src/client/sites.ts`, and a test fails on a link that does
   not.
+- After a sign-in started here is approved in the browser, Meshy's page says to return to
+  DeepSeek Harness instead of to Meshy CLI. The plugin's own calls of the Meshy CLI (the sign-in
+  among them) now name DeepSeek Harness in their User-Agent, as the CLI already did for the calls
+  the agent makes from a shell. The page changes once Meshy's sign-in service reads that name;
+  until then it reads as before.
 - Showcase holds one model at a time, with its textures at most 2048 pixels on a side. A work with
   several models (the old woman's four moods) still downloads their files one at a time while it
   is open, the shown one first, but keeps them as files and prepares only the one shown: a switch
