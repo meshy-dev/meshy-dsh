@@ -1112,7 +1112,7 @@ function planHost(name, { plan = null, download = () => ({ ok: true, result: {} 
 
 test("host: on a plan whose downloads are not counted, a model sent without links is downloaded once, kept, and opened by task, clip and saved copy", async () => {
   await signedIn();
-  const host = planHost("unmetered", { plan: { plan: "pro", downloads_unmetered: true } });
+  const host = planHost("unmetered", { plan: { id: "user-1", plan: "pro" } });
   // Two previews at once share one download.
   const both = await Promise.all([host.open(`resource=image-to-3d&task=${host.task}`), host.open(`resource=image-to-3d&task=${host.task}`)]);
   for (const res of both) {
@@ -1151,7 +1151,7 @@ test("host: on a plan whose downloads are not counted, a model sent without link
 
 test("host: the cache keeps the newest 40 models and removes what a stopped download left a day ago", async () => {
   await signedIn();
-  const host = planHost("cache-limit", { plan: { plan: "pro", downloads_unmetered: true } });
+  const host = planHost("cache-limit", { plan: { id: "user-1", plan: "pro" } });
   mkdirSync(join(host.cache, ".part-left"), { recursive: true });
   utimesSync(join(host.cache, ".part-left"), new Date(Date.now() - 25 * 3600_000), new Date(Date.now() - 25 * 3600_000));
   const ids = Array.from({ length: 41 }, (_, i) => `0190-cache-${String(i).padStart(2, "0")}`);
@@ -1164,12 +1164,12 @@ test("host: the cache keeps the newest 40 models and removes what a stopped down
 test("host: on a counted plan (free, starter) or an unknown one, a model sent without links is refused with that plan and nothing is downloaded", async () => {
   await signedIn();
   for (const [name, me, plan, unmetered, reads] of [
-    ["metered-free", { plan: "free", downloads_unmetered: false }, "free", false, 1],
-    ["metered-starter", { plan: "Starter", downloads_unmetered: false }, "starter", false, 1],
+    ["metered-free", { id: "user-1", plan: "free" }, "free", false, 1],
+    ["metered-starter", { id: "user-1", plan: "Starter" }, "starter", false, 1],
     // A Meshy API without the account endpoint yet: kept as unknown, not asked again on each preview.
     ["plan-missing", null, null, null, 1],
     // A reply that does not say the plan.
-    ["plan-unnamed", {}, null, null, 1],
+    ["plan-unnamed", { id: "user-1", email: "you@example.com" }, null, null, 1],
     // A read that failed is unknown too, and not kept.
     ["plan-failed", "network", null, null, 3],
   ]) {
@@ -1196,19 +1196,19 @@ test("host: a download refused for the plan reads the plan again and is not trie
   };
 
   // The plan kept said downloads are not counted, and the plan read again says otherwise.
-  let me = { plan: "pro", downloads_unmetered: true };
+  let me = { id: "user-1", plan: "pro" };
   let lapse = true;
   const lapsed = planHost("refused-lapsed", { plan: () => me, download: () => {
     if (!lapse) return { ok: true, result: {} };
     lapse = false;
-    me = { plan: "starter", downloads_unmetered: false };
+    me = { id: "user-1", plan: "starter" };
     return credit;
   } });
   assert.deepEqual(await open(lapsed), [403, { code: "links_withheld", taskId: lapsed.task, plan: "starter", unmetered: false }]);
   assert.deepEqual(await open(lapsed), [403, { code: "links_withheld", taskId: lapsed.task, plan: "starter", unmetered: false }]);
   assert.deepEqual([lapsed.count("api"), lapsed.count("download")], [2, 1]);
   // An upgrade right after is not held off: the recheck reads the plan anew, and the preview downloads.
-  me = { plan: "pro", downloads_unmetered: true };
+  me = { id: "user-1", plan: "pro" };
   const back = await lapsed.open(`resource=image-to-3d&task=${lapsed.task}&access=1`);
   assert.deepEqual(await back.json(), { available: true, plan: "pro", unmetered: true });
   const upgraded = await lapsed.open(`resource=image-to-3d&task=${lapsed.task}`);
@@ -1218,7 +1218,7 @@ test("host: a download refused for the plan reads the plan again and is not trie
 
   // The plan read again still says so: no plan is named, and no download is tried while it is kept.
   let clock = 1_800_000_000_000;
-  const stale = planHost("refused-stale", { plan: { plan: "pro", downloads_unmetered: true }, download: () => credit, now: () => clock });
+  const stale = planHost("refused-stale", { plan: { id: "user-1", plan: "pro" }, download: () => credit, now: () => clock });
   const refused = [403, { code: "links_withheld", taskId: stale.task, plan: null, unmetered: false }];
   assert.deepEqual(await open(stale), refused);
   assert.deepEqual(await open(stale), refused);
@@ -1230,11 +1230,11 @@ test("host: a download refused for the plan reads the plan again and is not trie
   assert.equal(stale.count("download"), 2);
 
   // The sign-in may not download files: sign in again.
-  const auth = planHost("refused-auth", { plan: { plan: "pro", downloads_unmetered: true }, download: () => ({ ok: false, error: { code: "auth", message: "The login the task was read with may not download files; sign in again." } }) });
+  const auth = planHost("refused-auth", { plan: { id: "user-1", plan: "pro" }, download: () => ({ ok: false, error: { code: "auth", message: "The login the task was read with may not download files; sign in again." } }) });
   assert.deepEqual(await open(auth), [403, { code: "download_auth", taskId: auth.task }]);
 
   // Anything else is a failure to try again.
-  const network = planHost("refused-network", { plan: { plan: "pro", downloads_unmetered: true }, download: () => ({ ok: false, error: { code: "network", message: "the file host could not be reached" } }) });
+  const network = planHost("refused-network", { plan: { id: "user-1", plan: "pro" }, download: () => ({ ok: false, error: { code: "network", message: "the file host could not be reached" } }) });
   assert.deepEqual(await open(network), [502, {}]);
   const res = await network.open(`resource=image-to-3d&task=${network.task}`);
   assert.equal((await res.json()).error, "the file host could not be reached");
@@ -1261,15 +1261,15 @@ test("host: returning from pricing reads the task and the plan anew; the access 
   assert.equal(host.count("api"), 2);
 
   // The recheck asks anew, an unknown plan kept or not.
-  me = { plan: "free", downloads_unmetered: false };
+  me = { id: "user-1", plan: "free" };
   assert.deepEqual(await check(), { available: false, plan: "free", unmetered: false });
-  me = { plan: "pro", downloads_unmetered: true };
+  me = { id: "user-1", plan: "pro" };
   assert.deepEqual(await check(), { available: true, plan: "pro", unmetered: true });
   links = { glb: "https://assets.meshy.ai/model.glb" };
   assert.deepEqual(await check(), { available: true, plan: "pro", unmetered: true });
   assert.deepEqual([host.count("tasks"), host.count("api"), host.count("download")], [3, 5, 0]);
 
-  me = { plan: "free", downloads_unmetered: false };
+  me = { id: "user-1", plan: "free" };
   assert.deepEqual(await (await host.access()).json(), { plan: "pro", unmetered: true });
   assert.equal(host.count("api"), 5);
   assert.deepEqual(await (await host.access("?fresh=1")).json(), { plan: "free", unmetered: false });

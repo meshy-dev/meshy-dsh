@@ -942,13 +942,13 @@ test("tools: the tasks a command ran come from where the CLI's envelope reports 
 
 /** A finished task Meshy sent without its model's file links, as `tasks get` prints it. */
 const withheldTask = () => taskView("SUCCEEDED", 100, { output: { model_urls: {} } });
-/** What `GET /v2/me` says about the plan, once Meshy has it. */
+/** What `GET /v2/me` replies, once Meshy has it: Free and Starter count downloads, any other plan does not. */
 const PLANS = {
-  free: { plan: "free", downloads_unmetered: false },
-  starter: { plan: "starter", downloads_unmetered: false },
-  // A plan that counts downloads and that the messages do not know by name.
-  basic: { plan: "basic", downloads_unmetered: false },
-  pro: { plan: "pro", downloads_unmetered: true },
+  free: { id: "user-1", plan: "free" },
+  starter: { id: "user-1", plan: "starter" },
+  pro: { id: "user-1", plan: "pro" },
+  // Studio's name on older accounts: a plan the messages do not know by name, its downloads not counted.
+  max: { id: "user-1", plan: "max" },
 };
 /** The error a call rejects with, or null. */
 const rejection = (promise) => promise.then(() => null, (err) => err);
@@ -997,32 +997,34 @@ test("tools: defer automatic saves until the completed task has downloadable fil
 });
 
 test("tools: a plan whose downloads go uncounted downloads a task without file links, directly and after -o", async () => {
-  const { meshy, runs, exec, approvals, planReads } = harness({
-    plan: PLANS.pro,
-    outcome: (argv) => argv[0] === "download"
-      ? { ok: true, command: "download", result: { task_id: TASK, downloads: { state: "completed", files: [] } } }
-      : { ok: true, result: { task: withheldTask() } },
-  });
-  // The plan is read when the first download needs it, and kept for the others.
-  const made = await meshy.execute({ args: ["make", "fox", "-o", "out"] }, exec());
-  assert.equal(approvals.length, 1);
-  assert.equal(made.envelope.result.downloads.state, "completed");
-  assert.deepEqual(runs.map((r) => r.argv), [["make", "fox"], ["download", TASK, "-o", "out"]]);
-  runs.length = 0;
-  await meshy.execute({ args: ["download", TASK, "-o", "out"] }, exec());
-  assert.deepEqual(runs.map((r) => r.argv), [["tasks", "get", TASK], ["download", TASK, "-o", "out"]]);
-  runs.length = 0;
-  const read = await meshy.execute({ args: ["tasks", "get", TASK, "-o", "out"] }, exec());
-  assert.equal(read.envelope.result.downloads.state, "completed");
-  assert.deepEqual(runs.map((r) => r.argv), [["tasks", "get", TASK], ["download", TASK, "-o", "out"]]);
-  assert.deepEqual(planReads, [["api", "GET", "/v2/me"]]);
+  // Pro, and a plan the messages do not know by name: only Free and Starter count downloads.
+  for (const plan of [PLANS.pro, PLANS.max]) {
+    const { meshy, runs, exec, approvals, planReads } = harness({
+      plan,
+      outcome: (argv) => argv[0] === "download"
+        ? { ok: true, command: "download", result: { task_id: TASK, downloads: { state: "completed", files: [] } } }
+        : { ok: true, result: { task: withheldTask() } },
+    });
+    // The plan is read when the first download needs it, and kept for the others.
+    const made = await meshy.execute({ args: ["make", "fox", "-o", "out"] }, exec());
+    assert.equal(approvals.length, 1);
+    assert.equal(made.envelope.result.downloads.state, "completed");
+    assert.deepEqual(runs.map((r) => r.argv), [["make", "fox"], ["download", TASK, "-o", "out"]]);
+    runs.length = 0;
+    await meshy.execute({ args: ["download", TASK, "-o", "out"] }, exec());
+    assert.deepEqual(runs.map((r) => r.argv), [["tasks", "get", TASK], ["download", TASK, "-o", "out"]]);
+    runs.length = 0;
+    const read = await meshy.execute({ args: ["tasks", "get", TASK, "-o", "out"] }, exec());
+    assert.equal(read.envelope.result.downloads.state, "completed");
+    assert.deepEqual(runs.map((r) => r.argv), [["tasks", "get", TASK], ["download", TASK, "-o", "out"]]);
+    assert.deepEqual(planReads, [["api", "GET", "/v2/me"]]);
+  }
 });
 
 test("tools: a plan that counts downloads never downloads a task without file links, and says so by plan", async () => {
   for (const [plan, said, unsaid] of [
     [PLANS.free, /^On the Free plan, DeepSeek Harness does not download this model\. Open the task with meshy_preview_model so the user can preview it on the Meshy website for free, or upgrade\./, /Starter|counts/],
     [PLANS.starter, /^On the Starter plan each download counts toward the monthly downloads, so DeepSeek Harness does not download this model on its own\. Open the task with meshy_preview_model: the user can preview it on the Meshy website for free, download it there \(which counts\), or upgrade to Pro, whose downloads are not counted\./, /Free/],
-    [PLANS.basic, /^The account's plan counts each download of this model, so DeepSeek Harness does not download it\. Open the task with meshy_preview_model: the user can preview it on the Meshy website for free, download it there \(which counts\), or upgrade\./, /Free|Starter|basic|Pro\b/],
   ]) {
     const { meshy, runs, exec, planReads } = harness({ plan, outcome: () => ({ ok: true, result: { task: withheldTask() } }) });
     const err = await rejection(meshy.execute({ args: ["download", TASK, "-o", "out"] }, exec()));
@@ -1060,7 +1062,8 @@ test("tools: a download Meshy refuses for the plan reads the plan again, says so
   const read = await meshy.execute({ args: ["tasks", "get", TASK, "-o", "out"] }, exec());
   assert.equal(read.ok, true);
   assert.equal(read.envelope.result.downloads.state, "skipped");
-  assert.match(read.envelope.result.downloads.message, /^The account's plan counts each download of this model/);
+  assert.match(read.envelope.result.downloads.message, /^The account's plan counts each download of this model, so DeepSeek Harness does not download it\. Open the task with meshy_preview_model: the user can preview it on the Meshy website for free, download it there \(which counts\), or upgrade\./);
+  assert.doesNotMatch(read.envelope.result.downloads.message, /Free|Starter|Pro\b/);
   assert.deepEqual(runs.map((r) => r.argv), [["tasks", "get", TASK], ["download", TASK, "-o", "out"]]);
   assert.equal(planReads.length, 2);
 });
