@@ -9,14 +9,15 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import {
   insertPrompt, Logo, MeshyGlyph, openFileTab, openStudio, rememberStudioPane, snapshotKey,
-  useHasActiveTask, useSessionData, useSnapshot, useWorkspaceImage,
+  useHasActiveTask, usePlan, useSessionData, useSnapshot, useWorkspaceImage,
   TASKS_ID, TASKS_KIND,
   type ModelSource, type StudioTarget,
 } from './common.tsx'
 import { ENTRIES, handOff, handOffNotice, NoticeToast, type Entry, type Notice } from './handoff.tsx'
 import { detectLocale, type T } from './locales.ts'
-import { extensionOf, STUDIO_EXTENSIONS } from './formats.ts'
-import { glyph, StageViewer, WithheldStage, type SaveAction } from './stage.tsx'
+import { extensionOf, MODEL_EXTENSIONS, STUDIO_EXTENSIONS } from './formats.ts'
+import { modelAccess } from './model-access.ts'
+import { glyph, StageViewer, WithheldStage } from './stage.tsx'
 import {
   actionPrompt, agoText, assetsOf, displayPath, findAsset, sessionFileOf,
   type ActionKind, type Asset, type AssetKind, type InputActions,
@@ -338,6 +339,8 @@ export function MeshyStudioTab(props: {
   const kind: AssetKind = segment ?? assets[0]?.kind ?? 'model'
   const list = assets.filter((a) => a.kind === kind)
   const current = list.find((a) => a.key === selectedKey) ?? list.find((a) => a.phase === 'done') ?? list[0]
+  // A model without links shows here only on a plan that downloads it uncounted (model-access.ts).
+  const access = modelAccess(current?.withheld, usePlan(Boolean(current?.withheld)))
 
   const notify = (text: string, warn = false) => setToast({ text, warn })
   const startEntry = async (entry: Entry | undefined) => {
@@ -352,7 +355,7 @@ export function MeshyStudioTab(props: {
   }
   const entryItems = ENTRIES.map((e) => ({ id: e.id, label: t(`entry.${e.id}`) }))
   const runAction = async (id: ActionId) => {
-    if (!current || !sessionId) return
+    if (!current || !sessionId || access !== 'open') return
     if (id === 'open') {
       if (current.file && openFileTab(sessionId, current.file, info?.tab?.actions?.openResource)) return
       notify(t('studio.openFailed'), true)
@@ -374,7 +377,7 @@ export function MeshyStudioTab(props: {
   let lead: ActionKind | undefined
   let groups: Tool[][] = []
   const animated = Boolean(current && (current.animated || rigged.has(current.key)))
-  const done = current?.phase === 'done'
+  const done = current?.phase === 'done' && access === 'open'
   const printFile = Boolean(done && current.kind === 'model' && !animated && isPrintFile(current))
   if (done && current.kind === 'model' && animated) {
     lead = 'animate'
@@ -398,14 +401,13 @@ export function MeshyStudioTab(props: {
 
   const stageSource: ModelSource | undefined =
     current?.kind === 'model' && current.phase === 'done' && sessionId
-      ? current.file
+      // A task whose only saved file is a picture (its thumbnail) shows its model, not the picture.
+      ? current.file && MODEL_EXTENSIONS.includes(extensionOf(current.file))
         ? { kind: 'file', sessionId, file: current.file }
         : current.taskId && current.resource
           ? { kind: 'task', resource: current.resource, taskId: current.taskId }
           : undefined
       : undefined
-  // A model whose files came without links shows once saved; the request to save it goes to the composer, never a download from here.
-  const save: SaveAction | undefined = current?.taskId ? { label: t('viewer.withheldSave'), run: () => { void runAction('save') } } : undefined
 
   return (
     <div ref={root} className="meshy-root meshy-studio">
@@ -480,15 +482,15 @@ export function MeshyStudioTab(props: {
               <FailedStage asset={current} t={t} />
             ) : current.kind === 'image' ? (
               <ImageStage sessionId={sessionId} asset={current} t={t} />
-            ) : current.withheld && !current.file ? (
-              <WithheldStage t={t} save={save} />
+            ) : access !== 'open' && current.taskId ? (
+              <WithheldStage t={t} taskId={current.taskId} resource={current.resource ?? 'model'} region={current.region} onAvailable={data.refresh} />
             ) : stageSource ? (
               <StageViewer
                 source={stageSource}
                 variants={current.variants}
                 task={current.taskId && current.resource ? { resource: current.resource, taskId: current.taskId } : undefined}
                 t={t}
-                save={save}
+                region={current.region}
                 showSize={false}
                 onModel={({ animated: found }) => {
                   const key = current.key
@@ -606,15 +608,21 @@ type RendererContent = {
 export function GlbBody({ content, resourceAddress, t }: { content: RendererContent; resourceAddress: string; t: T }) {
   const file = useMemo(() => sessionFileOf(resourceAddress), [resourceAddress])
   const own = Boolean(file && STUDIO_EXTENSIONS.includes(extensionOf(file.path)))
-  const data = useSessionData(file && !own ? file.sessionId : undefined)
-  const taskId = useMemo(() => {
-    if (!file || own) return undefined
+  const data = useSessionData(file?.sessionId)
+  const task = useMemo(() => {
+    if (!file) return undefined
     const path = displayPath(file.path)
-    return data.tasks.find((r) => r.taskId && [r.localFile, ...(r.files ?? [])].some((f) => f && displayPath(f) === path))?.taskId ?? undefined
-  }, [file, own, data.tasks])
+    return data.tasks.find((r) => r.taskId && [r.localFile, ...(r.files ?? [])].some((f) => f && displayPath(f) === path))
+  }, [file, data.tasks])
+  const taskId = task?.taskId ?? undefined
+  const access = modelAccess(task?.withheld, usePlan(Boolean(task?.withheld)))
   const load = `${resourceAddress}#${content.revision ?? 0}`
   const [loaded, setLoaded] = useState<string>()
   if (content.kind !== 'renderer') return null
+  if (file && !data.loaded) return null
+  if (task && taskId && access !== 'open') {
+    return <WithheldStage t={t} taskId={taskId} resource={task.resource} region={task.region} onAvailable={data.refresh} />
+  }
   return (
     <div className="meshy-root meshy-preview">
       <StageViewer

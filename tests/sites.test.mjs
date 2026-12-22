@@ -3,7 +3,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
-import { isMeshyHost, siteUrl, SITES, tagged, UTM_SOURCE } from '../src/client/sites.ts'
+import { isMeshyHost, modelPreviewUrl, siteUrl, SITES, tagged, UTM_SOURCE } from '../src/client/sites.ts'
 import { en, zh } from '../src/client/locales.ts'
 
 test('sites: a page of each site carries utm_source=dsh, on meshy.ai for global and meshy.cn for China', () => {
@@ -12,6 +12,8 @@ test('sites: a page of each site carries utm_source=dsh, on meshy.ai for global 
   assert.equal(siteUrl('cn'), 'https://meshy.cn/?utm_source=dsh')
   assert.equal(siteUrl('global', '/pricing'), 'https://www.meshy.ai/pricing?utm_source=dsh')
   assert.equal(siteUrl('cn', '/pricing'), 'https://meshy.cn/pricing?utm_source=dsh')
+  assert.equal(modelPreviewUrl('cn', 'task-1'), 'https://meshy.cn/workspace?select_task=task-1&utm_source=dsh')
+  assert.equal(modelPreviewUrl('global', 'task&x=1'), 'https://www.meshy.ai/workspace?select_task=task%26x%3D1&utm_source=dsh')
   assert.equal(siteUrl('cn', '/integrations/unreal-engine'), 'https://meshy.cn/integrations/unreal-engine?utm_source=dsh')
 })
 

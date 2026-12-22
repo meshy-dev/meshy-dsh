@@ -770,6 +770,8 @@ test("tasks: a finished task whose model files came without links made a model, 
   const task = (output, status = "SUCCEEDED", type = "image-to-3d") => ({ id: "0190free000001", type, status, input: {}, output });
   for (const [name, output, type] of [
     ["a model", WITHHELD_MODEL, "image-to-3d"],
+    ["a web-only preview in a GLB field", { model_urls: { glb: "https://assets.meshy.ai/m.meshy?x=1" } }, "image-to-3d"],
+    ["a web-only rig", { rigged_character_glb_url: "https://assets.meshy.ai/m.meshy" }, "rig"],
     ["a model listing its formats without links", { model_urls: { glb: null, fbx: null }, thumbnail_url: null }, "text-to-3d-refine"],
     ["a rig", WITHHELD_RIG, "rig"],
     ["an animation", WITHHELD_ANIMATION, "animate"],

@@ -118,6 +118,9 @@ test("compose: guides the meshy tool and the skills' cost rule, adapts only to i
   assert.ok(!/--with-key/.test(base));
   assert.match(base, /meshy_input\//);
   assert.match(base, /meshy_sign_in/);
+  // A model sent without file links downloads by plan: where the tool does not download it, the
+  // agent opens it for the user to preview on Meshy and takes no other route to its files.
+  assert.match(base, /A model Meshy sent without downloadable file links downloads as usual on Pro and higher plans\. When the `meshy` tool says it does not download one, open the task with `meshy_preview_model` and tell the user what the tool says: preview it on the Meshy website, or upgrade where it offers that\. Do not download, export or convert it any other way, including through the shell\./);
   // Parameters come from the schema: a native call's `--help` is plain text the tool drops.
   assert.match(base, /\["schema", "image-to-3d", "create"\]/);
   assert.ok(!/\["image-to-3d", "create", "--help"\]/.test(base));

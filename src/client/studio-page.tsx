@@ -9,7 +9,7 @@ import {
 import qrcode from 'qrcode-generator'
 import {
   api, authRevisionNow, CreditIcon, docsUrl, fetchModelBytes, getOpenBundle, getStartSession, loadViewer, Logo, MeshyGlyph,
-  notifyAuthChanged, readPlugin, setSite, useAuthRevision, usePlugin, useSite,
+  notifyAuthChanged, readPlugin, setSite, signInShown, useAuthRevision, usePlan, usePlugin, useSignInAsked, useSite,
   PACKAGE, RELEASES, REPO, SITES, siteUrl, tagged,
   type PluginInfo, type Site,
 } from './common.tsx'
@@ -24,8 +24,9 @@ import {
   type PresetFilter, type PresetId, type SuggestionId, type WorkModel as WorkModelChoice,
 } from './home.ts'
 import { detectLocale, type T } from './locales.ts'
+import { modelAccess } from './model-access.ts'
 import { createModelQueue, createModelView, type ModelQueue, type ModelState, type ModelView, type ViewState } from './model-queue.ts'
-import { StageViewer, ViewerFailed, ViewerLoading, viewerError, WithheldStage, type SaveAction } from './stage.tsx'
+import { StageViewer, ViewerFailed, ViewerLoading, viewerError, WithheldStage } from './stage.tsx'
 import type { Viewer } from './viewer.ts'
 import { actionPrompt, kindOf, phaseOf, resourceLabel, titleOf, type LibraryItem } from './workbench.ts'
 import { useWelcome, WelcomeDialog } from './welcome.tsx'
@@ -896,6 +897,14 @@ function MyAssets({ t, onCreate }: { t: T; onCreate(): void }) {
   const shownPage = Math.min(page, pages)
   const shown = assets.slice((shownPage - 1) * ASSETS_PAGE_SIZE, shownPage * ASSETS_PAGE_SIZE)
   const running = live.some((it) => phaseOf({ status: it.status }) === 'active')
+  // A model without links opens and goes to a new session only on a plan that downloads it uncounted (model-access.ts).
+  const plan = usePlan(live.some((it) => it.withheld))
+  const opens = (item: LibraryItem) => modelAccess(item.withheld, plan) === 'open'
+  // A sign-in asked for from the preview (stage.tsx ViewerSignIn) opens in the page's settings, over nothing.
+  const signInAsked = useSignInAsked()
+  useEffect(() => {
+    if (signInAsked) setPreview(null)
+  }, [signInAsked])
 
   useEffect(() => {
     if (!running || loading || Date.now() - shownAt > RECENT_POLL_FOR_MS) return
@@ -903,11 +912,9 @@ function MyAssets({ t, onCreate }: { t: T; onCreate(): void }) {
     return () => clearTimeout(timer)
   }, [running, loading, shownAt, loadLibrary])
 
-  const useInNewSession = async (item: LibraryItem, kind: 'save' | 'use' = 'use') => {
+  const useInNewSession = async (item: LibraryItem) => {
     const target = { taskId: item.taskId, resource: item.resource, title: titleOf(item, 56, locale) }
-    const prompt = kind === 'save'
-      ? actionPrompt('save', target, locale)
-      : actionPrompt(kindOf(item) === 'image' ? 'imageTo3d' : 'useInSession', target, locale)
+    const prompt = actionPrompt(kindOf(item) === 'image' ? 'imageTo3d' : 'useInSession', target, locale)
     const startSession = getStartSession()
     if (startSession) {
       startSession(prompt)
@@ -920,18 +927,6 @@ function MyAssets({ t, onCreate }: { t: T; onCreate(): void }) {
   }
 
   const previewKind = preview ? kindOf(preview) : null
-  // My assets has no chat, and so no workspace a saved copy could be in: a model whose files came
-  // without links is saved in a new chat, whose agent puts the request to it.
-  const save: SaveAction | undefined = preview
-    ? {
-        label: t('viewer.withheldSaveNewChat'),
-        run: () => {
-          const target = preview
-          setPreview(null)
-          void useInNewSession(target, 'save')
-        },
-      }
-    : undefined
   const dateOf = (at: number) => new Intl.DateTimeFormat(locale === 'zh' ? 'zh-CN' : 'en-US', { dateStyle: 'medium' }).format(at)
   const pick = (next: () => void) => {
     next()
@@ -984,7 +979,7 @@ function MyAssets({ t, onCreate }: { t: T; onCreate(): void }) {
                       <span className="meshy-recent-meta">{[state, item.createdAt ? dateOf(item.createdAt) : null].filter(Boolean).join(' · ')}</span>
                     )}
                   </span>
-                  {phase === 'done' && (
+                  {phase === 'done' && opens(item) && (
                     <button
                       type="button"
                       className="meshy-recent-action"
@@ -1055,7 +1050,7 @@ function MyAssets({ t, onCreate }: { t: T; onCreate(): void }) {
         closeLabel={t('close')}
         className="meshy-root meshy-modal"
         footer={
-          preview ? (
+          preview && opens(preview) ? (
             <>
               <Button variant="outline" onClick={() => setPreview(null)}>{t('close')}</Button>
               <Button
@@ -1074,10 +1069,13 @@ function MyAssets({ t, onCreate }: { t: T; onCreate(): void }) {
       >
         {preview && previewKind === 'model' && (
           <div className="meshy-modal-viewer">
-            {preview.withheld ? (
-              <WithheldStage t={t} save={save} />
+            {!opens(preview) ? (
+              <WithheldStage t={t} taskId={preview.taskId} resource={preview.resource} onAvailable={() => {
+                setPreview({ ...preview, withheld: false })
+                void loadLibrary(true)
+              }} />
             ) : (
-              <StageViewer source={{ kind: 'task', resource: preview.resource, taskId: preview.taskId }} variants={preview.variants} t={t} save={save} />
+              <StageViewer source={{ kind: 'task', resource: preview.resource, taskId: preview.taskId }} variants={preview.variants} t={t} />
             )}
           </div>
         )}
@@ -1780,6 +1778,13 @@ export function MeshyPage({ t }: { t: T }) {
   const pageRef = useRef<HTMLDivElement>(null)
   const [settings, setSettings] = useState(false)
   const [status] = usePageStatus()
+  // A stage asked for a sign-in (a model the sign-in has no access to download): the settings hold it.
+  const signInAsked = useSignInAsked()
+  useEffect(() => {
+    if (!signInAsked) return
+    setSettings(true)
+    signInShown()
+  }, [signInAsked])
   // Where the page's links go, its one source (account-menu.ts linkSite): the account's site once
   // signed in. The pictures stay on `site`, the CDN guessed near the user.
   const linkTo = linkSite(status?.auth, site)
