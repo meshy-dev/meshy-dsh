@@ -987,13 +987,10 @@ body[data-ds-dark-theme] .meshy-root .meshy-slider{--meshy-slider-on:var(--meshy
 .meshy-image img{max-width:100%;max-height:100%;object-fit:contain;border-radius:6px;box-shadow:0 1px 2px rgba(0,0,0,.08)}
 .meshy-pending{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:24px;text-align:center}
 .meshy-pending-bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;filter:blur(18px) saturate(.8);opacity:.35}
-.meshy-pending-bg[data-input]{box-sizing:border-box;padding:24px 24px 120px;object-fit:contain;filter:none;opacity:1}
+/* The user's own picture stays recognisable behind the progress; a light blur keeps its lines off the text. */
+.meshy-pending-bg[data-input]{filter:blur(3px);opacity:.6}
 .meshy-pending-card{position:relative;display:flex;flex-direction:column;align-items:center;gap:10px;width:min(260px,100%)}
 .meshy-pending-card .meshy-progress{width:min(220px,85%)}
-/* Over the user's own picture: the progress sits below it, on a card that keeps it legible. */
-.meshy-pending:has(>.meshy-pending-bg[data-input]){justify-content:flex-end}
-.meshy-pending-bg[data-input]~.meshy-pending-card{box-sizing:border-box;padding:14px 16px;border-radius:14px;background:color-mix(in srgb,var(--dsw-alias-bg-base) 85%,transparent);box-shadow:0 2px 12px rgba(0,0,0,.08);backdrop-filter:blur(8px)}
-.meshy-pending-bg[data-input]~.meshy-pending-card .meshy-logo{display:none}
 .meshy-studio-info{flex:none;display:flex;flex-direction:column;gap:2px;padding:10px 12px 8px}
 .meshy-studio-title{display:flex;align-items:center;gap:8px;min-width:0;font-size:14px;line-height:20px;font-weight:500}
 .meshy-studio-toolbar{position:absolute;left:50%;bottom:10px;z-index:2;transform:translateX(-50%);display:flex;align-items:center;gap:2px;max-width:calc(100% - 16px);padding:4px;border-radius:12px;white-space:nowrap;background:color-mix(in srgb,var(--dsw-alias-bg-base) 88%,transparent);border:.5px solid var(--dsw-alias-border-l2);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);box-shadow:0 4px 12px rgba(0,0,0,.12)}
