@@ -5,7 +5,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   actionPrompt, agoText, assetsOf, cardOf, COMMAND_ENTRIES, displayPath, ENTRIES, entryPrompt, fileAddress, findAsset,
-  kindOf, libraryShows, mention, parseMeshyCard, phaseOf, putInComposer, runEntry, sessionFileOf, titleOf,
+  kindOf, libraryShows, mention, MOTION_STEPS, MOTION_VIDEO, motionLabel, motionLead, motionLength, motionWithoutModel, parseMeshyCard, phaseOf, putInComposer, runEntry, sessionFileOf, titleOf,
 } from '../src/client/workbench.ts'
 import { en, zh, NS } from '../src/client/locales.ts'
 
@@ -26,8 +26,15 @@ test('locales: en and zh have exact key parity and non-empty strings', () => {
     assert.ok(`entry.${id}` in en && `entry.${id}.detail` in en, `missing entry strings for ${id}`)
   }
   // Every Studio next step has a label.
-  for (const id of ['uvUnwrap', 'printMenu', 'printCheck', 'printRepair', 'multiColor', 'splitParts', 'resize', 'slicer']) {
+  for (const id of ['uvUnwrap', 'printMenu', 'printCheck', 'printRepair', 'multiColor', 'splitParts', 'resize', 'slicer', 'rig', 'rigBiped', 'rigQuadruped', 'animate', 'motionText', 'motionVideo', 'applyMotion']) {
     assert.ok(`action.${id}` in en, `missing action label for ${id}`)
+  }
+  // A video entry's notices name a video, not images.
+  assert.equal(en['entry.tooManyVideos'], 'Pick one video')
+  assert.equal(zh['entry.tooManyVideos'], '只能选一个视频')
+  for (const key of ['entry.uploadingVideo', 'entry.videoFailed', 'entry.tooManyVideos']) {
+    assert.doesNotMatch(en[key], /image/i, key)
+    assert.doesNotMatch(zh[key], /图片/, key)
   }
   assert.ok(!Object.keys(en).some((k) => k.startsWith('create.')), 'the chat tab is gone, and its strings with it')
 })
@@ -76,6 +83,40 @@ test('entries: images are picked, saved, then named; nothing is put in the compo
   // A text entry asks for no image.
   const text = await run(textTo3d, [])
   assert.deepEqual(text.log, [['put', '生成一个 3D 模型：']])
+})
+
+test('entries: a motion from a video picks one video, saves it, then names it and the rigged character', async () => {
+  const file = (name) => ({ name, size: 10 })
+  const run = async (picked, { failSave = false } = {}) => {
+    const log = []
+    const result = await runEntry(MOTION_VIDEO, 'zh', {
+      pick: async (multiple, media) => { log.push(['pick', multiple, media]); return picked },
+      save: async (f) => { if (failSave) throw new Error('disk full'); log.push(['save', f.name]); return `meshy_input/${f.name}` },
+      put: async (text) => { log.push(['put', text]); return 'composer' },
+      onSaving: () => log.push(['saving']),
+    }, { taskId: 'rig1', file: 'meshy_output/hero-rigged.glb' })
+    return { result, log }
+  }
+  assert.ok(!ENTRIES.includes(MOTION_VIDEO) && !COMMAND_ENTRIES.includes(MOTION_VIDEO), 'it starts from a character, not a menu')
+  const one = await run([file('dance.mp4')])
+  assert.deepEqual(one.result, { status: 'composer' })
+  assert.deepEqual(one.log, [
+    ['pick', false, 'video'], ['saving'], ['save', 'dance.mp4'],
+    ['put', '照着视频 meshy_input/dance.mp4 里人物的动作，给绑好骨骼的 meshy_output/hero-rigged.glb (任务 rig1) 做一个动作。'],
+  ])
+  assert.deepEqual((await run([])).result, { status: 'cancelled' })
+  assert.deepEqual((await run([file('a.mp4'), file('b.mp4')])).result, { status: 'tooMany', max: 1 })
+  const failed = await run([file('dance.mov')], { failSave: true })
+  assert.deepEqual(failed.result, { status: 'failed', message: 'disk full' })
+  assert.ok(!failed.log.some(([step]) => step === 'put'))
+  // The video is named as a path for the CLI, not as a file mention; no option or price.
+  const en = entryPrompt('motionVideo', ['meshy_input/dance.mp4'], 'en', { taskId: 'rig1' })
+  assert.equal(en, 'Make the rigged task rig1 move like the person in the video meshy_input/dance.mp4.')
+  for (const locale of ['en', 'zh']) assert.doesNotMatch(entryPrompt('motionVideo', ['meshy_input/dance.mp4'], locale, { taskId: 'rig1' }), /@|--|credits|积分/)
+  // The image entries still pick images.
+  const log = []
+  await runEntry(ENTRIES[0], 'en', { pick: async (multiple, media) => { log.push(media); return [] }, save: async () => '', put: async () => 'none' })
+  assert.deepEqual(log, ['image'])
 })
 
 test('entries: /meshy adds Creative Lab (one photo) to the Studio\'s four; its request asks the agent to offer the products', () => {
@@ -196,6 +237,20 @@ test('actionPrompt: produces context-aware EN and ZH prompts referencing task/fi
   const libZh = actionPrompt('useInSession', { taskId: '0190-lib', resource: 'image-to-3d', title: 'Shiba' }, 'zh')
   assert.match(libZh, /0190-lib/)
   assert.match(libZh, /Shiba/)
+})
+
+test('actionPrompt: rigging names the skeleton, a humanoid with fingers or a four-legged animal; a motion is described', () => {
+  const target = { taskId: '0190abc', file: 'meshy_output/hero.glb' }
+  assert.equal(actionPrompt('rigBiped', target, 'zh'), '给人形角色 meshy_output/hero.glb (任务 0190abc) 绑定骨骼，带手指。')
+  assert.equal(actionPrompt('rigBiped', target, 'en'), 'Rig the humanoid character meshy_output/hero.glb (task 0190abc), with finger bones.')
+  assert.equal(actionPrompt('rigQuadruped', target, 'zh'), '给四足动物 meshy_output/hero.glb (任务 0190abc) 绑定骨骼。')
+  assert.equal(actionPrompt('rigQuadruped', target, 'en'), 'Rig the four-legged animal meshy_output/hero.glb (task 0190abc).')
+  assert.equal(actionPrompt('motionText', { taskId: 'rig1' }, 'zh'), '给绑好骨骼的 任务 rig1 做一个动作：')
+  assert.equal(actionPrompt('motionText', { taskId: 'rig1' }, 'en'), 'Make the rigged task rig1 do this motion: ')
+  // No step promises a clip it does not make, names a CLI option or a price.
+  for (const kind of ['rigBiped', 'rigQuadruped', 'animate', 'motionText']) {
+    for (const locale of ['en', 'zh']) assert.doesNotMatch(actionPrompt(kind, target, locale), /walk|走路|--|credit|积分/)
+  }
 })
 
 test('putInComposer: replaces only an empty draft, inserts otherwise, falls back to the clipboard', async () => {
@@ -353,6 +408,35 @@ test('assetsOf: a rig shows its source model name and picture and is marked anim
   const files = assetsOf([tasks[0]], [{ file: 'meshy_output/husky-walking.glb', size: 1, mtimeMs: T0 + 5 }], 'en', { now: T0 + 60_000 })
   assert.equal(files.find((a) => a.file === 'meshy_output/husky-walking.glb').animated, true)
   assert.equal(actionPrompt('animate', { taskId: 'rig1' }, 'en'), 'Give the rigged task rig1 another animation: ')
+})
+
+test('assetsOf: a rig carries the skeleton its request asked for, and an animation its rig\'s', () => {
+  const T0 = 1_700_000_000_000
+  const tasks = [
+    { id: 'm', resource: 'image-to-3d', taskId: 'dog', status: 'SUCCEEDED', progress: 100, startedAt: T0, createdAt: T0, title: 'Corgi' },
+    { id: 'r', resource: 'rig', taskId: 'rig4', status: 'SUCCEEDED', progress: 100, startedAt: T0 + 10, createdAt: T0 + 10, parentTaskId: 'dog', rigType: 'quadruped', variants: ['rigged', 'walking', 'running'] },
+    { id: 'a', resource: 'animate', taskId: 'anim4', status: 'SUCCEEDED', progress: 100, startedAt: T0 + 20, createdAt: T0 + 20, parentTaskId: 'rig4', variants: ['animation'] },
+    { id: 'h', resource: 'rig', taskId: 'rig2', status: 'SUCCEEDED', progress: 100, startedAt: T0 + 30, createdAt: T0 + 30, rigType: 'biped', variants: ['rigged'] },
+    { id: 'x', resource: 'animate', taskId: 'anim9', status: 'SUCCEEDED', progress: 100, startedAt: T0 + 40, createdAt: T0 + 40, parentTaskId: 'elsewhere', variants: ['animation'] },
+  ]
+  const assets = assetsOf(tasks, [{ file: 'meshy_output/fox-walking.glb', size: 1, mtimeMs: T0 + 50 }], 'en', { now: T0 + 60_000 })
+  const of = (key) => assets.find((a) => a.key === key)?.rigType
+  assert.equal(of('task:rig4'), 'quadruped')
+  assert.equal(of('task:anim4'), 'quadruped')
+  assert.equal(of('task:rig2'), 'biped')
+  assert.equal(of('task:dog'), null)
+  // A rig this chat did not make, or a workspace file: unknown, so the Studio offers every motion.
+  assert.equal(of('task:anim9'), null)
+  assert.equal(of('file:meshy_output/fox-walking.glb'), null)
+  // The lead step those give: a four-legged rig asks for another animation; a humanoid, or a rig
+  // of unknown kind, gets the menu of a motion described in words or taken from a video.
+  assert.deepEqual(MOTION_STEPS, ['motionText', 'motionVideo'])
+  assert.equal(motionLead(of('task:rig4')), 'animate')
+  assert.equal(motionLead(of('task:anim4')), 'animate')
+  assert.equal(motionLead(of('task:rig2')), MOTION_STEPS)
+  assert.equal(motionLead(of('task:anim9')), MOTION_STEPS)
+  assert.equal(motionLead(of('file:meshy_output/fox-walking.glb')), MOTION_STEPS)
+  assert.equal(motionLead(undefined), MOTION_STEPS)
 })
 
 test('libraryShows: a failed read shows its error even after a signed-out answer; signed out and empty stay', () => {
@@ -745,4 +829,44 @@ test('showcase textures: only the Showcase brings textures down; the Studio draw
   assert.match(viewer, /if \(signal\?\.aborted\) \{\n\s+for \(const picture of picturesOf\(root\)\) picture\.close\?\.\(\)/)
   assert.match(viewer, /if \(signal\?\.aborted\) \{\n\s+closePictures\(\)/)
   assert.match(viewer, /new WebGLRenderer\(\{ antialias: true, alpha: true \}\)\n\s+\} catch \(error\) \{\n\s+closePictures\(\)/)
+})
+
+test('assetsOf: a motion clip stays with the models once it ends, playable only as a GLB, and goes on a character', () => {
+  const T0 = 1_700_000_000_000
+  const tasks = [
+    { id: 't', resource: 'text-to-motion', kind: 'model', taskId: 'tm1', status: 'SUCCEEDED', progress: 100, startedAt: T0, createdAt: T0, prompt: 'a person waves', motion: { format: 'fbx', durationMs: 3000 }, variants: [], formats: ['fbx'] },
+    { id: 'v', resource: 'video-to-motion', kind: 'model', taskId: 'vm1', status: 'SUCCEEDED', progress: 100, startedAt: T0 + 10, createdAt: T0 + 10, motion: { format: 'glb', durationMs: 12300 }, variants: ['motion'], formats: ['glb'] },
+    // Running, before the host has read its output: its resource says it is one.
+    { id: 'r', resource: 'video-to-motion', taskId: 'vm2', status: 'IN_PROGRESS', progress: 40, startedAt: T0 + 20, createdAt: T0 + 20 },
+  ]
+  const assets = assetsOf(tasks, [], 'en', { now: T0 + 60_000 })
+  const text = assets.find((a) => a.taskId === 'tm1')
+  const video = assets.find((a) => a.taskId === 'vm1')
+  assert.equal(text.kind, 'model')
+  assert.deepEqual(text.motion, { format: 'fbx', durationMs: 3000 })
+  assert.equal(text.animated, false, 'an FBX or BVH clip has nothing to play here')
+  assert.equal(video.kind, 'model')
+  assert.equal(video.animated, true, 'a GLB clip plays in the viewer')
+  assert.deepEqual(assets.find((a) => a.taskId === 'vm2').motion, { format: null, durationMs: null })
+  assert.equal(assets.find((a) => a.taskId === 'vm2').phase, 'active')
+  // Other assets are not motions.
+  assert.equal(assetsOf([{ id: 'm', resource: 'image-to-3d', taskId: 'm1', status: 'SUCCEEDED', startedAt: T0, createdAt: T0 }], [], 'en', { now: T0 }).at(0).motion, null)
+  // Its card names the type and length; its step asks for it to be put on a rigged humanoid.
+  assert.equal(motionLabel(text, 'en'), 'Text to motion · 3 s')
+  assert.equal(motionLabel(video, 'zh'), '视频生动作 · 12.3 秒')
+  assert.equal(motionLabel({ resource: 'text-to-motion', motion: { format: null, durationMs: null } }, 'zh'), '文生动作')
+  assert.equal(motionLength({ format: 'bvh', durationMs: 4500 }, 'en'), '4.5 s')
+  assert.equal(motionLength(null, 'en'), null)
+  assert.equal(actionPrompt('applyMotion', { taskId: 'tm1' }, 'zh'), '把动作 任务 tm1 套到绑好骨骼的人形角色上：')
+  assert.equal(actionPrompt('applyMotion', { taskId: 'tm1' }, 'en'), 'Put the motion task tm1 on a rigged humanoid character: ')
+  assert.ok(en['motion.note'] && zh['motion.note'])
+  // What the Studio, My assets and a file's preview show: the note for a clip with no GLB, the viewer
+  // for a video's GLB; the same for a task row the host has not read yet, by its resource.
+  assert.equal(motionWithoutModel(text), true)
+  assert.equal(motionWithoutModel(video), false)
+  assert.equal(motionWithoutModel({ resource: 'text-to-motion' }), true)
+  assert.equal(motionWithoutModel({ resource: 'video-to-motion', variants: [] }), true)
+  assert.equal(motionWithoutModel({ resource: 'video-to-motion', motion: { format: 'glb', durationMs: 1000 }, variants: ['motion'] }), false)
+  assert.equal(motionWithoutModel({ resource: 'animate', variants: ['animation'] }), false)
+  assert.equal(motionWithoutModel({ resource: 'image-to-3d', variants: [] }), false)
 })

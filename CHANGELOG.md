@@ -1,5 +1,62 @@
 # Changelog
 
+## [0.7.4] - 2026-12-24
+
+### Added
+
+- Four-legged animals rig too. The agent rigs a dog, a horse or a cat as one (`rigging create
+  --animation-type quadruped`), without a skeleton template or finger bones, which a four-legged
+  rig does not take. Its rig usually comes with walking and running clips, as a humanoid's does, and
+  its other actions come from the four-legged entries of Meshy's animation library.
+- A humanoid rig has finger bones. The agent passes `--include-fingers` unless you ask for none or
+  the model is a quad mesh (Meshy T3 Preview's default, or a model made or remeshed with quad
+  topology), where Meshy refuses them; if Meshy refuses them for another model, it rigs that model
+  again without them. Either way, it tells you when a humanoid rig has no finger bones, and why.
+- Motions made from words or a video. For a rigged humanoid, the agent makes a motion with Meshy's
+  text to motion (`--mode prime` for the best quality, `swift` faster and cheaper, 2 to 10
+  seconds) when the bundled clips and the library have none that fits, or with video to motion
+  from a video of a person (MP4, MOV or AVI, 2 to 60 seconds, up to 200 MB), then puts it on the
+  character (`animations create --motion-task-id`), which the Studio plays. A motion on its own is
+  a clip without a character: the Studio and My assets list it, a clip from a video (a GLB of the
+  motion on a stand-in character) plays there as it is, and a clip from words (FBX or BVH, a
+  skeleton alone) shows only once it is on a character. Both are estimated from the published price
+  list. A free plan may be refused them while rigging and library actions still work; the agent
+  then offers a library action. The skills come from meshy-3d-agent and already cover text to
+  motion, but not four-legged rigs, finger bones or video to motion, so those are in the plugin's
+  system prompt (`lib/compose.js`), as the low-poly model is, with how the Studio shows a motion
+  clip.
+
+### Changed
+
+- The Studio's rig step is a menu of the skeleton to rig: **Humanoid, with fingers** or
+  **Four-legged animal** (**人形角色（带手指）** / **四足动物**). It no longer asks for a walking
+  animation: the rig carries its walking and running clips anyway.
+- A rigged character's lead step, **New animation**, is a menu for a humanoid: **Describe a motion**
+  puts a request to finish in the message box, and **Motion from a video** asks for one MP4, MOV or
+  AVI video, saves it under `meshy_input/` like a picked image, and puts a request naming the video
+  and the character in the message box. A rig known to be four-legged keeps the single request for
+  another animation, since Meshy puts a generated motion on a humanoid only. The skeleton is read
+  from the rig task's own request (biped when it names none), and an animation takes its rig's; a
+  rig this chat did not make, or a rigged file, shows the menu, and the agent decides.
+- Motions made from words or a video show up. My assets lists text to motion and video to motion
+  tasks with the models, under **Animation**, each card with its type and length (**Text to motion ·
+  3 s** / **文生动作 · 3 秒**). A video to motion clip is a GLB of the motion on a stand-in character
+  and opens in the viewer; a text to motion clip (FBX or BVH, a skeleton alone) opens to a note that
+  it shows once it is on a character. Either one's action, **Put on a character** (**套到角色上**),
+  opens a new session with "Put the motion … on a rigged humanoid character: " in the message box.
+  In the Studio, such a task no longer leaves the grid when it ends: it stays with the models, with
+  the same note or viewer, its type and length under the title, **Put on a character** as its lead
+  step, and its own file (FBX, BVH or GLB) to export; a text to motion FBX saved to the workspace
+  and opened as a file shows the same note and button instead of an empty viewer. Before, a
+  finished motion task counted as having made nothing, so the Studio dropped it and My assets never
+  listed it. Like every row there, these are the account's API tasks: motions made on the Meshy
+  website are not listed (nor could they be put on a character through the API).
+- Picked files saved under `meshy_input/` may be videos as well as images: MP4, MOV or AVI, told by
+  their bytes, up to the 200 MB video to motion takes. Each entry names the kind it asked for, and
+  the host takes only that kind: a picture renamed `.mp4` is not taken as a video, nor a video as an
+  image. A request that names no kind takes an image, as before. Images keep their 20 MB limit,
+  checked against the declared size before the file is read, as a video's 200 MB is.
+
 ## [0.7.3] - 2026-12-24
 
 ### Changed

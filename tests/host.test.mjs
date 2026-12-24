@@ -980,6 +980,51 @@ test("host: the routes serve this chat's tasks, the library, local models, image
   assert.equal((await send("session=sess-1", Buffer.alloc(0))).status, 400);
   assert.equal((await send("name=x.png", png)).status, 400);
   assert.equal((await send("session=sess-9&name=x.png", png)).status, 404);
+  // A video picked in the Studio for a motion (`kind=video`): MP4, MOV or AVI by its bytes, saved the same way.
+  const box = (brand) => Buffer.concat([Buffer.from([0, 0, 0, 0x20]), Buffer.from(`ftyp${brand}`, "latin1"), Buffer.alloc(24, 1)]);
+  const mp4 = box("isom");
+  assert.deepEqual(await (await send("kind=video&session=sess-1&name=" + encodeURIComponent("Dance Clip.MP4"), mp4)).json(), { file: "meshy_input/Dance-Clip.mp4" });
+  assert.deepEqual(readFileSync(join(ws, "meshy_input", "Dance-Clip.mp4")), mp4);
+  assert.deepEqual(await (await send("kind=video&session=sess-1&name=take.mov", box("qt  "))).json(), { file: "meshy_input/take.mov" });
+  const avi = Buffer.concat([Buffer.from("RIFF", "latin1"), Buffer.alloc(4, 1), Buffer.from("AVI LIST", "latin1"), Buffer.alloc(8, 1)]);
+  assert.deepEqual(await (await send("kind=video&session=sess-1&name=" + encodeURIComponent("../跳舞.avi"), avi)).json(), { file: "meshy_input/video.avi" });
+  // A still image in the same box layout (HEIF, AVIF) is no video.
+  const heic = await send("kind=video&session=sess-1&name=photo.heic", box("heic"));
+  assert.equal(heic.status, 400);
+  assert.deepEqual(await heic.json(), { error: "the file is not an MP4, MOV or AVI video" });
+  // Each entry takes only its own kind: a picture renamed .mp4 is no video, a video is no image,
+  // and without `kind` the route takes an image, as it did before videos.
+  const pictureAsVideo = await send("kind=video&session=sess-1&name=clip.mp4", png);
+  assert.equal(pictureAsVideo.status, 400);
+  assert.deepEqual(await pictureAsVideo.json(), { error: "the file is not an MP4, MOV or AVI video" });
+  const videoAsImage = await send("kind=image&session=sess-1&name=still.png", mp4);
+  assert.equal(videoAsImage.status, 400);
+  assert.deepEqual(await videoAsImage.json(), { error: "the file is not a PNG, JPEG or WebP image" });
+  const videoWithoutKind = await send("session=sess-1&name=clip.mp4", mp4);
+  assert.equal(videoWithoutKind.status, 400);
+  assert.deepEqual(await videoWithoutKind.json(), { error: "the file is not a PNG, JPEG or WebP image" });
+  assert.deepEqual(await (await send("kind=image&session=sess-1&name=fox.png", png)).json(), { file: "meshy_input/fox.png" });
+  for (const kind of ["audio", "toString", "__proto__"]) {
+    const res = await send(`kind=${kind}&session=sess-1&name=x.png`, png);
+    assert.equal(res.status, 400, kind);
+    assert.deepEqual(await res.json(), { error: "kind must be image or video" });
+  }
+  assert.deepEqual(await (await send("kind=video&session=sess-1", Buffer.alloc(0))).json(), { error: "a video is required" });
+  assert.equal(readdirSync(join(ws, "meshy_input")).some((f) => /^(clip|still|x)\./.test(f)), false, "nothing refused is saved");
+  // Images keep their 20 MB, though a video may be larger.
+  const bigPng = await send("session=sess-1&name=big.png", Buffer.concat([png, Buffer.alloc(20 << 20)]));
+  assert.equal(bigPng.status, 413);
+  assert.deepEqual(await bigPng.json(), { error: "the image is over 20 MB" });
+  const bigMp4 = Buffer.concat([mp4, Buffer.alloc(20 << 20)]);
+  assert.deepEqual(await (await send("kind=video&session=sess-1&name=long.mp4", bigMp4)).json(), { file: "meshy_input/long.mp4" });
+  // A declared size over the kind's limit is refused before the body is read.
+  const declared = (query, length) => input(new Request(`http://host/api/meshy.input?${query}`, { method: "POST", headers: { "content-length": String(length) }, body: png }));
+  const overVideo = await declared("kind=video&session=sess-1&name=huge.mp4", 200_000_001);
+  assert.equal(overVideo.status, 413);
+  assert.deepEqual(await overVideo.json(), { error: "the video is over 200 MB" });
+  const overImage = await declared("session=sess-1&name=huge.png", (20 << 20) + 1);
+  assert.equal(overImage.status, 413);
+  assert.deepEqual(await overImage.json(), { error: "the image is over 20 MB" });
 
   // 5. /api/meshy.env.hdr
   const hdrRes = await routeMap.get("/api/meshy.env.hdr")(new Request("http://host/api/meshy.env.hdr"));
@@ -1861,4 +1906,28 @@ test("host: a Showcase model is asked by its work and model ids, one not listed 
   } finally {
     globalThis.fetch = realFetch;
   }
+});
+
+test("uploads: sniffVideo tells MP4, MOV and AVI by their bytes, and nothing else", async () => {
+  const { sniffVideo, sniffImage } = await import("../lib/uploads.js");
+  const box = (type, rest = "") => Buffer.concat([Buffer.from([0, 0, 0, 0x20]), Buffer.from(type + rest, "latin1"), Buffer.alloc(24, 1)]);
+  assert.equal(sniffVideo(box("ftyp", "isom")), "mp4");
+  assert.equal(sniffVideo(box("ftyp", "mp42")), "mp4");
+  assert.equal(sniffVideo(box("ftyp", "qt  ")), "mov");
+  // A QuickTime movie written without a file type box starts with another atom.
+  for (const atom of ["moov", "mdat", "wide", "free", "skip"]) assert.equal(sniffVideo(box(atom)), "mov", atom);
+  assert.equal(sniffVideo(Buffer.concat([Buffer.from("RIFF", "latin1"), Buffer.alloc(4, 1), Buffer.from("AVI LIST", "latin1"), Buffer.alloc(8, 1)])), "avi");
+  // HEIF and AVIF stills share the box layout but are pictures.
+  for (const brand of ["heic", "heix", "mif1", "msf1", "avif", "avis"]) assert.equal(sniffVideo(box("ftyp", brand)), null, brand);
+  // Any other file type brand passes as MP4 (M4A audio, 3GP and the like): Meshy measures the file
+  // at create and refuses one it cannot read before charging.
+  assert.equal(sniffVideo(box("ftyp", "M4A ")), "mp4");
+  assert.equal(sniffVideo(box("ftyp", "3gp4")), "mp4");
+  // Pictures, a WebP's RIFF among them, text and a buffer too short to tell are not videos.
+  const webp = Buffer.concat([Buffer.from("RIFF", "latin1"), Buffer.alloc(4, 1), Buffer.from("WEBPVP8 ", "latin1"), Buffer.alloc(8, 1)]);
+  assert.equal(sniffImage(webp), "webp");
+  assert.equal(sniffVideo(webp), null);
+  assert.equal(sniffVideo(Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(32, 7)])), null);
+  assert.equal(sniffVideo(Buffer.from("not a video at all")), null);
+  assert.equal(sniffVideo(Buffer.from([0, 0, 0, 0x20, 0x66, 0x74, 0x79, 0x70])), null);
 });

@@ -45,13 +45,14 @@ dsh plugin --profile web add github:meshy-dev/meshy-dsh
 - **模型**和**图片**按任务实际产出分开展示。上方是大舞台——模型用 3D 查看器，图片可缩放查看——下方是本对话生成内容（来自 agent，或 agent 在 shell 里运行的 CLI）的缩略图网格，正在生成的会显示进度。既不是模型也不是图片的结果（比如可打印性检查报告）留在对话里。每个结果沿用提交时的名字，之后等待它完成不会改名。
 - 3D 查看器对齐 Meshy 网页版：**实体 / 无光影 / 真实光照** 三种渲染模式，基础色、粗糙度、金属度、法线、自发光、环境光遮蔽等贴图通道，线框叠加，绑骨模型的骨骼显示，光照强度与旋转，网格，面数和顶点数，旋转缩放、复位视角和自动旋转。
 - 3MF 打印文件按 Meshy 网页版查看器的方式读取（摆放位置、组件、材质色与顶点色、平面着色、Z 轴朝上），多色打印文件按项目设置里的耗材颜色显示涂色，和 Bambu Studio、Orca Slicer 一致。涂色细分超过约 150 万块时，每个三角面显示占它面积最多的那种耗材颜色。切片项目里的负体积、修改器和支撑阻断/强制部件不会打印，因此不显示。
-- 绑骨和带动画的模型可以播放：播放 / 暂停、进度条、播放速度和动画切换（绑骨结果自带走路和跑步）。
-- 后续操作放在舞台底部的工具条里，按类型给出：模型可以精细贴图、重新贴图、重拓扑、UV 展开，准备 3D 打印或只做其中一步（检查可打印性、修复、多色 3MF、拆分部件、设置实际尺寸、在切片软件中打开），绑骨，下载已有的格式或转换为其他格式；绑好骨骼的模型可以换个动画；3MF 打印文件可以送进切片软件；图片可以转为 3D 或修改。操作会作为请求放进输入框，发送前可以修改。任何资产都能在单独的标签页打开。
+- 绑骨和带动画的模型可以播放：播放 / 暂停、进度条、播放速度和动画切换（人形和四足动物的绑骨结果通常都自带走路和跑步）。
+- 后续操作放在舞台底部的工具条里，按类型给出：模型可以精细贴图、重新贴图、重拓扑、UV 展开，准备 3D 打印或只做其中一步（检查可打印性、修复、多色 3MF、拆分部件、设置实际尺寸、在切片软件中打开），按人形角色（带手指）或四足动物绑骨，下载已有的格式或转换为其他格式；绑好骨骼的人形角色可以用一句话描述一个新动作，或者选一段人物视频照着做（视频保存在 `meshy_input/` 下），四足动物可以从 Meshy 动作库换个动画；3MF 打印文件可以送进切片软件；图片可以转为 3D 或修改。操作会作为请求放进输入框，发送前可以修改。任何资产都能在单独的标签页打开。
+- 用文字或视频生成的动作只是一段动作，不带角色，所以它的下一步是**套到角色上**：把「套到绑好骨骼的人形角色上」的请求放进输入框，Studio 播放套好的结果。视频生成的动作是一个 GLB（动作做在一个替身角色上），查看器能直接播放；文字生成的动作（FBX 或 BVH，只有骨架）显示类型和时长，并说明怎么看效果。
 - 每个对话只有一个 Studio：从卡片或模型预览再次打开时，会回到已经打开的那个，不管它在哪个面板里。
 
 ### 左侧栏 —— Meshy 页面、最近生成与设置页
 
-左侧栏的 **Meshy** 入口打开 Meshy 页面，包含账号信息、**最近生成**以及示例需求（点一个即可新开会话并填好提示词）。最近生成列出你 Meshy 账号下仍可获取的模型和图片（Meshy 只保留 3 天内生成的文件），可以预览，或在新会话中继续使用。Agent 已保存的文件留在对应会话的 workspace 里。
+左侧栏的 **Meshy** 入口打开 Meshy 页面，包含账号信息、**最近生成**以及示例需求（点一个即可新开会话并填好提示词）。最近生成列出你 Meshy 账号下仍可获取的模型和图片（Meshy 只保留 3 天内生成的文件），可以预览，或在新会话中继续使用。用文字或视频生成的动作和模型列在一起，归在**动画**筛选下，卡片上显示类型和时长；能在查看器里播放的（视频生成的动作）可以直接打开看，所有动作都能新开会话，套到绑好骨骼的角色上。Agent 已保存的文件留在对应会话的 workspace 里。
 
 ![DeepSeek Harness 里的 Meshy 页面：账号、积分和示例需求](assets/screenshots/meshy-page.png)
 
@@ -139,7 +140,7 @@ dsh 不会自动更新已安装的插件，重新安装之前一直是你当初�
 
 [`cordis.patch.yml`](cordis.patch.yml) 挂载一个 dsh 内置的文件系统 skill provider 扫描本包的 `skills/` 目录，并加载本包自身：
 
-- **宿主端（`lib/index.js` 及配套模块）**：维护并刷新登录态，为每次 shell 调用注入内置 CLI（`DSH_MESHY_NODE`、`DSH_MESHY_CLI`）、访问凭证（`DSH_MESHY_CREDENTIAL`、`DSH_MESHY_REGION`、`DSH_MESHY_SUBJECT`，从不包含 refresh token）和当前对话自己的操作日志目录（`DSH_MESHY_STATE_DIR`，即 workspace 下的 `.meshy/sessions/<对话>`）；注册 `meshy`、`meshy_sign_in`、`meshy_preview_model` 三个工具并提供 `meshy` Cordis 服务；提供带鉴权的 `/api/meshy.*` 接口（状态、登录/退出、更新检查、会话任务、账号模型库、模型流式读取、把选中的图片存入 `meshy_input/`、实时事件与内置 HDR 环境贴图）。哪些 API 命令可能花积分从 `meshy schema` 读取，插件自己不维护命令列表或价格。插件只在低模上点名模型：系统提示（`lib/compose.js`）让 agent 发 `meshy-smart-topology-latest`，由 Meshy 决定用哪个智能拓扑模型，而 skills 里写的是 Meshy T2.5；要绑骨的角色仍用 Meshy T2.5。
+- **宿主端（`lib/index.js` 及配套模块）**：维护并刷新登录态，为每次 shell 调用注入内置 CLI（`DSH_MESHY_NODE`、`DSH_MESHY_CLI`）、访问凭证（`DSH_MESHY_CREDENTIAL`、`DSH_MESHY_REGION`、`DSH_MESHY_SUBJECT`，从不包含 refresh token）和当前对话自己的操作日志目录（`DSH_MESHY_STATE_DIR`，即 workspace 下的 `.meshy/sessions/<对话>`）；注册 `meshy`、`meshy_sign_in`、`meshy_preview_model` 三个工具并提供 `meshy` Cordis 服务；提供带鉴权的 `/api/meshy.*` 接口（状态、登录/退出、更新检查、会话任务、账号模型库、模型流式读取、把选中的图片和视频存入 `meshy_input/`、实时事件与内置 HDR 环境贴图）。哪些 API 命令可能花积分从 `meshy schema` 读取，插件自己不维护命令列表或价格。插件只在低模上点名模型：系统提示（`lib/compose.js`）让 agent 发 `meshy-smart-topology-latest`，由 Meshy 决定用哪个智能拓扑模型，而 skills 里写的是 Meshy T2.5；要绑骨的角色仍用 Meshy T2.5。skills 还没写到的也写在这里：四足动物绑骨（`--animation-type quadruped`）、人形绑骨带手指（`--include-fingers`），以及照着视频生成动作（视频生动作）。用文字生成动作（文生动作）skills 已经写了，系统提示补上 Studio 和最近生成怎么展示动作：视频生成的动作做在替身角色上，可以直接播放；文字生成的动作只有骨架，要用 `animations create --motion-task-id` 套到人形角色上才看得到。
 - **浏览器端（`lib/client.js`，由 `src/client/` 构建）**：提供 `meshyUi` Cordis 服务、右侧栏 Meshy Studio 标签页、`/meshy` 命令、三个工具的聊天卡片、带最近生成的左侧栏 Meshy 页面、**设置 → Meshy** 以及 3D 模型预览（`.glb`、`.fbx`、`.obj`、`.stl`、`.3mf`）；three.js 单独拆在首次使用时才加载的 `lib/client.viewer.js` 中。
 - **Skill 与元数据**：项目里 `.dsh/skills` 或 `.agents/skills` 下的同名 skill 优先。`locale/` 和 `icon.svg` 是 dsh 插件管理页显示的名称、简介和图标。
 

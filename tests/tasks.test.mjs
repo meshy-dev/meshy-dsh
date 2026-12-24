@@ -15,6 +15,7 @@ import {
   glbsOf,
   fetchModel,
   kindOfResource,
+  LIBRARY_RESOURCES,
   listModels,
   outputKind,
   readAssetIndex,
@@ -896,14 +897,61 @@ test("tasks: glbsOf and viewOf expose a rigging task's GLB variants, preferring 
   assert.deepEqual(view.variants, ["rigged", "walking", "running"]);
 
   assert.equal(view.parentTaskId, "0190model00001");
+  // The skeleton the rig was asked for: biped when its request names none, as the API defaults.
+  assert.equal(view.rigType, "biped");
+  assert.equal(viewOf({ ...rigging, input: { input_task_id: "0190model00001", animation_type: "quadruped" } }).rigType, "quadruped");
+  assert.equal(viewOf({ ...rigging, input: null }).rigType, null);
 
   const animation = { id: "0190anim000001", type: "animate", status: "SUCCEEDED", input: { rig_task_id: "0190rig0000001" }, output: { animation_glb_url: "https://assets.meshy.ai/anim.glb", animation_fbx_url: "https://assets.meshy.ai/anim.fbx" } };
   assert.equal(viewOf(animation).glb, "https://assets.meshy.ai/anim.glb");
   assert.deepEqual(viewOf(animation).variants, ["animation"]);
 
   assert.equal(viewOf(animation).parentTaskId, "0190rig0000001");
+  assert.equal(viewOf(animation).rigType, null);
 
   const model = { id: "0190model00001", type: "image-to-3d", status: "SUCCEEDED", input: {}, output: { model_urls: { glb: "https://assets.meshy.ai/m.glb", fbx: "https://assets.meshy.ai/m.fbx" } } };
   assert.deepEqual(viewOf(model).variants, ["model"]);
   assert.deepEqual(viewOf({ id: "0190none000001", type: "rig", status: "SUCCEEDED", input: {}, output: { rigged_character_glb_url: "http://insecure.example/x.glb" } }).variants, []);
+});
+
+test("tasks: a motion clip from text or video to motion is a 3D asset with its format and length", async () => {
+  const at = 1_800_000_000_000;
+  const prime = { id: "0190tmot000001", type: "text-to-motion", status: "SUCCEEDED", progress: 100, input: { prompt: "a person waves", duration: 3, mode: "prime" }, output: { motion_url: "https://assets.meshy.ai/m/clip.fbx", motion_format: "fbx", duration_ms: 3000, mode: "prime" }, created_at: at };
+  const swift = { ...prime, id: "0190tmot000002", input: { prompt: "a jump", duration: 4.5, mode: "swift" }, output: { motion_url: "https://assets.meshy.ai/m/clip.bvh", motion_format: "bvh", duration_ms: 4500, mode: "swift" } };
+  const video = { id: "0190vmot000001", type: "video-to-motion", status: "SUCCEEDED", progress: 100, input: { video_url: "https://assets.meshy.ai/in/dance.mp4" }, output: { motion_url: "https://assets.meshy.ai/m/clip.glb", motion_format: "glb", duration_ms: 12300 }, created_at: at };
+  // A text to motion clip is FBX or BVH, a skeleton alone: no GLB to show, but its own file.
+  const p = viewOf(prime);
+  assert.deepEqual(p.motion, { format: "fbx", durationMs: 3000 });
+  assert.equal(p.glb, null);
+  assert.deepEqual(p.variants, []);
+  assert.deepEqual(p.formats, ["fbx"]);
+  assert.equal(outputKind(p), "model");
+  assert.deepEqual(viewOf(swift).formats, ["bvh"]);
+  // A video to motion clip is a GLB of the motion on a stand-in character: the viewer plays it.
+  const v = viewOf(video);
+  assert.deepEqual(v.motion, { format: "glb", durationMs: 12300 });
+  assert.deepEqual(v.variants, ["motion"]);
+  assert.equal(v.glb, "https://assets.meshy.ai/m/clip.glb");
+  assert.deepEqual(v.formats, ["glb"]);
+  assert.equal(outputKind(v), "model");
+  // Running, a text to motion knows the length it asked for; a clip Meshy cannot serve still counts.
+  assert.deepEqual(viewOf({ ...prime, status: "IN_PROGRESS", output: null }).motion, { format: null, durationMs: 3000 });
+  assert.deepEqual(viewOf({ ...video, status: "IN_PROGRESS", output: null }).motion, { format: null, durationMs: null });
+  const unserved = viewOf({ ...prime, output: { motion_url: null, motion_format: "fbx", duration_ms: 3000, mode: "prime" } });
+  assert.equal(outputKind(unserved), "model");
+  assert.deepEqual(unserved.formats, []);
+  // Any other task has no motion.
+  assert.equal(viewOf({ id: "0190anim000001", type: "animate", status: "SUCCEEDED", input: {}, output: { animation_glb_url: "https://assets.meshy.ai/a.glb" } }).motion, null);
+
+  // The account library lists them, newest first, with their motion.
+  assert.ok(LIBRARY_RESOURCES.includes("text-to-motion") && LIBRARY_RESOURCES.includes("video-to-motion"));
+  const reader = createLibraryReader({
+    now: () => at + 3600_000,
+    cli: async () => ({ ok: true, result: { data: [{ ...video, created_at: at + 1000 }, prime, { ...swift, created_at: at - 1000 }] } }),
+  });
+  const { items } = await reader.list();
+  assert.deepEqual(items.map((i) => [i.resource, i.kind, i.model]), [["video-to-motion", "model", true], ["text-to-motion", "model", false], ["text-to-motion", "model", false]]);
+  assert.deepEqual(items.map((i) => i.motion), [{ format: "glb", durationMs: 12300 }, { format: "fbx", durationMs: 3000 }, { format: "bvh", durationMs: 4500 }]);
+  assert.deepEqual(items[0].variants, ["motion"]);
+  assert.equal(items[1].prompt, "a person waves");
 });
