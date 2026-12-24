@@ -19,7 +19,7 @@ import { extensionOf, MODEL_EXTENSIONS, STUDIO_EXTENSIONS } from './formats.ts'
 import { modelAccess } from './model-access.ts'
 import { glyph, StageViewer, WithheldStage } from './stage.tsx'
 import {
-  actionPrompt, agoText, assetsOf, displayPath, findAsset, motionLead, sessionFileOf,
+  actionPrompt, agoText, assetsOf, displayPath, findAsset, motionLabel, motionLead, sessionFileOf,
   type ActionKind, type Asset, type AssetKind, type InputActions,
 } from './workbench.ts'
 
@@ -141,6 +141,20 @@ function PendingStage({ sessionId, asset, t }: { sessionId?: string; asset: Asse
         </span>
         <span className="meshy-xs meshy-muted">{t('studio.background')}</span>
       </div>
+    </div>
+  )
+}
+
+/**
+ * A motion clip with no GLB to play (text to motion's FBX or BVH carries a skeleton alone): what it
+ * is, and that it shows once it is put on a character, the toolbar's lead step.
+ */
+function MotionStage({ asset, locale, t }: { asset: Asset; locale: 'en' | 'zh'; t: T }) {
+  return (
+    <div className="meshy-overlay">
+      <IconPlayOutlineRegular size={20} />
+      <span className="meshy-name">{motionLabel(asset, locale)}</span>
+      <span className="meshy-small meshy-muted">{t('motion.note')}</span>
     </div>
   )
 }
@@ -404,14 +418,17 @@ export function MeshyStudioTab(props: {
   // The toolbar over the stage, after Meshy's workspace: a lime lead step when there is an
   // obvious next one, then groups of icon tools (texture, mesh, UVs | print, rig | export, open).
   // A print file (a multi-color 3MF, say) has no mesh to work on: it goes to the slicer. A rigged
-  // character's lead is its next motion, a menu unless it is known to be a four-legged animal.
+  // character's lead is its next motion, a menu unless it is known to be a four-legged animal. A
+  // motion clip has no mesh either: its lead puts it on a character.
   let lead: ActionKind | undefined
   let leadMenu: readonly ActionId[] | undefined
   let groups: Tool[][] = []
   const animated = Boolean(current && (current.animated || rigged.has(current.key)))
   const done = current?.phase === 'done' && access === 'open'
   const printFile = Boolean(done && current.kind === 'model' && !animated && isPrintFile(current))
-  if (done && current.kind === 'model' && animated) {
+  if (done && current.kind === 'model' && current.motion) {
+    lead = 'applyMotion'
+  } else if (done && current.kind === 'model' && animated) {
     const next = motionLead(current.rigType)
     if (next === 'animate') lead = next
     else leadMenu = next
@@ -430,8 +447,9 @@ export function MeshyStudioTab(props: {
   const tail = exportable || openable
   const hasToolbar = Boolean(lead || leadMenu || groups.length || tail)
 
-  // The API does not say which model made a 3D result, so the line under the title is its time.
-  const meta = current ? [agoText(current.at, Date.now(), locale)].filter(Boolean) : []
+  // The API does not say which model made a 3D result, so the line under the title is its time;
+  // a motion clip's type and length come first.
+  const meta = current ? [current.motion ? motionLabel(current, locale) : null, agoText(current.at, Date.now(), locale)].filter(Boolean) : []
 
   const stageSource: ModelSource | undefined =
     current?.kind === 'model' && current.phase === 'done' && sessionId
@@ -518,6 +536,8 @@ export function MeshyStudioTab(props: {
               <ImageStage sessionId={sessionId} asset={current} t={t} />
             ) : access !== 'open' && current.taskId ? (
               <WithheldStage t={t} taskId={current.taskId} resource={current.resource ?? 'model'} region={current.region} onAvailable={data.refresh} />
+            ) : current.motion && !current.variants.includes('motion') ? (
+              <MotionStage asset={current} locale={locale} t={t} />
             ) : stageSource ? (
               <StageViewer
                 source={stageSource}
@@ -594,10 +614,11 @@ export function MeshyStudioTab(props: {
                     label={t('studio.export')}
                     icon={<IconDownloadOutlineRegular size={16} />}
                     items={[
-                      // The formats the task already has download as they are; anything else is a conversion.
+                      // The formats the task already has download as they are; anything else is a
+                      // conversion, which a motion clip does not take.
                       ...formats.map((f) => ({ id: `export:${f}`, label: f.toUpperCase() })),
-                      ...(formats.length ? [{ type: 'separator' as const }] : []),
-                      { id: 'convert', label: t('action.convert') },
+                      ...(formats.length && !current?.motion ? [{ type: 'separator' as const }] : []),
+                      ...(current?.motion ? [] : [{ id: 'convert', label: t('action.convert') }]),
                     ]}
                     onSelect={(id) => { void runAction(id as ActionId) }}
                   />

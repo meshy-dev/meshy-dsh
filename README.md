@@ -118,8 +118,10 @@ It shows the chat's results and hands every change to the agent:
   animation from Meshy's library; send a 3MF print file to the slicer; turn an image into 3D or
   edit it. A step goes into your message box as a request to send or change. Any asset can open in
   a tab of its own.
-- A motion made from words or a video is a clip without a character, which the Studio does not
-  show on its own: the agent puts it on the rigged character, and the Studio plays that.
+- A motion made from words or a video is a clip without a character, so its next step is **Put on
+  a character**, a request to apply it to a rigged humanoid; the Studio plays the result. A clip
+  from a video, a GLB of the motion on a stand-in character, plays in the viewer itself; a clip from
+  words (FBX or BVH, a skeleton alone) shows its type and length and says how to see it.
 - One Studio per chat: opening it again, from a card or a model preview, brings back the one
   already open, in whichever pane it is.
 
@@ -129,7 +131,10 @@ The **Meshy** entry in the left sidebar opens the Meshy page with your account s
 **recent generations** and starter requests (pick one to open a new session prefilled and ready to
 edit). Recent generations lists the models and images on your Meshy account that are still
 available — Meshy keeps generated files for 3 days — so you can preview them or continue with one
-in a new session. Files the agent saved stay in their session's workspace.
+in a new session. Motions made from words or a video are listed with the models, under
+**Animation**, with their type and length; one opens in the viewer when it can be played there
+(a clip from a video), and either way it can go to a new session to be put on a rigged character.
+Files the agent saved stay in their session's workspace.
 
 ![The Meshy page in DeepSeek Harness: account, credits and example requests](assets/screenshots/meshy-page.png)
 

@@ -5,7 +5,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   actionPrompt, agoText, assetsOf, cardOf, COMMAND_ENTRIES, displayPath, ENTRIES, entryPrompt, fileAddress, findAsset,
-  kindOf, libraryShows, mention, MOTION_STEPS, MOTION_VIDEO, motionLead, parseMeshyCard, phaseOf, putInComposer, runEntry, sessionFileOf, titleOf,
+  kindOf, libraryShows, mention, MOTION_STEPS, MOTION_VIDEO, motionLabel, motionLead, motionLength, parseMeshyCard, phaseOf, putInComposer, runEntry, sessionFileOf, titleOf,
 } from '../src/client/workbench.ts'
 import { en, zh, NS } from '../src/client/locales.ts'
 
@@ -26,7 +26,7 @@ test('locales: en and zh have exact key parity and non-empty strings', () => {
     assert.ok(`entry.${id}` in en && `entry.${id}.detail` in en, `missing entry strings for ${id}`)
   }
   // Every Studio next step has a label.
-  for (const id of ['uvUnwrap', 'printMenu', 'printCheck', 'printRepair', 'multiColor', 'splitParts', 'resize', 'slicer', 'rig', 'rigBiped', 'rigQuadruped', 'animate', 'motionText', 'motionVideo']) {
+  for (const id of ['uvUnwrap', 'printMenu', 'printCheck', 'printRepair', 'multiColor', 'splitParts', 'resize', 'slicer', 'rig', 'rigBiped', 'rigQuadruped', 'animate', 'motionText', 'motionVideo', 'applyMotion']) {
     assert.ok(`action.${id}` in en, `missing action label for ${id}`)
   }
   // A video entry's notices name a video, not images.
@@ -829,4 +829,35 @@ test('showcase textures: only the Showcase brings textures down; the Studio draw
   assert.match(viewer, /if \(signal\?\.aborted\) \{\n\s+for \(const picture of picturesOf\(root\)\) picture\.close\?\.\(\)/)
   assert.match(viewer, /if \(signal\?\.aborted\) \{\n\s+closePictures\(\)/)
   assert.match(viewer, /new WebGLRenderer\(\{ antialias: true, alpha: true \}\)\n\s+\} catch \(error\) \{\n\s+closePictures\(\)/)
+})
+
+test('assetsOf: a motion clip stays with the models once it ends, playable only as a GLB, and goes on a character', () => {
+  const T0 = 1_700_000_000_000
+  const tasks = [
+    { id: 't', resource: 'text-to-motion', kind: 'model', taskId: 'tm1', status: 'SUCCEEDED', progress: 100, startedAt: T0, createdAt: T0, prompt: 'a person waves', motion: { format: 'fbx', durationMs: 3000 }, variants: [], formats: ['fbx'] },
+    { id: 'v', resource: 'video-to-motion', kind: 'model', taskId: 'vm1', status: 'SUCCEEDED', progress: 100, startedAt: T0 + 10, createdAt: T0 + 10, motion: { format: 'glb', durationMs: 12300 }, variants: ['motion'], formats: ['glb'] },
+    // Running, before the host has read its output: its resource says it is one.
+    { id: 'r', resource: 'video-to-motion', taskId: 'vm2', status: 'IN_PROGRESS', progress: 40, startedAt: T0 + 20, createdAt: T0 + 20 },
+  ]
+  const assets = assetsOf(tasks, [], 'en', { now: T0 + 60_000 })
+  const text = assets.find((a) => a.taskId === 'tm1')
+  const video = assets.find((a) => a.taskId === 'vm1')
+  assert.equal(text.kind, 'model')
+  assert.deepEqual(text.motion, { format: 'fbx', durationMs: 3000 })
+  assert.equal(text.animated, false, 'an FBX or BVH clip has nothing to play here')
+  assert.equal(video.kind, 'model')
+  assert.equal(video.animated, true, 'a GLB clip plays in the viewer')
+  assert.deepEqual(assets.find((a) => a.taskId === 'vm2').motion, { format: null, durationMs: null })
+  assert.equal(assets.find((a) => a.taskId === 'vm2').phase, 'active')
+  // Other assets are not motions.
+  assert.equal(assetsOf([{ id: 'm', resource: 'image-to-3d', taskId: 'm1', status: 'SUCCEEDED', startedAt: T0, createdAt: T0 }], [], 'en', { now: T0 }).at(0).motion, null)
+  // Its card names the type and length; its step asks for it to be put on a rigged humanoid.
+  assert.equal(motionLabel(text, 'en'), 'Text to motion · 3 s')
+  assert.equal(motionLabel(video, 'zh'), '视频生动作 · 12.3 秒')
+  assert.equal(motionLabel({ resource: 'text-to-motion', motion: { format: null, durationMs: null } }, 'zh'), '文生动作')
+  assert.equal(motionLength({ format: 'bvh', durationMs: 4500 }, 'en'), '4.5 s')
+  assert.equal(motionLength(null, 'en'), null)
+  assert.equal(actionPrompt('applyMotion', { taskId: 'tm1' }, 'zh'), '把动作 任务 tm1 套到绑好骨骼的人形角色上：')
+  assert.equal(actionPrompt('applyMotion', { taskId: 'tm1' }, 'en'), 'Put the motion task tm1 on a rigged humanoid character: ')
+  assert.ok(en['motion.note'] && zh['motion.note'])
 })

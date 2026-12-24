@@ -36,6 +36,16 @@
   another animation, since Meshy puts a generated motion on a humanoid only. The skeleton is read
   from the rig task's own request (biped when it names none), and an animation takes its rig's; a
   rig this chat did not make, or a rigged file, shows the menu, and the agent decides.
+- Motions made from words or a video show up. My assets lists text to motion and video to motion
+  tasks with the models, under **Animation**, each card with its type and length (**Text to motion ·
+  3 s** / **文生动作 · 3 秒**). A video to motion clip is a GLB of the motion on a stand-in character
+  and opens in the viewer; a text to motion clip (FBX or BVH, a skeleton alone) opens to a note that
+  it shows once it is on a character. Either one's action, **Put on a character** (**套到角色上**),
+  opens a new session with "Put the motion … on a rigged humanoid character: " in the message box.
+  In the Studio, such a task no longer leaves the grid when it ends: it stays with the models, with
+  the same note or viewer, its type and length under the title, **Put on a character** as its lead
+  step, and its own file (FBX, BVH or GLB) to export. Before, a finished motion task counted as
+  having made nothing, so the Studio dropped it and My assets never listed it.
 - Picked files saved under `meshy_input/` may be videos as well as images: MP4, MOV or AVI, told by
   their bytes, up to the 200 MB video to motion takes. Each entry names the kind it asked for, and
   the host takes only that kind: a picture renamed `.mp4` is not taken as a video, nor a video as an

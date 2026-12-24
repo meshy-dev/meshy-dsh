@@ -4,6 +4,8 @@
 
 export type TaskPhase = 'active' | 'done' | 'failed' | 'canceled'
 export type AssetKind = 'model' | 'image'
+/** A motion clip's file format (`fbx`, `bvh`, `glb`) and length, as the host reads them; null while unknown. */
+export type Motion = { format: string | null; durationMs: number | null }
 
 export type TaskRow = {
   id: string
@@ -38,6 +40,8 @@ export type TaskRow = {
   parentTaskId?: string | null
   /** A rig task's skeleton as its request asked: `biped` or `quadruped` (a four-legged animal). */
   rigType?: string | null
+  /** A text or video to motion task's clip. */
+  motion?: Motion | null
   error?: string | null
   readError?: string | null
   stale?: boolean
@@ -69,6 +73,8 @@ export type LibraryItem = {
   withheld?: boolean
   variants?: string[]
   formats?: string[]
+  /** A text or video to motion task's clip. */
+  motion?: Motion | null
 }
 
 export type MeshyCardItem = {
@@ -126,7 +132,7 @@ export type MeshyCard = {
 }
 
 export type ActionKind =
-  | 'refine' | 'retexture' | 'remesh' | 'uvUnwrap' | 'rigBiped' | 'rigQuadruped' | 'animate' | 'motionText'
+  | 'refine' | 'retexture' | 'remesh' | 'uvUnwrap' | 'rigBiped' | 'rigQuadruped' | 'animate' | 'motionText' | 'applyMotion'
   | 'print' | 'printCheck' | 'printRepair' | 'multiColor' | 'splitParts' | 'resize' | 'slicer'
   | 'imageTo3d' | 'editImage' | 'useInSession' | 'export' | 'convert'
 
@@ -195,6 +201,23 @@ const RESOURCE_LABELS: Record<string, [string, string]> = {
   'auto-split': ['Split into parts', '拆分部件'],
   rigging: ['Rigging', '骨骼绑定'],
   animation: ['Animation', '动画'],
+}
+
+/**
+ * What a motion clip is, for its card: its type and length (`Text to motion · 3 s`, `文生动作 · 3 秒`),
+ * or the type alone while the length is unknown.
+ */
+export function motionLabel(item: { resource?: string | null; motion?: Motion | null }, locale: 'en' | 'zh' = 'en'): string {
+  const label = resourceLabel(item.resource, locale)
+  const length = motionLength(item.motion, locale)
+  return length ? `${label} · ${length}` : label
+}
+
+/** A motion clip's length to a tenth of a second (`4.5 s`, `4.5 秒`), or null while unknown. */
+export function motionLength(motion: Motion | null | undefined, locale: 'en' | 'zh' = 'en'): string | null {
+  const ms = motion?.durationMs
+  if (typeof ms !== 'number' || !Number.isFinite(ms) || ms <= 0) return null
+  return `${Math.round(ms / 100) / 10} ${locale === 'zh' ? '秒' : 's'}`
 }
 
 /** A short, localized name for a task resource. */
@@ -334,6 +357,8 @@ export function actionPrompt(kind: ActionKind, target: PromptTarget, locale: 'en
       return zh ? `给绑好骨骼的 ${ref} 换一个动画：` : `Give the rigged ${ref} another animation: `
     case 'motionText':
       return zh ? `给绑好骨骼的 ${ref} 做一个动作：` : `Make the rigged ${ref} do this motion: `
+    case 'applyMotion':
+      return zh ? `把动作 ${ref} 套到绑好骨骼的人形角色上：` : `Put the motion ${ref} on a rigged humanoid character: `
     case 'print':
       return zh ? `把 ${ref} 处理成可以直接 3D 打印的模型。` : `Prepare ${ref} for 3D printing.`
     case 'printCheck':
@@ -483,6 +508,11 @@ export type Asset = {
   /** Rigged or animated: the viewer offers animation playback. */
   animated: boolean
   /**
+   * A motion clip from text or video to motion: shown with the models, playable when it has a
+   * `motion` GLB variant (video to motion), otherwise explained, and either way put on a character.
+   */
+  motion: Motion | null
+  /**
    * The skeleton of a rig, or of the rig an animation was put on, when this chat's tasks say:
    * `biped` or `quadruped`. Null when unknown (a workspace file, a rig made elsewhere).
    */
@@ -517,7 +547,9 @@ export function findAsset(
 /** Resources whose output is a rigged or animated character. */
 const ANIMATED_RESOURCES = new Set(['rig', 'animate', 'rigging', 'animation'])
 /** GLB variants that carry an animation clip. */
-const ANIMATED_VARIANTS = new Set(['animation', 'walking', 'running'])
+const ANIMATED_VARIANTS = new Set(['animation', 'walking', 'running', 'motion'])
+/** Tasks that make a motion clip without a character. */
+const MOTION_RESOURCES = new Set(['text-to-motion', 'video-to-motion'])
 /** Workspace files that by their name hold a rig or an animation. */
 const ANIMATED_FILE = /(?:^|[-_/])(rigged|walking|running|animation|animated|anim)(?:[-_.]|$)/i
 
@@ -605,6 +637,7 @@ export function assetsOf(
       variants,
       animated: derived || variants.some((v) => ANIMATED_VARIANTS.has(v)),
       rigType,
+      motion: row.motion ?? (MOTION_RESOURCES.has((row.resource ?? '').toLowerCase()) ? { format: null, durationMs: null } : null),
       withheld: Boolean(row.withheld),
       region: row.region,
     }
@@ -652,6 +685,7 @@ export function assetsOf(
       variants: [],
       animated: ANIMATED_FILE.test(rel),
       rigType: null,
+      motion: null,
       withheld: false,
     })
   }
