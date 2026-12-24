@@ -369,6 +369,21 @@ export function actionPrompt(kind: ActionKind, target: PromptTarget, locale: 'en
   }
 }
 
+/**
+ * A rigged humanoid's motion menu in the Studio: a motion described in words, or taken from a
+ * video of a person (`motionVideo`, which picks the video first).
+ */
+export const MOTION_STEPS = ['motionText', 'motionVideo'] as const
+
+/**
+ * A rigged character's lead step in the Studio. A rig known to be four-legged asks for another
+ * animation, which the agent answers from the animation library, since Meshy puts a generated
+ * motion on a humanoid only; a humanoid, or a rig of unknown kind, gets the motion menu.
+ */
+export function motionLead(rigType: Asset['rigType'] | undefined): 'animate' | typeof MOTION_STEPS {
+  return rigType === 'quadruped' ? 'animate' : MOTION_STEPS
+}
+
 /** dsh's session composer contract (`inputActions`, a session-scoped standard prop). */
 export type InputActions = {
   setDraft?(text: string): void

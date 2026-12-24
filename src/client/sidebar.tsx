@@ -19,7 +19,7 @@ import { extensionOf, MODEL_EXTENSIONS, STUDIO_EXTENSIONS } from './formats.ts'
 import { modelAccess } from './model-access.ts'
 import { glyph, StageViewer, WithheldStage } from './stage.tsx'
 import {
-  actionPrompt, agoText, assetsOf, displayPath, findAsset, sessionFileOf,
+  actionPrompt, agoText, assetsOf, displayPath, findAsset, motionLead, sessionFileOf,
   type ActionKind, type Asset, type AssetKind, type InputActions,
 } from './workbench.ts'
 
@@ -206,12 +206,6 @@ const PRINT_MENU: readonly (ActionKind | 'separator')[] = [
 ]
 /** The rig menu: the skeleton the model takes, a humanoid's with finger bones or a four-legged animal's. */
 const RIG_MENU: readonly ActionKind[] = ['rigBiped', 'rigQuadruped']
-/**
- * A rigged humanoid's next motion: described in words, or taken from a video of a person. A
- * four-legged rig takes neither (Meshy puts a generated motion on a humanoid only), so it keeps
- * the plain request for another animation, which the agent answers from the animation library.
- */
-const MOTION_MENU: readonly ActionId[] = ['motionText', 'motionVideo']
 type Tool = ActionKind | 'printMenu' | 'rigMenu'
 
 /** A model that only exists as a print file: no GLB, so Meshy's mesh tools cannot take it. */
@@ -418,8 +412,9 @@ export function MeshyStudioTab(props: {
   const done = current?.phase === 'done' && access === 'open'
   const printFile = Boolean(done && current.kind === 'model' && !animated && isPrintFile(current))
   if (done && current.kind === 'model' && animated) {
-    if (current.rigType === 'quadruped') lead = 'animate'
-    else leadMenu = MOTION_MENU
+    const next = motionLead(current.rigType)
+    if (next === 'animate') lead = next
+    else leadMenu = next
   } else if (printFile) {
     groups = [['slicer']]
   } else if (done && current.kind === 'model') {

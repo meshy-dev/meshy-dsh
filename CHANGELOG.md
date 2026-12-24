@@ -11,7 +11,7 @@
 - A humanoid rig has finger bones. The agent passes `--include-fingers` unless you ask for none or
   the model is a quad mesh (Meshy T3 Preview's default, or a model made or remeshed with quad
   topology), where Meshy refuses them; if Meshy refuses them for another model, it rigs that model
-  again without them and says so.
+  again without them. Either way, it tells you when a humanoid rig has no finger bones, and why.
 - Motions made from words or a video. For a rigged humanoid, the agent makes a motion with Meshy's
   text to motion (`--mode prime` for the best quality, `swift` faster and cheaper, 2 to 10
   seconds) when the bundled clips and the library have none that fits, or with video to motion
@@ -19,8 +19,10 @@
   character (`animations create --motion-task-id`), which is the file the Studio plays: a motion
   on its own is a clip without a character. Both are estimated from the published price list. A
   free plan may be refused them while rigging and library actions still work; the agent then
-  offers a library action. The skills these rules extend come from meshy-3d-agent and do not cover
-  them yet, so they are in the plugin's system prompt (`lib/compose.js`), as the low-poly model is.
+  offers a library action. The skills come from meshy-3d-agent and already cover text to motion,
+  but not four-legged rigs, finger bones or video to motion, so those are in the plugin's system
+  prompt (`lib/compose.js`), as the low-poly model is, with the note that the Studio plays a motion
+  only once it is put on the character.
 
 ### Changed
 
@@ -35,7 +37,10 @@
   from the rig task's own request (biped when it names none), and an animation takes its rig's; a
   rig this chat did not make, or a rigged file, shows the menu, and the agent decides.
 - Picked files saved under `meshy_input/` may be videos as well as images: MP4, MOV or AVI, told by
-  their bytes, up to the 200 MB video to motion takes. Images keep their 20 MB limit.
+  their bytes, up to the 200 MB video to motion takes. Each entry names the kind it asked for, and
+  the host takes only that kind: a picture renamed `.mp4` is not taken as a video, nor a video as an
+  image. A request that names no kind takes an image, as before. Images keep their 20 MB limit,
+  checked against the declared size before the file is read, as a video's 200 MB is.
 
 ## [0.7.2] - 2026-12-20
 

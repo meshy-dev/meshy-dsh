@@ -16,12 +16,12 @@ export const MAX_VIDEO_BYTES = 200_000_000
 /** A short notice; `warn` marks one that reports a problem. */
 export type Notice = { text: string; warn?: boolean }
 
-/** The notice for an entry's outcome, if it needs one; `entry` tells a video's failure from an image's. */
+/** The notice for an entry's outcome, if it needs one; `entry` tells a video's notices from an image's. */
 export function handOffNotice(result: HandOffResult, t: T, entry?: Entry): Notice | undefined {
   switch (result.status) {
     case 'composer': return { text: t('sidebar.composerAdded') }
     case 'copied': return { text: t('sidebar.composerCopied') }
-    case 'tooMany': return { text: t('entry.tooMany', { count: result.max }), warn: true }
+    case 'tooMany': return { text: entry?.video ? t('entry.tooManyVideos') : t('entry.tooMany', { count: result.max }), warn: true }
     case 'failed': return { text: t(entry?.video ? 'entry.videoFailed' : 'entry.uploadFailed', { message: result.message }), warn: true }
     default: return undefined
   }
@@ -169,17 +169,18 @@ function pickFiles(accept: string, multiple: boolean): Promise<File[]> {
 /** Save one picked image under meshy_input/ in the chat's workspace; resolves to its path. */
 export async function saveImage(sessionId: string, file: File): Promise<string> {
   if (file.size > MAX_IMAGE_BYTES) throw new Error(`${file.name} is over ${MAX_IMAGE_BYTES >> 20} MB`)
-  return saveInput(sessionId, file)
+  return saveInput(sessionId, file, 'image')
 }
 
 /** Save one picked video under meshy_input/ in the chat's workspace; resolves to its path. */
 export async function saveVideo(sessionId: string, file: File): Promise<string> {
   if (file.size > MAX_VIDEO_BYTES) throw new Error(`${file.name} is over ${MAX_VIDEO_BYTES / 1e6} MB`)
-  return saveInput(sessionId, file)
+  return saveInput(sessionId, file, 'video')
 }
 
-async function saveInput(sessionId: string, file: File): Promise<string> {
-  const query = `session=${encodeURIComponent(sessionId)}&name=${encodeURIComponent(file.name)}`
+/** Save one file of the kind its entry asked for; the host refuses a file of the other kind. */
+async function saveInput(sessionId: string, file: File, kind: 'image' | 'video'): Promise<string> {
+  const query = `session=${encodeURIComponent(sessionId)}&name=${encodeURIComponent(file.name)}&kind=${kind}`
   const res = await fetch(`api/meshy.input?${query}`, { method: 'POST', cache: 'no-store', body: file })
   const data = await res.json().catch(() => ({}))
   if (!res.ok || typeof data?.file !== 'string') throw new Error(data?.error ?? `HTTP ${res.status}`)

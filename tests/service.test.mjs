@@ -164,7 +164,9 @@ test("compose: guides the meshy tool and the skills' cost rule, adapts only to i
   assert.match(rigging, /its rig usually carries walking and running clips too \(confirm with `download --list`\)/);
   assert.match(rigging, /the animation library's entries whose `rig_type` is `quadruped`/);
   assert.match(rigging, /generated motion does not apply to it/);
-  assert.match(rigging, /For a humanoid, pass `--include-fingers` so the rig has finger bones, unless the user asks for none or the model is a quad mesh \(Meshy T3 Preview's default, or a model made or remeshed with `--topology quad`\), where rigging refuses it; if Meshy refuses it for another model, rig that model again without it and tell the user the character has no finger bones/);
+  assert.match(rigging, /For a humanoid, pass `--include-fingers` so the rig has finger bones, unless the user asks for none or the model is a quad mesh \(Meshy T3 Preview's default, or a model made or remeshed with `--topology quad`\), where rigging refuses it; if Meshy refuses it for another model, rig that model again without it\./);
+  // The Studio's request says "with finger bones": a rig without them is explained, whatever the reason.
+  assert.match(rigging, /Whenever a humanoid rig goes without the finger bones the user did not decline \(a quad mesh, or a refusal\), tell the user it has none and why/);
   assert.match(rigging, /run `rigging check create` on the task, whose `animation_type` says which/);
   // A motion made from a video or a description is a clip alone: it is put on a humanoid rig with
   // `--motion-task-id` before the Studio can play it. Prices stay on the published list.

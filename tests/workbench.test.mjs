@@ -5,7 +5,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   actionPrompt, agoText, assetsOf, cardOf, COMMAND_ENTRIES, displayPath, ENTRIES, entryPrompt, fileAddress, findAsset,
-  kindOf, libraryShows, mention, MOTION_VIDEO, parseMeshyCard, phaseOf, putInComposer, runEntry, sessionFileOf, titleOf,
+  kindOf, libraryShows, mention, MOTION_STEPS, MOTION_VIDEO, motionLead, parseMeshyCard, phaseOf, putInComposer, runEntry, sessionFileOf, titleOf,
 } from '../src/client/workbench.ts'
 import { en, zh, NS } from '../src/client/locales.ts'
 
@@ -28,6 +28,13 @@ test('locales: en and zh have exact key parity and non-empty strings', () => {
   // Every Studio next step has a label.
   for (const id of ['uvUnwrap', 'printMenu', 'printCheck', 'printRepair', 'multiColor', 'splitParts', 'resize', 'slicer', 'rig', 'rigBiped', 'rigQuadruped', 'animate', 'motionText', 'motionVideo']) {
     assert.ok(`action.${id}` in en, `missing action label for ${id}`)
+  }
+  // A video entry's notices name a video, not images.
+  assert.equal(en['entry.tooManyVideos'], 'Pick one video')
+  assert.equal(zh['entry.tooManyVideos'], '只能选一个视频')
+  for (const key of ['entry.uploadingVideo', 'entry.videoFailed', 'entry.tooManyVideos']) {
+    assert.doesNotMatch(en[key], /image/i, key)
+    assert.doesNotMatch(zh[key], /图片/, key)
   }
   assert.ok(!Object.keys(en).some((k) => k.startsWith('create.')), 'the chat tab is gone, and its strings with it')
 })
@@ -421,6 +428,15 @@ test('assetsOf: a rig carries the skeleton its request asked for, and an animati
   // A rig this chat did not make, or a workspace file: unknown, so the Studio offers every motion.
   assert.equal(of('task:anim9'), null)
   assert.equal(of('file:meshy_output/fox-walking.glb'), null)
+  // The lead step those give: a four-legged rig asks for another animation; a humanoid, or a rig
+  // of unknown kind, gets the menu of a motion described in words or taken from a video.
+  assert.deepEqual(MOTION_STEPS, ['motionText', 'motionVideo'])
+  assert.equal(motionLead(of('task:rig4')), 'animate')
+  assert.equal(motionLead(of('task:anim4')), 'animate')
+  assert.equal(motionLead(of('task:rig2')), MOTION_STEPS)
+  assert.equal(motionLead(of('task:anim9')), MOTION_STEPS)
+  assert.equal(motionLead(of('file:meshy_output/fox-walking.glb')), MOTION_STEPS)
+  assert.equal(motionLead(undefined), MOTION_STEPS)
 })
 
 test('libraryShows: a failed read shows its error even after a signed-out answer; signed out and empty stay', () => {
