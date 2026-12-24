@@ -896,12 +896,17 @@ test("tasks: glbsOf and viewOf expose a rigging task's GLB variants, preferring 
   assert.deepEqual(view.variants, ["rigged", "walking", "running"]);
 
   assert.equal(view.parentTaskId, "0190model00001");
+  // The skeleton the rig was asked for: biped when its request names none, as the API defaults.
+  assert.equal(view.rigType, "biped");
+  assert.equal(viewOf({ ...rigging, input: { input_task_id: "0190model00001", animation_type: "quadruped" } }).rigType, "quadruped");
+  assert.equal(viewOf({ ...rigging, input: null }).rigType, null);
 
   const animation = { id: "0190anim000001", type: "animate", status: "SUCCEEDED", input: { rig_task_id: "0190rig0000001" }, output: { animation_glb_url: "https://assets.meshy.ai/anim.glb", animation_fbx_url: "https://assets.meshy.ai/anim.fbx" } };
   assert.equal(viewOf(animation).glb, "https://assets.meshy.ai/anim.glb");
   assert.deepEqual(viewOf(animation).variants, ["animation"]);
 
   assert.equal(viewOf(animation).parentTaskId, "0190rig0000001");
+  assert.equal(viewOf(animation).rigType, null);
 
   const model = { id: "0190model00001", type: "image-to-3d", status: "SUCCEEDED", input: {}, output: { model_urls: { glb: "https://assets.meshy.ai/m.glb", fbx: "https://assets.meshy.ai/m.fbx" } } };
   assert.deepEqual(viewOf(model).variants, ["model"]);

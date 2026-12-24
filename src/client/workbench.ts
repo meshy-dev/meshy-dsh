@@ -36,6 +36,8 @@ export type TaskRow = {
   /** The workspace picture an image create started from. */
   input?: string | null
   parentTaskId?: string | null
+  /** A rig task's skeleton as its request asked: `biped` or `quadruped` (a four-legged animal). */
+  rigType?: string | null
   error?: string | null
   readError?: string | null
   stale?: boolean
@@ -124,7 +126,7 @@ export type MeshyCard = {
 }
 
 export type ActionKind =
-  | 'refine' | 'retexture' | 'remesh' | 'uvUnwrap' | 'rig' | 'animate'
+  | 'refine' | 'retexture' | 'remesh' | 'uvUnwrap' | 'rigBiped' | 'rigQuadruped' | 'animate' | 'motionText'
   | 'print' | 'printCheck' | 'printRepair' | 'multiColor' | 'splitParts' | 'resize' | 'slicer'
   | 'imageTo3d' | 'editImage' | 'useInSession' | 'export' | 'convert'
 
@@ -324,10 +326,14 @@ export function actionPrompt(kind: ActionKind, target: PromptTarget, locale: 'en
       return zh ? `把 ${ref} 重拓扑成适合游戏的干净网格。` : `Remesh ${ref} to clean, game-ready topology.`
     case 'uvUnwrap':
       return zh ? `给 ${ref} 重新展开 UV，得到一个可以拿去外部贴图的白模。` : `Unwrap fresh UVs for ${ref}, as a white model ready for texturing elsewhere.`
-    case 'rig':
-      return zh ? `给 ${ref} 绑定骨骼并加一个走路动画。` : `Rig ${ref} and add a walking animation.`
+    case 'rigBiped':
+      return zh ? `给人形角色 ${ref} 绑定骨骼，带手指。` : `Rig the humanoid character ${ref}, with finger bones.`
+    case 'rigQuadruped':
+      return zh ? `给四足动物 ${ref} 绑定骨骼。` : `Rig the four-legged animal ${ref}.`
     case 'animate':
       return zh ? `给绑好骨骼的 ${ref} 换一个动画：` : `Give the rigged ${ref} another animation: `
+    case 'motionText':
+      return zh ? `给绑好骨骼的 ${ref} 做一个动作：` : `Make the rigged ${ref} do this motion: `
     case 'print':
       return zh ? `把 ${ref} 处理成可以直接 3D 打印的模型。` : `Prepare ${ref} for 3D printing.`
     case 'printCheck':
@@ -461,6 +467,11 @@ export type Asset = {
   variants: string[]
   /** Rigged or animated: the viewer offers animation playback. */
   animated: boolean
+  /**
+   * The skeleton of a rig, or of the rig an animation was put on, when this chat's tasks say:
+   * `biped` or `quadruped`. Null when unknown (a workspace file, a rig made elsewhere).
+   */
+  rigType: 'biped' | 'quadruped' | null
   /** Other tasks saved to the same file (files written before 0.4.0 could overwrite each other). */
   shared: boolean
   region?: TaskRow['region']
@@ -494,6 +505,9 @@ const ANIMATED_RESOURCES = new Set(['rig', 'animate', 'rigging', 'animation'])
 const ANIMATED_VARIANTS = new Set(['animation', 'walking', 'running'])
 /** Workspace files that by their name hold a rig or an animation. */
 const ANIMATED_FILE = /(?:^|[-_/])(rigged|walking|running|animation|animated|anim)(?:[-_.]|$)/i
+
+const rigTypeOf = (value: string | null | undefined): Asset['rigType'] =>
+  value === 'biped' || value === 'quadruped' ? value : null
 
 /** A submit that never got a task id after this long is dead (its process ended). */
 const DEAD_SUBMIT_MS = 15 * 60_000
@@ -552,6 +566,8 @@ export function assetsOf(
       ? `${titleOf(parent, 48, locale)} · ${resourceLabel(row.resource, locale)}`
       : titleOf(row, 64, locale)
     const variants = row.variants ?? []
+    // An animation's skeleton is its rig's.
+    const rigType = rigTypeOf(row.rigType) ?? (derived ? rigTypeOf(parent?.rigType) : null)
     const base: Asset = {
       key: row.taskId ? `task:${row.taskId}` : `op:${row.id}`,
       kind,
@@ -573,6 +589,7 @@ export function assetsOf(
       shared: Boolean(file && (claims.get(displayPath(file)) ?? 0) > 1),
       variants,
       animated: derived || variants.some((v) => ANIMATED_VARIANTS.has(v)),
+      rigType,
       withheld: Boolean(row.withheld),
       region: row.region,
     }
@@ -619,6 +636,7 @@ export function assetsOf(
       shared: false,
       variants: [],
       animated: ANIMATED_FILE.test(rel),
+      rigType: null,
       withheld: false,
     })
   }
@@ -630,8 +648,9 @@ export function assetsOf(
 // ---------------------------------------------------------------------------
 // Meshy entries (the Studio's New menu, the /meshy command): requests for the agent
 // ---------------------------------------------------------------------------
-export type EntryId = 'imageTo3d' | 'textTo3d' | 'textToImage' | 'editImage' | 'creativeLab'
-export type Entry = { id: EntryId; images?: { max: number } }
+export type EntryId = 'imageTo3d' | 'textTo3d' | 'textToImage' | 'editImage' | 'creativeLab' | 'motionVideo'
+/** A request for the agent; `images` (up to `max`) or one `video` are picked and saved first. */
+export type Entry = { id: EntryId; images?: { max: number }; video?: boolean }
 
 /** The Studio's four entries, in menu order. Image entries ask for images first. */
 export const ENTRIES: readonly Entry[] = [
@@ -647,13 +666,22 @@ export const ENTRIES: readonly Entry[] = [
  */
 export const COMMAND_ENTRIES: readonly Entry[] = [...ENTRIES, { id: 'creativeLab', images: { max: 1 } }]
 
+/**
+ * A rigged character's motion taken from a video of a person: the Studio's own step for a rigged
+ * humanoid, never a menu entry, since its request names the character it is for.
+ */
+export const MOTION_VIDEO: Entry = { id: 'motionVideo', video: true }
+
 /** dsh's file mention for a workspace path: `@path`, quoted when the path has whitespace. */
 export function mention(path: string): string {
   return /\s/.test(path) ? `@"${path}"` : `@${path}`
 }
 
-/** The request an entry puts in the composer, with the saved images named first. */
-export function entryPrompt(id: EntryId, files: readonly string[], locale: 'en' | 'zh'): string {
+/**
+ * The request an entry puts in the composer, with the saved images named first. A video is named
+ * as its path, not as a file mention: the agent hands the path to the CLI, which reads the file.
+ */
+export function entryPrompt(id: EntryId, files: readonly string[], locale: 'en' | 'zh', target: PromptTarget = {}): string {
   const zh = locale === 'zh'
   const lead = files.length > 0 ? `${files.map(mention).join(' ')} ` : ''
   switch (id) {
@@ -671,6 +699,13 @@ export function entryPrompt(id: EntryId, files: readonly string[], locale: 'en' 
       return lead + (zh
         ? '用这张照片在 Meshy 创意工坊做一个可以打印的小物件：先列出可以做哪些，再问我选哪个。'
         : 'Make a printable keepsake from this photo with Meshy Creative Lab: list what it can make first, then ask me which one.')
+    case 'motionVideo': {
+      const ref = targetRef(target, locale)
+      const video = files[0] ?? ''
+      return zh
+        ? `照着视频 ${video} 里人物的动作，给绑好骨骼的 ${ref} 做一个动作。`
+        : `Make the rigged ${ref} move like the person in the video ${video}.`
+    }
   }
 }
 
@@ -680,24 +715,27 @@ export type HandOffResult =
   | { status: 'failed'; message: string }
 
 /**
- * One entry, start to finish: pick and save its images (when it takes any), then put its request
- * in the composer. Nothing is sent: the user reads the request, adds to it, and sends it.
+ * One entry, start to finish: pick and save its images or its video (when it takes any), then put
+ * its request in the composer. Nothing is sent: the user reads the request, adds to it, and sends
+ * it. `target` is the model a Studio step's request names.
  */
 export async function runEntry(
   entry: Entry,
   locale: 'en' | 'zh',
   io: {
-    pick(multiple: boolean): Promise<File[]>
+    pick(multiple: boolean, media: 'image' | 'video'): Promise<File[]>
     save(file: File): Promise<string>
     put(text: string): Promise<'composer' | 'copied' | 'none'>
     onSaving?(): void
   },
+  target?: PromptTarget,
 ): Promise<HandOffResult> {
   let files: string[] = []
-  if (entry.images) {
-    const picked = await io.pick(entry.images.max > 1)
+  const max = entry.video ? 1 : entry.images?.max ?? 0
+  if (max > 0) {
+    const picked = await io.pick(max > 1, entry.video ? 'video' : 'image')
     if (picked.length === 0) return { status: 'cancelled' }
-    if (picked.length > entry.images.max) return { status: 'tooMany', max: entry.images.max }
+    if (picked.length > max) return { status: 'tooMany', max }
     io.onSaving?.()
     try {
       files = await Promise.all(picked.map((f) => io.save(f)))
@@ -705,5 +743,5 @@ export async function runEntry(
       return { status: 'failed', message: String((err as Error)?.message ?? err) }
     }
   }
-  return { status: await io.put(entryPrompt(entry.id, files, locale)) }
+  return { status: await io.put(entryPrompt(entry.id, files, locale, target)) }
 }

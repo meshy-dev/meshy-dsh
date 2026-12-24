@@ -13,7 +13,7 @@ import {
   TASKS_ID, TASKS_KIND,
   type ModelSource, type StudioTarget,
 } from './common.tsx'
-import { ENTRIES, handOff, handOffNotice, NoticeToast, type Entry, type Notice } from './handoff.tsx'
+import { ENTRIES, handOff, handOffNotice, MOTION_VIDEO, NoticeToast, type Entry, type Notice } from './handoff.tsx'
 import { detectLocale, type T } from './locales.ts'
 import { extensionOf, MODEL_EXTENSIONS, STUDIO_EXTENSIONS } from './formats.ts'
 import { modelAccess } from './model-access.ts'
@@ -196,14 +196,23 @@ function Tile({ sessionId, asset, current, onSelect, t }: {
   )
 }
 
-type ActionId = ActionKind | 'open' | `export:${string}`
-const isActionKind = (id: string): id is ActionKind => id !== 'open' && !id.startsWith('export:')
+/** A Studio step: a request for the agent, opening the file, an export, or a motion from a picked video. */
+type ActionId = ActionKind | 'open' | 'motionVideo' | `export:${string}`
+const isActionKind = (id: string): id is ActionKind => id !== 'open' && id !== 'motionVideo' && !id.startsWith('export:')
 
 /** The 3D print menu: the whole preparation, then each step on its own, then the slicer. */
 const PRINT_MENU: readonly (ActionKind | 'separator')[] = [
   'print', 'separator', 'printCheck', 'printRepair', 'multiColor', 'splitParts', 'resize', 'separator', 'slicer',
 ]
-type Tool = ActionKind | 'printMenu'
+/** The rig menu: the skeleton the model takes, a humanoid's with finger bones or a four-legged animal's. */
+const RIG_MENU: readonly ActionKind[] = ['rigBiped', 'rigQuadruped']
+/**
+ * A rigged humanoid's next motion: described in words, or taken from a video of a person. A
+ * four-legged rig takes neither (Meshy puts a generated motion on a humanoid only), so it keeps
+ * the plain request for another animation, which the agent answers from the animation library.
+ */
+const MOTION_MENU: readonly ActionId[] = ['motionText', 'motionVideo']
+type Tool = ActionKind | 'printMenu' | 'rigMenu'
 
 /** A model that only exists as a print file: no GLB, so Meshy's mesh tools cannot take it. */
 function isPrintFile(asset: Asset): boolean {
@@ -213,7 +222,7 @@ function isPrintFile(asset: Asset): boolean {
 }
 
 /** Glyphs for the Studio's next steps that the host's icon set has none for. */
-const TOOL_GLYPHS: Partial<Record<ActionKind, ReactNode>> = {
+const TOOL_GLYPHS: Partial<Record<ActionKind | 'rig', ReactNode>> = {
   refine: glyph(<><path d="M13 3 7.6 8.4" /><path d="M7.6 8.4c-1.6-.4-3.4.7-3.4 2.6 0 .9-.6 1.6-1.4 1.9 2.4.9 5.6-.2 5.6-2.8z" /></>),
   retexture: glyph(<><path d="M13 3 7.6 8.4" /><path d="M7.6 8.4c-1.6-.4-3.4.7-3.4 2.6 0 .9-.6 1.6-1.4 1.9 2.4.9 5.6-.2 5.6-2.8z" /></>),
   remesh: glyph(<><path d="M2.5 13.5h11L8 2.5z" /><path d="M5.25 8h5.5M8 13.5 5.25 8M8 13.5 10.75 8" /></>),
@@ -222,6 +231,7 @@ const TOOL_GLYPHS: Partial<Record<ActionKind, ReactNode>> = {
   print: glyph(<><path d="M4.5 6V2.5h7V6" /><rect x="2.5" y="6" width="11" height="5" rx="1" /><path d="M5 9.5h6v4H5z" /></>),
   // Stacked layers: what a slicer makes of a model.
   slicer: glyph(<><path d="M8 2.5 13.5 5 8 7.5 2.5 5z" /><path d="M2.5 8 8 10.5 13.5 8M2.5 11 8 13.5 13.5 11" /></>),
+  // A figure: the rig menu's glyph.
   rig: glyph(<><circle cx="8" cy="3.4" r="1.4" /><path d="M8 4.8v4.7M8 9.5l-2.5 4M8 9.5l2.5 4M4.3 6.6 8 7.1l3.7-.5" /></>),
   animate: <IconPlayOutlineRegular size={16} />,
   imageTo3d: glyph(<><path d="M8 2.5l5 2.75v5.5L8 13.5l-5-2.75v-5.5z" /><path d="M3 5.25 8 8l5-2.75M8 8v5.5" /></>),
@@ -237,16 +247,33 @@ function ToolButton({ label, icon, onClick }: { label: string; icon: ReactNode; 
   )
 }
 
-/** A menu button over dsh's Menu: labelled, or a toolbar glyph with a caret. */
-function MenuButton({ label, icon, items, onSelect }: {
+/**
+ * A menu button over dsh's Menu: labelled, or a toolbar glyph with a caret. `accent` makes it the
+ * toolbar's lime lead step, labelled unless `compact` (a narrow toolbar), opening from its start.
+ */
+function MenuButton({ label, icon, items, onSelect, accent = false, compact = false }: {
   label: string
   icon?: ReactNode
   items: ({ id: string; label: string; disabled?: boolean } | { type: 'separator' })[]
   onSelect(id: string): void
+  accent?: boolean
+  compact?: boolean
 }) {
   const [open, setOpen] = useState(false)
   if (!items.length) return null
-  const anchor = icon ? (
+  const anchor = accent ? (
+    compact ? (
+      <Button size="sm" className="meshy-accent meshy-tool-menu" aria-label={label} aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        {icon}
+        <IconChevronDownOutlineRegular size={10} />
+      </Button>
+    ) : (
+      <Button size="sm" className="meshy-accent" icon={icon} aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        <span>{label}</span>
+        <IconChevronDownOutlineRegular size={12} />
+      </Button>
+    )
+  ) : icon ? (
     <Button variant="ghost" size="sm" aria-label={label} aria-expanded={open} className="meshy-tool-menu" onClick={() => setOpen((v) => !v)}>
       {icon}
       <IconChevronDownOutlineRegular size={10} />
@@ -262,7 +289,7 @@ function MenuButton({ label, icon, items, onSelect }: {
       open={open}
       anchor={anchor}
       items={items}
-      align="end"
+      align={accent ? 'start' : 'end'}
       portal
       compact
       onClose={() => setOpen(false)}
@@ -361,6 +388,15 @@ export function MeshyStudioTab(props: {
       notify(t('studio.openFailed'), true)
       return
     }
+    // A motion from a video: the user picks it, it is saved under meshy_input/, and the request
+    // names it and the character, as the New menu's image entries do.
+    if (id === 'motionVideo') {
+      const target = { taskId: current.taskId, resource: current.resource, file: current.file, title: current.title }
+      const result = await handOff(sessionId, MOTION_VIDEO, locale, { onSaving: () => notify(t('entry.uploadingVideo')), target })
+      const notice = handOffNotice(result, t, MOTION_VIDEO)
+      if (notice) setToast(notice)
+      return
+    }
     // Every next step, export included, is a request for the agent, never a call from here.
     const format = id.startsWith('export:') ? id.slice('export:'.length) : undefined
     const prompt = actionPrompt(isActionKind(id) ? id : 'export', {
@@ -373,19 +409,22 @@ export function MeshyStudioTab(props: {
 
   // The toolbar over the stage, after Meshy's workspace: a lime lead step when there is an
   // obvious next one, then groups of icon tools (texture, mesh, UVs | print, rig | export, open).
-  // A print file (a multi-color 3MF, say) has no mesh to work on: it goes to the slicer.
+  // A print file (a multi-color 3MF, say) has no mesh to work on: it goes to the slicer. A rigged
+  // character's lead is its next motion, a menu unless it is known to be a four-legged animal.
   let lead: ActionKind | undefined
+  let leadMenu: readonly ActionId[] | undefined
   let groups: Tool[][] = []
   const animated = Boolean(current && (current.animated || rigged.has(current.key)))
   const done = current?.phase === 'done' && access === 'open'
   const printFile = Boolean(done && current.kind === 'model' && !animated && isPrintFile(current))
   if (done && current.kind === 'model' && animated) {
-    lead = 'animate'
+    if (current.rigType === 'quadruped') lead = 'animate'
+    else leadMenu = MOTION_MENU
   } else if (printFile) {
     groups = [['slicer']]
   } else if (done && current.kind === 'model') {
     if (current.stage === 'preview') lead = 'refine'
-    groups = [[...(lead ? [] : ['retexture' as const]), 'remesh', 'uvUnwrap'], ['printMenu', 'rig']]
+    groups = [[...(lead ? [] : ['retexture' as const]), 'remesh', 'uvUnwrap'], ['printMenu', 'rigMenu']]
   } else if (done && current.kind === 'image') {
     lead = 'imageTo3d'
     groups = [['editImage']]
@@ -394,7 +433,7 @@ export function MeshyStudioTab(props: {
   const exportable = done && current.kind === 'model'
   const openable = done && Boolean(current.file)
   const tail = exportable || openable
-  const hasToolbar = Boolean(lead || groups.length || tail)
+  const hasToolbar = Boolean(lead || leadMenu || groups.length || tail)
 
   // The API does not say which model made a 3D result, so the line under the title is its time.
   const meta = current ? [agoText(current.at, Date.now(), locale)].filter(Boolean) : []
@@ -520,9 +559,19 @@ export function MeshyStudioTab(props: {
                     </Button>
                   )
                 )}
+                {leadMenu && (
+                  <MenuButton
+                    label={t('action.animate')}
+                    icon={TOOL_GLYPHS.animate}
+                    accent
+                    compact={narrow}
+                    items={leadMenu.map((step) => ({ id: step, label: t(`action.${step}`) }))}
+                    onSelect={(step) => { void runAction(step as ActionId) }}
+                  />
+                )}
                 {groups.map((group, i) => (
                   <Fragment key={group.join()}>
-                    {(lead || i > 0) && <span className="meshy-toolbar-divider" />}
+                    {(lead || leadMenu || i > 0) && <span className="meshy-toolbar-divider" />}
                     {group.map((id) => id === 'printMenu' ? (
                       <MenuButton
                         key={id}
@@ -531,12 +580,20 @@ export function MeshyStudioTab(props: {
                         items={PRINT_MENU.map((step) => step === 'separator' ? { type: 'separator' as const } : { id: step, label: t(`action.${step}`) })}
                         onSelect={(step) => { void runAction(step as ActionId) }}
                       />
+                    ) : id === 'rigMenu' ? (
+                      <MenuButton
+                        key={id}
+                        label={t('action.rig')}
+                        icon={TOOL_GLYPHS.rig}
+                        items={RIG_MENU.map((step) => ({ id: step, label: t(`action.${step}`) }))}
+                        onSelect={(step) => { void runAction(step as ActionId) }}
+                      />
                     ) : (
                       <ToolButton key={id} label={t(`action.${id}`)} icon={TOOL_GLYPHS[id]} onClick={() => { void runAction(id) }} />
                     ))}
                   </Fragment>
                 ))}
-                {tail && (lead || groups.length > 0) && <span className="meshy-toolbar-divider" />}
+                {tail && (lead || leadMenu || groups.length > 0) && <span className="meshy-toolbar-divider" />}
                 {exportable && (
                   <MenuButton
                     label={t('studio.export')}

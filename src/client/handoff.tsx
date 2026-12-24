@@ -1,26 +1,28 @@
 // The Meshy entries' handoff to the agent, on the page: each chat's composer as its input overlay
-// reports it, the browser's image chooser, and saving picked images under meshy_input/ in the
-// chat's workspace. What an entry asks for, and the order of its steps, are in workbench.ts.
+// reports it, the browser's image and video choosers, and saving picked files under meshy_input/
+// in the chat's workspace. What an entry asks for, and the order of its steps, are in workbench.ts.
 import { useEffect, useRef, useState } from 'react'
 import { IconWarningOutlineRegular, Toast, writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { T } from './locales.ts'
-import { putInComposer, runEntry, type Entry, type HandOffResult, type InputActions } from './workbench.ts'
+import { putInComposer, runEntry, type Entry, type HandOffResult, type InputActions, type PromptTarget } from './workbench.ts'
 
-export { COMMAND_ENTRIES, ENTRIES, type Entry, type HandOffResult } from './workbench.ts'
+export { COMMAND_ENTRIES, ENTRIES, MOTION_VIDEO, type Entry, type HandOffResult } from './workbench.ts'
 
 /** The largest image saved (the host refuses larger ones too). */
 export const MAX_IMAGE_BYTES = 20 << 20
+/** The largest video saved: the most Meshy's video to motion takes (the host refuses larger ones too). */
+export const MAX_VIDEO_BYTES = 200_000_000
 
 /** A short notice; `warn` marks one that reports a problem. */
 export type Notice = { text: string; warn?: boolean }
 
-/** The notice for an entry's outcome, if it needs one. */
-export function handOffNotice(result: HandOffResult, t: T): Notice | undefined {
+/** The notice for an entry's outcome, if it needs one; `entry` tells a video's failure from an image's. */
+export function handOffNotice(result: HandOffResult, t: T, entry?: Entry): Notice | undefined {
   switch (result.status) {
     case 'composer': return { text: t('sidebar.composerAdded') }
     case 'copied': return { text: t('sidebar.composerCopied') }
     case 'tooMany': return { text: t('entry.tooMany', { count: result.max }), warn: true }
-    case 'failed': return { text: t('entry.uploadFailed', { message: result.message }), warn: true }
+    case 'failed': return { text: t(entry?.video ? 'entry.videoFailed' : 'entry.uploadFailed', { message: result.message }), warn: true }
     default: return undefined
   }
 }
@@ -135,10 +137,19 @@ function focusEditor(anchor: HTMLElement | null): void {
 
 /** The browser's file chooser for PNG, JPEG or WebP images; resolves to [] when cancelled. */
 export function pickImages(multiple: boolean): Promise<File[]> {
+  return pickFiles('image/png,image/jpeg,image/webp', multiple)
+}
+
+/** The browser's file chooser for one MP4, MOV or AVI video; resolves to [] when cancelled. */
+export function pickVideo(): Promise<File[]> {
+  return pickFiles('video/mp4,video/quicktime,video/x-msvideo,.mp4,.mov,.avi', false)
+}
+
+function pickFiles(accept: string, multiple: boolean): Promise<File[]> {
   return new Promise((resolve) => {
     const input = document.createElement('input')
     input.type = 'file'
-    input.accept = 'image/png,image/jpeg,image/webp'
+    input.accept = accept
     input.multiple = multiple
     input.style.display = 'none'
     let settled = false
@@ -158,6 +169,16 @@ export function pickImages(multiple: boolean): Promise<File[]> {
 /** Save one picked image under meshy_input/ in the chat's workspace; resolves to its path. */
 export async function saveImage(sessionId: string, file: File): Promise<string> {
   if (file.size > MAX_IMAGE_BYTES) throw new Error(`${file.name} is over ${MAX_IMAGE_BYTES >> 20} MB`)
+  return saveInput(sessionId, file)
+}
+
+/** Save one picked video under meshy_input/ in the chat's workspace; resolves to its path. */
+export async function saveVideo(sessionId: string, file: File): Promise<string> {
+  if (file.size > MAX_VIDEO_BYTES) throw new Error(`${file.name} is over ${MAX_VIDEO_BYTES / 1e6} MB`)
+  return saveInput(sessionId, file)
+}
+
+async function saveInput(sessionId: string, file: File): Promise<string> {
   const query = `session=${encodeURIComponent(sessionId)}&name=${encodeURIComponent(file.name)}`
   const res = await fetch(`api/meshy.input?${query}`, { method: 'POST', cache: 'no-store', body: file })
   const data = await res.json().catch(() => ({}))
@@ -212,11 +233,19 @@ export async function handOffToNewSession(
   return { status: outcome }
 }
 
-/** Run one entry for a chat; the composer is the chat's own, else the request is copied. */
-export function handOff(sessionId: string, entry: Entry, locale: 'en' | 'zh', opts: { onSaving?(): void } = {}): Promise<HandOffResult> {
+/**
+ * Run one entry for a chat; the composer is the chat's own, else the request is copied. `target`
+ * is the model a Studio step's request names (a motion from a video names its character).
+ */
+export function handOff(
+  sessionId: string,
+  entry: Entry,
+  locale: 'en' | 'zh',
+  opts: { onSaving?(): void; target?: PromptTarget } = {},
+): Promise<HandOffResult> {
   return runEntry(entry, locale, {
-    pick: pickImages,
-    save: (file) => saveImage(sessionId, file),
+    pick: (multiple, media) => (media === 'video' ? pickVideo() : pickImages(multiple)),
+    save: (file) => (entry.video ? saveVideo(sessionId, file) : saveImage(sessionId, file)),
     put: async (text) => {
       const composer = composers.get(sessionId)
       const outcome = await putInComposer({ inputActions: composer?.actions, draftEmpty: composer?.draftEmpty(), copy: writeClipboard }, text)
@@ -224,5 +253,5 @@ export function handOff(sessionId: string, entry: Entry, locale: 'en' | 'zh', op
       return outcome
     },
     onSaving: opts.onSaving,
-  })
+  }, opts.target)
 }
