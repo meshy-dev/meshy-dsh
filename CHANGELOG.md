@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.7.3] - 2026-12-24
+
+### Changed
+
+- While a model is made from the user's own picture, the Studio shows that picture behind its
+  progress, as it shows the thumbnail of any other model in the making: the picture fills the
+  preview, lightly blurred and faded (more in the dark theme, where the text over it is light),
+  under the Meshy logo, "Generating · x%", the bar and "Runs in the background. You can keep
+  chatting.", all centred. That note is drawn in the primary label colour there, so it stays
+  readable over a dark picture. Since 0.7.0 the picture had stood sharp above the progress, which
+  sat on a card at the bottom without the logo.
+
 ## [0.7.2] - 2026-12-20
 
 ### Changed
