@@ -990,6 +990,8 @@ body[data-ds-dark-theme] .meshy-root .meshy-slider{--meshy-slider-on:var(--meshy
 /* The user's own picture stays recognisable behind the progress; a light blur keeps its lines off the text. */
 .meshy-pending-bg[data-input]{filter:blur(3px);opacity:.6}
 body[data-ds-dark-theme] .meshy-pending-bg[data-input]{opacity:.35}
+/* Over a dark picture the grey note would vanish into it; it takes the primary label colour, as the bar does. */
+.meshy-pending-bg[data-input]~.meshy-pending-card .meshy-muted{color:var(--dsw-alias-label-primary)}
 .meshy-pending-card{position:relative;display:flex;flex-direction:column;align-items:center;gap:10px;width:min(260px,100%)}
 .meshy-pending-card .meshy-progress{width:min(220px,85%)}
 .meshy-studio-info{flex:none;display:flex;flex-direction:column;gap:2px;padding:10px 12px 8px}
