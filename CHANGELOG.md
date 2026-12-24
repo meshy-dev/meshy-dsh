@@ -1,9 +1,94 @@
 # Changelog
 
+## [0.7.4] - 2026-12-24
+
+### Added
+
+- Four-legged animals rig too. The agent rigs a dog, a horse or a cat as one (`rigging create
+  --animation-type quadruped`), without a skeleton template or finger bones, which a four-legged
+  rig does not take. Its rig usually comes with walking and running clips, as a humanoid's does, and
+  its other actions come from the four-legged entries of Meshy's animation library.
+- A humanoid rig has finger bones. The agent passes `--include-fingers` unless you ask for none or
+  the model is a quad mesh (Meshy T3 Preview's default, or a model made or remeshed with quad
+  topology), where Meshy refuses them; if Meshy refuses them for another model, it rigs that model
+  again without them. Either way, it tells you when a humanoid rig has no finger bones, and why.
+- Motions made from words or a video. For a rigged humanoid, the agent makes a motion with Meshy's
+  text to motion (`--mode prime` for the best quality, `swift` faster and cheaper, 2 to 10
+  seconds) when the bundled clips and the library have none that fits, or with video to motion
+  from a video of a person (MP4, MOV or AVI, 2 to 60 seconds, up to 200 MB), then puts it on the
+  character (`animations create --motion-task-id`), which the Studio plays. A motion on its own is
+  a clip without a character: the Studio and My assets list it, a clip from a video (a GLB of the
+  motion on a stand-in character) plays there as it is, and a clip from words (FBX or BVH, a
+  skeleton alone) shows only once it is on a character. Both are estimated from the published price
+  list. A free plan may be refused them while rigging and library actions still work; the agent
+  then offers a library action. The skills come from meshy-3d-agent and already cover text to
+  motion, but not four-legged rigs, finger bones or video to motion, so those are in the plugin's
+  system prompt (`lib/compose.js`), as the low-poly model is, with how the Studio shows a motion
+  clip.
+
+### Changed
+
+- The Studio's rig step is a menu of the skeleton to rig: **Humanoid, with fingers** or
+  **Four-legged animal** (**人形角色（带手指）** / **四足动物**). It no longer asks for a walking
+  animation: the rig carries its walking and running clips anyway.
+- A rigged character's lead step, **New animation**, is a menu for a humanoid: **Describe a motion**
+  puts a request to finish in the message box, and **Motion from a video** asks for one MP4, MOV or
+  AVI video, saves it under `meshy_input/` like a picked image, and puts a request naming the video
+  and the character in the message box. A rig known to be four-legged keeps the single request for
+  another animation, since Meshy puts a generated motion on a humanoid only. The skeleton is read
+  from the rig task's own request (biped when it names none), and an animation takes its rig's; a
+  rig this chat did not make, or a rigged file, shows the menu, and the agent decides.
+- Motions made from words or a video show up. My assets lists text to motion and video to motion
+  tasks with the models, under **Animation**, each card with its type and length (**Text to motion ·
+  3 s** / **文生动作 · 3 秒**). A video to motion clip is a GLB of the motion on a stand-in character
+  and opens in the viewer; a text to motion clip (FBX or BVH, a skeleton alone) opens to a note that
+  it shows once it is on a character. Either one's action, **Put on a character** (**套到角色上**),
+  opens a new session with "Put the motion … on a rigged humanoid character: " in the message box.
+  In the Studio, such a task no longer leaves the grid when it ends: it stays with the models, with
+  the same note or viewer, its type and length under the title, **Put on a character** as its lead
+  step, and its own file (FBX, BVH or GLB) to export; a text to motion FBX saved to the workspace
+  and opened as a file shows the same note and button instead of an empty viewer. Before, a
+  finished motion task counted as having made nothing, so the Studio dropped it and My assets never
+  listed it. Like every row there, these are the account's API tasks: motions made on the Meshy
+  website are not listed (nor could they be put on a character through the API).
+- Picked files saved under `meshy_input/` may be videos as well as images: MP4, MOV or AVI, told by
+  their bytes, up to the 200 MB video to motion takes. Each entry names the kind it asked for, and
+  the host takes only that kind: a picture renamed `.mp4` is not taken as a video, nor a video as an
+  image. A request that names no kind takes an image, as before. Images keep their 20 MB limit,
+  checked against the declared size before the file is read, as a video's 200 MB is.
+
+## [0.7.3] - 2026-12-24
+
+### Changed
+
+- While a model is made from the user's own picture, the Studio shows that picture behind its
+  progress, as it shows the thumbnail of any other model in the making: the picture fills the
+  preview, lightly blurred and faded (more in the dark theme, where the text over it is light),
+  under the Meshy logo, "Generating · x%", the bar and "Runs in the background. You can keep
+  chatting.", all centred. That note is drawn in the primary label colour there, so it stays
+  readable over a dark picture. Since 0.7.0 the picture had stood sharp above the progress, which
+  sat on a card at the bottom without the logo.
+
 ## [0.7.2] - 2026-12-20
 
 ### Changed
 
+- A model Meshy returns with no file links (one made in a Meshy connector, or before an upgrade),
+  or with only a web preview, follows the account's plan as Meshy names it in its OIDC userinfo
+  (the `plan` claim of `GET /openapi/oauth/userinfo`, which the plugin asks itself with the
+  sign-in's own token, on its site: meshy.ai or meshy.cn), instead of being taken for a Free plan's.
+  Meshy counts the downloads of Free and Starter only. On any other plan (Pro and above), the
+  Studio, My assets and in-chat previews fetch it with the Meshy CLI and keep the file, and the
+  agent's `download` and `-o` save it as usual. On Free, the viewer says the Free plan does not
+  preview or download models here; on Starter, that its downloads count toward the monthly limit,
+  so models are not downloaded here. Both offer **Upgrade** (the account's Meshy pricing page) and
+  a link to preview the model for free on the Meshy website (the owner's task on meshy.ai or
+  meshy.cn, keeping `utm_source=dsh`). While the plan is unknown (a userinfo reply that names no
+  plan yet, or one that refuses the credential, as it does an API key until Meshy takes one there,
+  both asked again after a few hours; or a read that failed), nothing names a plan or downloads the
+  model: the viewer says it is previewed and downloaded on the Meshy website and links there. It no
+  longer offers to save such a model to the workspace. Returning from the Meshy site rechecks the
+  selected task and the plan, and the preview loads once they allow it.
 - The welcome's **Text / image to 3D** card opens a new session with "Use Meshy to make a 3D model
   for me" ("用 Meshy 帮我生成一个 3D 模型" in Chinese) in the message box, ready to send or
   change. Before, it opened an example in the Examples tab.
@@ -14,6 +99,11 @@
   otherwise), or before sign-in to the one guessed from the time zone; all of them now go through
   one helper, `siteUrl` / `tagged` in `src/client/sites.ts`, and a test fails on a link that does
   not.
+- After a sign-in started here is approved in the browser, Meshy's page says to return to
+  DeepSeek Harness instead of to Meshy CLI. The plugin's own calls of the Meshy CLI (the sign-in
+  among them) now name DeepSeek Harness in their User-Agent, as the CLI already did for the calls
+  the agent makes from a shell. The page changes once Meshy's sign-in service reads that name;
+  until then it reads as before.
 - Showcase holds one model at a time, with its textures at most 2048 pixels on a side. A work with
   several models (the old woman's four moods) still downloads their files one at a time while it
   is open, the shown one first, but keeps them as files and prepares only the one shown: a switch

@@ -118,6 +118,9 @@ test("compose: guides the meshy tool and the skills' cost rule, adapts only to i
   assert.ok(!/--with-key/.test(base));
   assert.match(base, /meshy_input\//);
   assert.match(base, /meshy_sign_in/);
+  // A model sent without file links downloads by plan: where the tool does not download it, the
+  // agent opens it for the user to preview on Meshy and takes no other route to its files.
+  assert.match(base, /A model Meshy sent without downloadable file links downloads as usual on Pro and higher plans\. When the `meshy` tool says it does not download one, open the task with `meshy_preview_model` and tell the user what the tool says: preview it on the Meshy website, or upgrade where it offers that\. Do not download, export or convert it any other way, including through the shell\./);
   // Parameters come from the schema: a native call's `--help` is plain text the tool drops.
   assert.match(base, /\["schema", "image-to-3d", "create"\]/);
   assert.ok(!/\["image-to-3d", "create", "--help"\]/.test(base));
@@ -141,7 +144,7 @@ test("compose: guides the meshy tool and the skills' cost rule, adapts only to i
   assert.ok(lowPoly, "the prompt has the low-poly rule");
   assert.match(lowPoly, /takes precedence over the skills and over the CLI's descriptions of `ai_model`, `target_polycount`, `topology` and `model_type`, which still describe Meshy T2\.5 here/);
   assert.match(lowPoly, /for a game asset, many props for a game scene, a low-poly or game-ready model, or a face-count budget, image-to-3d and text-to-3d take `--ai-model meshy-smart-topology-latest`, the smart topology model Meshy picks \(Meshy T3 Preview today\)/);
-  assert.match(lowPoly, /A game character to rig and animate stays on `meshy-t2\.5`, as the skills say \(a Meshy T3 Preview quad mesh rigs without finger bones\)/);
+  assert.match(lowPoly, /A game character to rig and animate stays on `meshy-t2\.5`, as the skills say \(rigging takes no finger bones on the quads Meshy T3 Preview makes by default\)/);
   assert.match(lowPoly, /Otherwise name `meshy-t2\.5` or `meshy-t2` only when the user asks for that model/);
   // Meshy N1 can paint Meshy T3 Preview's quads, but the price list prices that pair only as
   // triangles, so the skills' recipe pairs `--texture-model meshy-n1` with `--topology triangle`;
@@ -154,8 +157,38 @@ test("compose: guides the meshy tool and the skills' cost rule, adapts only to i
   assert.match(lowPoly, /Estimate a create on `meshy-smart-topology-latest` from the published price list's `meshy-t3-preview` column, not the `meshy-t2\.5` one/);
   // Nowhere does the prompt hand the agent a Meshy T2.5 or T2 create.
   assert.ok(!/--ai-model meshy-t2/.test(base));
-  // Apart from that rule, no CLI flag, model or price lives in the prompt: the skills teach those.
-  const rest = base.split("\n").filter((line) => line !== lowPoly).join("\n");
+  // Rigging, which the skills write for humanoids only: a four-legged animal takes the quadruped
+  // rig, without a skeleton template or fingers; a humanoid takes finger bones unless its mesh is quads.
+  const rigging = base.split("\n").find((line) => line.startsWith("- Rigging"));
+  assert.ok(rigging, "the prompt has the rigging rule");
+  assert.match(rigging, /takes precedence over the skills' rigging and animation reference, which is written for humanoids only/);
+  assert.match(rigging, /For a four-legged animal, such as a dog, a horse or a cat, pass `--animation-type quadruped`, and neither `--skeleton-template` nor `--include-fingers`, which a four-legged rig refuses/);
+  assert.match(rigging, /its rig usually carries walking and running clips too \(confirm with `download --list`\)/);
+  assert.match(rigging, /the animation library's entries whose `rig_type` is `quadruped`/);
+  assert.match(rigging, /generated motion does not apply to it/);
+  assert.match(rigging, /For a humanoid, pass `--include-fingers` so the rig has finger bones, unless the user asks for none or the model is a quad mesh \(Meshy T3 Preview's default, or a model made or remeshed with `--topology quad`\), where rigging refuses it; if Meshy refuses it for another model, rig that model again without it\./);
+  // The Studio's request says "with finger bones": a rig without them is explained, whatever the reason.
+  assert.match(rigging, /Whenever a humanoid rig goes without the finger bones the user did not decline \(a quad mesh, or a refusal\), tell the user it has none and why/);
+  assert.match(rigging, /run `rigging check create` on the task, whose `animation_type` says which/);
+  // A motion made from a video or a description is a clip alone: it is put on a humanoid rig with
+  // `--motion-task-id` before the Studio can play it. Prices stay on the published list.
+  const motion = base.split("\n").find((line) => line.startsWith("- A new motion for a rigged humanoid"));
+  assert.ok(motion, "the prompt has the motion rule");
+  assert.match(motion, /`video-to-motion create --video-url` with the video's workspace path \(MP4, MOV or AVI, 2 to 60 seconds, up to 200 MB; one person in full view reads best; it is charged by the second of video, and a video Meshy refuses costs nothing\)/);
+  assert.match(motion, /the bundled clips and the library come first, as the skills say, and `text-to-motion create` makes one they lack or one the user asks to generate/);
+  assert.match(motion, /`--duration` \(2 to 10 seconds\) and `--mode prime` for the best quality or `--mode swift`, which is faster and costs less/);
+  assert.match(motion, /where Meshy says prime is not available, use swift/);
+  // The Studio and My assets list a clip: a video's GLB plays as it is, a text clip only on a character.
+  assert.match(motion, /Either makes a motion clip alone, which the Studio and My assets list: a video to motion clip is a GLB of the motion on a stand-in character and plays there as it is; a text to motion clip \(FBX or BVH\) is a skeleton alone and shows only once it is on a character/);
+  assert.match(motion, /To put it on the user's character, wait for it, then run `animations create --rig-task-id RIG_ID --motion-task-id MOTION_ID` \(a humanoid rig only, within 3 days of the motion\) and save that animation, which the Studio plays/);
+  assert.ok(!/does not show/.test(motion), "the prompt no longer says the Studio hides a motion clip");
+  assert.match(motion, /Estimate both from the published price list/);
+  assert.match(motion, /A free plan may be refused both while rigging and library actions still run; then offer a library action/);
+  // Videos picked in the Studio land where picked images do.
+  assert.match(base, /Images and videos the user picks from a Meshy entry or the Studio are saved under `meshy_input\/`/);
+  // Apart from those rules, no CLI flag, model or price lives in the prompt: the skills teach those.
+  const rest = base.split("\n").filter((line) => line !== lowPoly && line !== rigging && line !== motion).join("\n");
+  assert.ok(!/--animation-type|--include-fingers|--motion-task-id|--video-url/.test(rest));
   assert.ok(!/--image-url|--ai-model|--texture-model|meshy-(?:[67]|n1|t[23])|credits\b.*\d/.test(rest));
   assert.ok(!/--image-url|meshy-7|meshy-6|credits\b.*\d/.test(base));
   assert.ok(!/canvas_write/.test(base));

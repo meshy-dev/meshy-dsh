@@ -44,18 +44,40 @@ const taskView = (status, progress, extra = {}) => ({
   ...extra,
 });
 
-/** The tools over a stand-in CLI. `outcome(argv, opts)` answers every command but `schema`/`balance get`. */
-function harness({ approvalOutcome = "allowed-once", hasApproval = true, jobs = null, outcome, preset = null, policy } = {}) {
+/**
+ * The credentials file the stand-in CLI reads for `auth status --show-token`, by profile ("" the
+ * active one): a browser sign-in on meshy.ai, and the API key stored as "other" on meshy.cn.
+ */
+const STORED = {
+  "": { kind: "oauth", token: "eyJhbGci.active.sig", expires_at: Date.now() + 3600_000, base_url: "https://api.meshy.ai/openapi/v2" },
+  other: { kind: "api_key", token: "msy_other", expires_at: null, base_url: "https://api.meshy.cn/openapi/v2" },
+};
+
+/**
+ * The tools over a stand-in CLI. `outcome(argv, opts)` answers every command but `schema`, `balance get`
+ * and `auth status --show-token` (from `stored`, signed out for a profile it lacks). Meshy's userinfo
+ * answers with `plan` (or `plan(token)`): a body (200), a status, "network" (a read that fails), or
+ * null (404); `planReads` lists what it was asked, `[url, token]`.
+ */
+function harness({ approvalOutcome = "allowed-once", hasApproval = true, jobs = null, outcome, preset = null, policy, plan = null, stored = STORED } = {}) {
   const events = createEventBus();
   const emitted = [];
   events.subscribe((e) => emitted.push(e));
   const approvals = [];
   const runs = [];
   const bound = [];
+  const planReads = [];
   const cli = withSchema(async (argv, opts) => {
     if (argv[0] === "balance" && argv[1] === "get") {
       const balance = argv.includes("--profile") ? (argv[argv.indexOf("--profile") + 1] === "other" ? 17 : 0) : 420;
       return { ok: true, result: { balance, monthly_credits: 0, permanent_credits: balance, monthly_resets_at: null } };
+    }
+    if (argv[0] === "auth" && argv[1] === "status" && argv.includes("--show-token")) {
+      const profile = argv.find((a) => a.startsWith("--profile="))?.slice("--profile=".length) ?? "";
+      const login = stored[profile];
+      return login
+        ? { ok: true, command: "auth.status", result: { authenticated: true, source: "file", profile: profile || "default", ...login } }
+        : { ok: false, command: "auth.status", result: { authenticated: false }, error: { code: "auth", message: "No credentials found." } };
     }
     runs.push({ argv, opts });
     if (outcome) return outcome(argv, opts);
@@ -67,9 +89,19 @@ function harness({ approvalOutcome = "allowed-once", hasApproval = true, jobs = 
     ...(preset ? { permissionPresets: { current: () => preset.name, resolve: (name) => { if (!preset.spec) throw new Error(`unknown preset ${name}`); return preset.spec; } } } : {}),
     ...(jobs ? { jobs } : {}),
   };
+  const fetchImpl = async (url, init) => {
+    const token = init.headers.authorization.replace(/^Bearer /, "");
+    planReads.push([String(url), token]);
+    const answer = typeof plan === "function" ? plan(token) : plan;
+    if (answer === null) return new Response('{"error":"not_found"}', { status: 404 });
+    if (answer === "network") throw new TypeError("fetch failed");
+    if (typeof answer === "number") return new Response('{"error":"invalid_token"}', { status: answer });
+    return Response.json(answer);
+  };
   const { tools } = createTools({
     ctx,
     cli,
+    fetchImpl,
     catalog: createCatalog({ cli }),
     signIn: async (region) => ({ status: "waiting_for_approval", verification_url: `https://www.meshy.${region === "cn" ? "cn" : "ai"}/device`, user_code: "ABCD-1234", expires_in: 600 }),
     events,
@@ -77,7 +109,7 @@ function harness({ approvalOutcome = "allowed-once", hasApproval = true, jobs = 
   });
   const byName = new Map(tools.map((t) => [t.name, t]));
   const exec = (overrides = {}) => ({ callId: "call-42", agent: { session: { header: { id: "sess-1", cwd: ws } } }, ...overrides });
-  return { byName, meshy: byName.get("meshy"), approvals, runs, emitted, exec, bound };
+  return { byName, meshy: byName.get("meshy"), approvals, runs, emitted, exec, bound, planReads };
 }
 
 /** A fake dsh job registry: records each spec and keeps the hooks `run` returned. */
@@ -926,6 +958,196 @@ test("tools: the tasks a command ran come from where the CLI's envelope reports 
   // A list names other tasks: none of them ran here.
   assert.deepEqual(collectTasks({ data: [{ id: T, type: "text-to-3d", status: "SUCCEEDED" }], has_more: false }), []);
   assert.deepEqual(collectTasks(null), []);
+});
+
+/** A finished task Meshy sent without its model's file links, as `tasks get` prints it. */
+const withheldTask = () => taskView("SUCCEEDED", 100, { output: { model_urls: {} } });
+/** What Meshy's userinfo replies, once it sends the plan: Free and Starter count downloads, any other plan does not. */
+const PLANS = {
+  free: { sub: "user-1", plan: "free" },
+  starter: { sub: "user-1", plan: "starter" },
+  pro: { sub: "user-1", plan: "pro" },
+  // Studio's name on older accounts: a plan the messages do not know by name, its downloads not counted.
+  max: { sub: "user-1", plan: "max" },
+};
+/** The error a call rejects with, or null. */
+const rejection = (promise) => promise.then(() => null, (err) => err);
+
+test("tools: check the selected profile before saving a task without file links; an unknown plan downloads none and names none", async () => {
+  let output = { model_urls: {} };
+  const { meshy, runs, exec, planReads } = harness({
+    outcome: () => ({ ok: true, result: { task: taskView("SUCCEEDED", 100, { output }) } }),
+  });
+  for (const args of [
+    ["download", TASK, "-o", "out"],
+    ["download", "--all", TASK, "--output=out"],
+    ["download", "--asset=model_urls.glb", TASK, "-oout"],
+  ]) {
+    const err = await rejection(meshy.execute({ args: [...args, "--profile", "other"] }, exec()));
+    assert.match(err?.message, /^This model needs to be previewed and downloaded on the Meshy website\. Open the task with meshy_preview_model so the user can preview it there\./);
+    assert.match(err.message, /Do not download, export or convert it here any other way, including through the shell\./);
+    assert.doesNotMatch(err.message, /free|starter|plan|upgrade/i);
+    assert.deepEqual(runs.pop().argv, ["tasks", "get", TASK, "--profile=other"]);
+    assert.equal(runs.length, 0);
+  }
+  // The profile's plan was asked for once, with its own key on its own site: a Meshy API without it
+  // (404) is not asked again for a while.
+  assert.deepEqual(planReads, [["https://api.meshy.cn/openapi/oauth/userinfo", "msy_other"]]);
+  await meshy.execute({ args: ["download", TASK, "--asset", "thumbnail_url", "-o", "preview.png"] }, exec());
+  assert.equal(runs.pop().argv[0], "download");
+  output = { model_urls: { glb: "https://assets.meshy.ai/model.glb" } };
+  await meshy.execute({ args: ["download", TASK, "-o", "out"] }, exec());
+  assert.deepEqual(runs.map((r) => r.argv[0]), ["tasks", "download"]);
+});
+
+test("tools: defer automatic saves until the completed task has downloadable files", async () => {
+  for (const args of [["make", "fox"], ["image-to-3d", "create", "--wait"], ["tasks", "get", TASK], ["tasks", "stream", TASK]]) {
+    let output = { model_urls: {} };
+    const { meshy, runs, exec } = harness({
+      outcome: () => ({ ok: true, result: { task: taskView("SUCCEEDED", 100, { output }) } }),
+    });
+    const request = { args: [...args, "--output=out", "--profile", "other"] };
+    const result = await meshy.execute(request, exec());
+    assert.equal(result.envelope.result.downloads.state, "skipped");
+    assert.match(result.envelope.result.downloads.message, /^This model needs to be previewed and downloaded on the Meshy website\./);
+    assert.deepEqual(runs.map((r) => r.argv), [[...args, "--profile", "other"]]);
+    output = { model_urls: { glb: "https://assets.meshy.ai/model.glb" } };
+    await meshy.execute(request, exec());
+    assert.deepEqual(runs.at(-1).argv, ["download", TASK, "--profile=other", "-o", "out"]);
+  }
+});
+
+test("tools: a plan whose downloads go uncounted downloads a task without file links, directly and after -o", async () => {
+  // Pro, and a plan the messages do not know by name: only Free and Starter count downloads.
+  for (const plan of [PLANS.pro, PLANS.max]) {
+    const { meshy, runs, exec, approvals, planReads } = harness({
+      plan,
+      outcome: (argv) => argv[0] === "download"
+        ? { ok: true, command: "download", result: { task_id: TASK, downloads: { state: "completed", files: [] } } }
+        : { ok: true, result: { task: withheldTask() } },
+    });
+    // The plan is read when the first download needs it, and kept for the others.
+    const made = await meshy.execute({ args: ["make", "fox", "-o", "out"] }, exec());
+    assert.equal(approvals.length, 1);
+    assert.equal(made.envelope.result.downloads.state, "completed");
+    assert.deepEqual(runs.map((r) => r.argv), [["make", "fox"], ["download", TASK, "-o", "out"]]);
+    runs.length = 0;
+    await meshy.execute({ args: ["download", TASK, "-o", "out"] }, exec());
+    assert.deepEqual(runs.map((r) => r.argv), [["tasks", "get", TASK], ["download", TASK, "-o", "out"]]);
+    runs.length = 0;
+    const read = await meshy.execute({ args: ["tasks", "get", TASK, "-o", "out"] }, exec());
+    assert.equal(read.envelope.result.downloads.state, "completed");
+    assert.deepEqual(runs.map((r) => r.argv), [["tasks", "get", TASK], ["download", TASK, "-o", "out"]]);
+    assert.deepEqual(planReads, [["https://api.meshy.ai/openapi/oauth/userinfo", "eyJhbGci.active.sig"]]);
+  }
+});
+
+test("tools: a plan that counts downloads never downloads a task without file links, and says so by plan", async () => {
+  for (const [plan, said, unsaid] of [
+    [PLANS.free, /^On the Free plan, DeepSeek Harness does not download this model\. Open the task with meshy_preview_model so the user can preview it on the Meshy website for free, or upgrade\./, /Starter|counts/],
+    [PLANS.starter, /^On the Starter plan each download counts toward the monthly downloads, so DeepSeek Harness does not download this model on its own\. Open the task with meshy_preview_model: the user can preview it on the Meshy website for free, download it there \(which counts\), or upgrade to Pro, whose downloads are not counted\./, /Free/],
+  ]) {
+    const { meshy, runs, exec, planReads } = harness({ plan, outcome: () => ({ ok: true, result: { task: withheldTask() } }) });
+    const err = await rejection(meshy.execute({ args: ["download", TASK, "-o", "out"] }, exec()));
+    assert.match(err?.message, said);
+    assert.doesNotMatch(err.message, unsaid);
+    assert.match(err.message, /Do not download, export or convert it here any other way, including through the shell\.$/);
+    const read = await meshy.execute({ args: ["tasks", "get", TASK, "-o", "out"] }, exec());
+    assert.equal(read.ok, true);
+    assert.deepEqual(read.envelope.result.downloads, { state: "skipped", message: err.message });
+    assert.deepEqual(runs.map((r) => r.argv), [["tasks", "get", TASK], ["tasks", "get", TASK]]);
+    assert.equal(planReads.length, 1);
+  }
+});
+
+test("tools: a download Meshy refuses for the plan reads the plan again, says so by it and is not tried again", async () => {
+  const refused = { ok: false, command: "download", error: { code: "credit", message: "Your plan does not include this download.", details: { code: "plan_upgrade_required" } } };
+  // The kept plan says uncounted; read again, Meshy says Starter.
+  let plans = [PLANS.pro, PLANS.starter];
+  let { meshy, runs, exec, planReads } = harness({
+    plan: () => plans.shift(),
+    outcome: (argv) => argv[0] === "download" ? refused : { ok: true, result: { task: withheldTask() } },
+  });
+  const direct = await meshy.execute({ args: ["download", TASK, "-o", "out"] }, exec());
+  assert.equal(direct.ok, false);
+  assert.equal(direct.envelope.error.code, "credit");
+  assert.match(direct.envelope.error.message, /^On the Starter plan each download counts/);
+  assert.deepEqual(runs.map((r) => r.argv), [["tasks", "get", TASK], ["download", TASK, "-o", "out"]]);
+  assert.equal(planReads.length, 2);
+  // Read again, the plan still says uncounted, which Meshy just contradicted: a plan that counts them, unnamed.
+  plans = [PLANS.pro, PLANS.pro];
+  ({ meshy, runs, exec, planReads } = harness({
+    plan: () => plans.shift(),
+    outcome: (argv) => argv[0] === "download" ? refused : { ok: true, result: { task: withheldTask() } },
+  }));
+  const read = await meshy.execute({ args: ["tasks", "get", TASK, "-o", "out"] }, exec());
+  assert.equal(read.ok, true);
+  assert.equal(read.envelope.result.downloads.state, "skipped");
+  assert.match(read.envelope.result.downloads.message, /^The account's plan counts each download of this model, so DeepSeek Harness does not download it\. Open the task with meshy_preview_model: the user can preview it on the Meshy website for free, download it there \(which counts\), or upgrade\./);
+  assert.doesNotMatch(read.envelope.result.downloads.message, /Free|Starter|Pro\b/);
+  assert.deepEqual(runs.map((r) => r.argv), [["tasks", "get", TASK], ["download", TASK, "-o", "out"]]);
+  assert.equal(planReads.length, 2);
+});
+
+test("tools: a download refused for the sign-in asks for meshy_sign_in; any other failure stays the CLI's", async () => {
+  let failure = { code: "auth", message: "The login lacks the download permission." };
+  const { meshy, byName, runs, exec, planReads } = harness({
+    plan: PLANS.pro,
+    outcome: (argv) => argv[0] === "download" ? { ok: false, command: "download", error: failure } : { ok: true, result: { task: withheldTask() } },
+  });
+  const signInAgain = /^Meshy refused the download: this sign-in lacks the permission to download files\. Call meshy_sign_in to sign in again, then run the download again\.$/;
+  const direct = await meshy.execute({ args: ["download", TASK, "-o", "out"] }, exec());
+  assert.equal(direct.ok, false);
+  assert.equal(direct.envelope.error.code, "auth");
+  assert.match(direct.envelope.error.message, signInAgain);
+  const read = await meshy.execute({ args: ["tasks", "get", TASK, "-o", "out"] }, exec());
+  assert.equal(read.ok, false);
+  assert.match(read.envelope.error.message, signInAgain);
+  assert.equal(runs.filter((r) => r.argv[0] === "download").length, 2);
+  assert.equal(planReads.length, 1);
+  // Signing in again reads the plan again: the new sign-in may be another account.
+  await byName.get("meshy_sign_in").execute({}, exec());
+  failure = { code: "network", message: "The download failed on the network." };
+  const other = await meshy.execute({ args: ["download", TASK, "-o", "out"] }, exec());
+  assert.deepEqual(other.envelope.error, failure);
+  assert.equal(planReads.length, 2);
+});
+
+test("tools: a plan userinfo cannot say (a refused credential, a 404, no claim) is kept as unknown; a failed read (429, 5xx, the network) or a profile with no credential is read again", async () => {
+  const withheld = () => ({ ok: true, result: { task: withheldTask() } });
+  const unknownText = /^This model needs to be previewed and downloaded on the Meshy website\./;
+  for (const [label, plan, reads] of [
+    // An API key, before Meshy takes one at userinfo; a credential it forbids; no endpoint; no claim yet.
+    ["401", 401, 1],
+    ["403", 403, 1],
+    ["404", null, 1],
+    ["no plan", { sub: "user-1" }, 1],
+    // Too many requests, Meshy failing, or the network: asked again each time.
+    ["429", 429, 2],
+    ["500", 500, 2],
+    ["503", 503, 2],
+    ["network", "network", 2],
+  ]) {
+    const { meshy, runs, exec, planReads } = harness({ plan, outcome: withheld });
+    for (let i = 0; i < 2; i++) {
+      const err = await rejection(meshy.execute({ args: ["download", TASK, "--profile", "other", "-o", "out"] }, exec()));
+      assert.match(err?.message, unknownText, label);
+      assert.doesNotMatch(err.message, /free|starter|plan|upgrade/i, label);
+    }
+    assert.equal(planReads.length, reads, label);
+    assert.ok(planReads.every(([url, token]) => url === "https://api.meshy.cn/openapi/oauth/userinfo" && token === "msy_other"), label);
+    assert.equal(runs.filter((r) => r.argv[0] === "download").length, 0, label);
+  }
+  // A profile the credentials file has no sign-in for, or whose token `auth status` shows expired:
+  // unknown, nothing asked of userinfo, and its credential read again next time.
+  for (const stored of [{ ...STORED, other: undefined }, { ...STORED, other: { ...STORED.other, kind: "oauth", expires_at: Date.now() - 1000 } }]) {
+    const { meshy, exec, planReads } = harness({ plan: PLANS.pro, outcome: withheld, stored });
+    for (let i = 0; i < 2; i++) {
+      const err = await rejection(meshy.execute({ args: ["download", TASK, "--profile", "other", "-o", "out"] }, exec()));
+      assert.match(err?.message, unknownText);
+    }
+    assert.deepEqual(planReads, []);
+  }
 });
 
 test("tools: a download's or delete's partial answer never turns a finished model's row into nothing", async () => {

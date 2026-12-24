@@ -34,3 +34,8 @@ export function tagged(url: string): string {
 export function siteUrl(site: Site, path = ''): string {
   return tagged(SITES[site].web + path)
 }
+
+/** Open the owner's task, even when the model hasn't been published. */
+export function modelPreviewUrl(site: Site, taskId: string): string {
+  return siteUrl(site, `/workspace?select_task=${encodeURIComponent(taskId)}`)
+}

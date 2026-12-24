@@ -9,7 +9,7 @@ import {
 import qrcode from 'qrcode-generator'
 import {
   api, authRevisionNow, CreditIcon, docsUrl, fetchModelBytes, getOpenBundle, getStartSession, loadViewer, Logo, MeshyGlyph,
-  notifyAuthChanged, readPlugin, setSite, useAuthRevision, usePlugin, useSite,
+  notifyAuthChanged, readPlugin, setSite, signInShown, useAuthRevision, usePlan, usePlugin, useSignInAsked, useSite,
   PACKAGE, RELEASES, REPO, SITES, siteUrl, tagged,
   type PluginInfo, type Site,
 } from './common.tsx'
@@ -24,10 +24,11 @@ import {
   type PresetFilter, type PresetId, type SuggestionId, type WorkModel as WorkModelChoice,
 } from './home.ts'
 import { detectLocale, type T } from './locales.ts'
+import { modelAccess } from './model-access.ts'
 import { createModelQueue, createModelView, type ModelQueue, type ModelState, type ModelView, type ViewState } from './model-queue.ts'
-import { StageViewer, ViewerFailed, ViewerLoading, viewerError, WithheldStage, type SaveAction } from './stage.tsx'
+import { StageViewer, ViewerFailed, ViewerLoading, viewerError, WithheldStage } from './stage.tsx'
 import type { Viewer } from './viewer.ts'
-import { actionPrompt, kindOf, phaseOf, resourceLabel, titleOf, type LibraryItem } from './workbench.ts'
+import { actionPrompt, kindOf, motionLabel, motionLength, motionWithoutModel, phaseOf, resourceLabel, titleOf, type LibraryItem } from './workbench.ts'
 import { useWelcome, WelcomeDialog } from './welcome.tsx'
 
 const LOW_CREDITS = 30
@@ -772,6 +773,15 @@ function expired(item: LibraryItem, now: number, days: number): boolean {
   return at > 0 && now - at >= days * 86_400_000
 }
 
+/**
+ * A motion clip's line on its card: its type and length (`Text to motion · 3 s`), or only its length
+ * when the title already names the type (a video to motion has no prompt). Null for other tasks.
+ */
+function libraryMotion(item: LibraryItem, title: string, locale: 'en' | 'zh'): string | null {
+  if (!item.motion) return null
+  return title.startsWith(resourceLabel(item.resource, locale)) ? motionLength(item.motion, locale) : motionLabel(item, locale)
+}
+
 /** A library title; tasks with no prompt or name (image to 3D, rigging) get their time to tell them apart. */
 function libraryTitle(item: LibraryItem, maxLen: number, locale: 'en' | 'zh'): string {
   const title = titleOf(item, maxLen, locale)
@@ -827,11 +837,12 @@ async function readLibrary(forceRefresh = false): Promise<Library | undefined> {
 }
 
 /**
- * The model filter a task falls under, as near as the task list tells: rigging and animation are
- * animations, a Text to 3D preview is untextured, every other model is textured.
+ * The model filter a task falls under, as near as the task list tells: rigging, animation and
+ * motion clips (text or video to motion) are animations, a Text to 3D preview is untextured, every
+ * other model is textured.
  */
 function modelTabOf(item: LibraryItem): Exclude<ModelTab, 'all'> {
-  if (item.resource === 'rig' || item.resource === 'animate') return 'animation'
+  if (item.resource === 'rig' || item.resource === 'animate' || item.motion) return 'animation'
   return item.type === 'text-to-3d-preview' ? 'untextured' : 'textured'
 }
 
@@ -896,6 +907,14 @@ function MyAssets({ t, onCreate }: { t: T; onCreate(): void }) {
   const shownPage = Math.min(page, pages)
   const shown = assets.slice((shownPage - 1) * ASSETS_PAGE_SIZE, shownPage * ASSETS_PAGE_SIZE)
   const running = live.some((it) => phaseOf({ status: it.status }) === 'active')
+  // A model without links opens and goes to a new session only on a plan that downloads it uncounted (model-access.ts).
+  const plan = usePlan(live.some((it) => it.withheld))
+  const opens = (item: LibraryItem) => modelAccess(item.withheld, plan) === 'open'
+  // A sign-in asked for from the preview (stage.tsx ViewerSignIn) opens in the page's settings, over nothing.
+  const signInAsked = useSignInAsked()
+  useEffect(() => {
+    if (signInAsked) setPreview(null)
+  }, [signInAsked])
 
   useEffect(() => {
     if (!running || loading || Date.now() - shownAt > RECENT_POLL_FOR_MS) return
@@ -903,11 +922,10 @@ function MyAssets({ t, onCreate }: { t: T; onCreate(): void }) {
     return () => clearTimeout(timer)
   }, [running, loading, shownAt, loadLibrary])
 
-  const useInNewSession = async (item: LibraryItem, kind: 'save' | 'use' = 'use') => {
+  // A motion clip goes to a new session as a request to put it on a character.
+  const useInNewSession = async (item: LibraryItem) => {
     const target = { taskId: item.taskId, resource: item.resource, title: titleOf(item, 56, locale) }
-    const prompt = kind === 'save'
-      ? actionPrompt('save', target, locale)
-      : actionPrompt(kindOf(item) === 'image' ? 'imageTo3d' : 'useInSession', target, locale)
+    const prompt = actionPrompt(kindOf(item) === 'image' ? 'imageTo3d' : item.motion ? 'applyMotion' : 'useInSession', target, locale)
     const startSession = getStartSession()
     if (startSession) {
       startSession(prompt)
@@ -920,18 +938,6 @@ function MyAssets({ t, onCreate }: { t: T; onCreate(): void }) {
   }
 
   const previewKind = preview ? kindOf(preview) : null
-  // My assets has no chat, and so no workspace a saved copy could be in: a model whose files came
-  // without links is saved in a new chat, whose agent puts the request to it.
-  const save: SaveAction | undefined = preview
-    ? {
-        label: t('viewer.withheldSaveNewChat'),
-        run: () => {
-          const target = preview
-          setPreview(null)
-          void useInNewSession(target, 'save')
-        },
-      }
-    : undefined
   const dateOf = (at: number) => new Intl.DateTimeFormat(locale === 'zh' ? 'zh-CN' : 'en-US', { dateStyle: 'medium' }).format(at)
   const pick = (next: () => void) => {
     next()
@@ -966,6 +972,8 @@ function MyAssets({ t, onCreate }: { t: T; onCreate(): void }) {
               : phase === 'active' && typeof item.progress === 'number'
                 ? `${t('sidebar.status.active')} ${Math.round(item.progress)}%`
                 : t(`sidebar.status.${phase}`)
+            const motion = libraryMotion(item, title, locale)
+            const use = item.motion ? t('action.applyMotion') : t('library.use')
             return (
               <li key={`${item.resource}:${item.taskId}`} className="meshy-recent-tile">
                 <button
@@ -980,16 +988,16 @@ function MyAssets({ t, onCreate }: { t: T; onCreate(): void }) {
                 <div className="meshy-recent-info">
                   <span className="meshy-recent-text">
                     <span className="meshy-recent-title">{title}</span>
-                    {(state || item.createdAt) && (
-                      <span className="meshy-recent-meta">{[state, item.createdAt ? dateOf(item.createdAt) : null].filter(Boolean).join(' · ')}</span>
+                    {(state || motion || item.createdAt) && (
+                      <span className="meshy-recent-meta">{[state, motion, item.createdAt ? dateOf(item.createdAt) : null].filter(Boolean).join(' · ')}</span>
                     )}
                   </span>
-                  {phase === 'done' && (
+                  {phase === 'done' && opens(item) && (
                     <button
                       type="button"
                       className="meshy-recent-action"
-                      aria-label={copiedId === item.taskId ? t('copied') : t('library.use')}
-                      title={copiedId === item.taskId ? t('copied') : t('library.use')}
+                      aria-label={copiedId === item.taskId ? t('copied') : use}
+                      title={copiedId === item.taskId ? t('copied') : use}
                       onClick={() => { void useInNewSession(item) }}
                     >
                       {copiedId === item.taskId ? <IconCheckOutlineRegular size={16} /> : <IconNewChatOutlineRegular size={16} />}
@@ -1055,7 +1063,7 @@ function MyAssets({ t, onCreate }: { t: T; onCreate(): void }) {
         closeLabel={t('close')}
         className="meshy-root meshy-modal"
         footer={
-          preview ? (
+          preview && opens(preview) ? (
             <>
               <Button variant="outline" onClick={() => setPreview(null)}>{t('close')}</Button>
               <Button
@@ -1066,7 +1074,7 @@ function MyAssets({ t, onCreate }: { t: T; onCreate(): void }) {
                   void useInNewSession(target)
                 }}
               >
-                {t('library.use')}
+                {preview.motion ? t('action.applyMotion') : t('library.use')}
               </Button>
             </>
           ) : undefined
@@ -1074,10 +1082,19 @@ function MyAssets({ t, onCreate }: { t: T; onCreate(): void }) {
       >
         {preview && previewKind === 'model' && (
           <div className="meshy-modal-viewer">
-            {preview.withheld ? (
-              <WithheldStage t={t} save={save} />
+            {!opens(preview) ? (
+              <WithheldStage t={t} taskId={preview.taskId} resource={preview.resource} onAvailable={() => {
+                setPreview({ ...preview, withheld: false })
+                void loadLibrary(true)
+              }} />
+            ) : motionWithoutModel(preview) ? (
+              // A text to motion clip (FBX or BVH) is a skeleton alone: nothing to show until it is on a character.
+              <div className="meshy-overlay">
+                <span className="meshy-name">{motionLabel(preview, locale)}</span>
+                <span className="meshy-small meshy-muted">{t('motion.note')}</span>
+              </div>
             ) : (
-              <StageViewer source={{ kind: 'task', resource: preview.resource, taskId: preview.taskId }} variants={preview.variants} t={t} save={save} />
+              <StageViewer source={{ kind: 'task', resource: preview.resource, taskId: preview.taskId }} variants={preview.variants} t={t} />
             )}
           </div>
         )}
@@ -1780,6 +1797,13 @@ export function MeshyPage({ t }: { t: T }) {
   const pageRef = useRef<HTMLDivElement>(null)
   const [settings, setSettings] = useState(false)
   const [status] = usePageStatus()
+  // A stage asked for a sign-in (a model the sign-in has no access to download): the settings hold it.
+  const signInAsked = useSignInAsked()
+  useEffect(() => {
+    if (!signInAsked) return
+    setSettings(true)
+    signInShown()
+  }, [signInAsked])
   // Where the page's links go, its one source (account-menu.ts linkSite): the account's site once
   // signed in. The pictures stay on `site`, the CDN guessed near the user.
   const linkTo = linkSite(status?.auth, site)

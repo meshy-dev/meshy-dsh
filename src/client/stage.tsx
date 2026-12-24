@@ -4,10 +4,15 @@
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import {
   Button, Menu, Switch, TextShimmer, Tooltip, fileSizeText, IconRefreshOutlineRegular,
-  IconChevronDownOutlineRegular, IconDownloadOutlineRegular, IconLightOutlineRegular, IconPauseOutlineRegular, IconPlayOutlineRegular,
+  IconChevronDownOutlineRegular, IconRightUpOutlineRegular, IconLightOutlineRegular, IconPauseOutlineRegular, IconPlayOutlineRegular,
   IconSlidersTwoOutlineRegular, IconWarningOutlineRegular,
 } from '@deepseek-ai/dsh-client-ui-primitives'
-import { fetchModelBytes, LinksWithheld, loadViewer, Logo, saveSnapshot, snapshotKey, TooLarge, MAX_GLB, WINDOW, type ModelSource } from './common.tsx'
+import {
+  api, askSignIn, DownloadAuth, fetchModelBytes, LinksWithheld, loadViewer, Logo, readPlan, saveSnapshot, snapshotKey,
+  TooLarge, useAuthRevision, usePlan, useSite, MAX_GLB, WINDOW, type ModelSource,
+} from './common.tsx'
+import { planFrom, withheldCase, type Plan } from './model-access.ts'
+import { modelPreviewUrl, siteUrl, type Site } from './sites.ts'
 import { defaultZUp, relatedPath } from './formats.ts'
 import type { T } from './locales.ts'
 import type { Channel, ClipInfo, PlaybackState, RelatedReader, RenderMode, Viewer, ViewSettings } from './viewer.ts'
@@ -563,34 +568,100 @@ export function ViewerFailed({ t, error, onRetry }: { t: T; error: string; onRet
   )
 }
 
-/** A request for the agent that a stage offers when it has nothing to show. */
-export type SaveAction = { label: string; run(): void }
+type ModelAccess = {
+  t: T
+  taskId: string
+  resource: string
+  region?: Site | null
+  onAvailable(): void
+  /** The plan this task's `links_withheld` answer carried: it goes before the account's. */
+  plan?: Plan
+}
 
 /**
- * A task model Meshy sent without links: why it does not show, and a way to have the agent save
- * it. Nothing is downloaded from here, since each download counts against the account.
+ * A task model this plan does not download here (model-access.ts): why, in the plan's words, and
+ * the website, where it previews for free. The upgrade is offered only when the plan is known.
  */
-export function ViewerWithheld({ t, save }: { t: T; save?: SaveAction }) {
+function ViewerWithheld({ t, taskId, resource, region, onAvailable, plan: told }: ModelAccess) {
+  const activeSite = useSite()
+  const site = region ?? activeSite
+  const account = usePlan()
+  // This task's own answer first (the plan of the profile it was made with, or a download Meshy
+  // refused for it), then the account's.
+  const [checked, setChecked] = useState<Plan>()
+  const plan = checked ?? told ?? account
+  const revision = useAuthRevision()
+  const available = useRef(onAvailable)
+  available.current = onAvailable
+  useEffect(() => {
+    // Re-read only the selected task on return from checkout. Never request a counted download.
+    setChecked(undefined)
+    const abort = new AbortController()
+    let pending = false
+    const check = async () => {
+      if (document.hidden || pending) return
+      pending = true
+      try {
+        const query = new URLSearchParams({ task: taskId, resource, access: '1' })
+        const { status, data } = await api(`meshy.model?${query}`, undefined, abort.signal)
+        if (abort.signal.aborted) return
+        if (status === 200) {
+          setChecked(planFrom(data))
+          readPlan(true)
+        }
+        if (data.available) available.current()
+      } catch {
+        // Keep the web preview available while offline.
+      } finally {
+        pending = false
+      }
+    }
+    window.addEventListener('focus', check)
+    document.addEventListener('visibilitychange', check)
+    return () => {
+      abort.abort()
+      window.removeEventListener('focus', check)
+      document.removeEventListener('visibilitychange', check)
+    }
+  }, [taskId, resource, revision])
+  // Nothing about the plan until it is read, so a plan that downloads the model never flashes this.
+  if (!plan) return <ViewerLoading t={t} preparing={false} />
+  const shown = withheldCase(plan)
   return (
-    <div className="meshy-overlay" role="status">
-      <IconDownloadOutlineRegular size={20} />
-      <span>{t('viewer.withheld')}</span>
-      <span className="meshy-muted meshy-small">{t('viewer.withheldHint')}</span>
-      {save && (
-        <Button size="sm" className="meshy-accent" onClick={save.run}>
-          {save.label}
-        </Button>
+    <div className="meshy-overlay meshy-access" role="status">
+      <strong>{t(`viewer.withheld.${shown}`)}</strong>
+      {shown !== 'unknown' && (
+        <>
+          <a className="meshy-accent" href={siteUrl(site, '/pricing')} target="_blank" rel="noreferrer">
+            {t(shown === 'starter' ? 'viewer.upgradePro' : 'viewer.upgrade')} <IconRightUpOutlineRegular size={14} />
+          </a>
+          <span className="meshy-muted meshy-small">{t(`viewer.withheld.${shown}.hint`)}</span>
+        </>
       )}
+      <a href={modelPreviewUrl(site, taskId)} target="_blank" rel="noreferrer">
+        {t('viewer.previewOnline')} <IconRightUpOutlineRegular size={14} />
+      </a>
     </div>
   )
 }
 
-/** The same on a stage of its own, for a model already known to have no file to fetch. */
-export function WithheldStage({ t, save }: { t: T; save?: SaveAction }) {
+/** A task model the sign-in has no access to download: the way to sign in again, after which the stage tries again. */
+function ViewerSignIn({ t }: { t: T }) {
+  return (
+    <div className="meshy-overlay meshy-access" role="status">
+      <strong>{t('viewer.downloadAuth')}</strong>
+      <span className="meshy-muted meshy-small">{t('viewer.downloadAuth.hint')}</span>
+      <button type="button" className="meshy-accent" onClick={askSignIn}>{t('viewer.downloadAuth.action')}</button>
+    </div>
+  )
+}
+
+/** The same on a stage of its own, for a withheld model the plan does not download (or not yet known to). */
+export function WithheldStage(props: ModelAccess) {
   return (
     <div className="meshy-root meshy-viewer">
       <div className="meshy-canvas">
-        <ViewerWithheld t={t} save={save} />
+        <ViewerWithheld {...props} />
       </div>
     </div>
   )
@@ -622,7 +693,7 @@ export function StageViewer({
   onLoaded,
   onFailed,
   onModel,
-  save,
+  region,
   showSize = true,
   className = '',
 }: {
@@ -637,8 +708,7 @@ export function StageViewer({
   onFailed?: () => void
   /** What the loaded model turned out to be (a walk cycle saved under any name is still animated). */
   onModel?: (info: { animated: boolean }) => void
-  /** Offered when the task's model files came without links (`LinksWithheld`). */
-  save?: SaveAction
+  region?: Site | null
   showSize?: boolean
   className?: string
 }) {
@@ -649,7 +719,8 @@ export function StageViewer({
   const [view, setView] = useState<ViewSettings>()
   const [stats, setStatsState] = useState(remembered.stats)
   const [error, setError] = useState<string>()
-  const [withheld, setWithheld] = useState(false)
+  const [withheld, setWithheld] = useState<{ taskId: string; plan: Plan }>()
+  const [signIn, setSignIn] = useState(false)
   const [size, setSize] = useState(0)
   const [progress, setProgress] = useState<[number, number]>()
   const [preparing, setPreparing] = useState(false)
@@ -672,7 +743,8 @@ export function StageViewer({
     const abort = new AbortController()
     let mounted: Viewer | undefined
     setError(undefined)
-    setWithheld(false)
+    setWithheld(undefined)
+    setSignIn(false)
     setViewer(undefined)
     setView(undefined)
     setProgress(undefined)
@@ -733,7 +805,9 @@ export function StageViewer({
       })
       .catch((err) => {
         if (abort.signal.aborted) return
-        if (err instanceof LinksWithheld) setWithheld(true)
+        const taskId = err instanceof LinksWithheld ? err.taskId ?? clipTask?.taskId : undefined
+        if (err instanceof LinksWithheld && taskId) setWithheld({ taskId, plan: err.plan })
+        else if (err instanceof DownloadAuth) setSignIn(true)
         else setError(viewerError(err, t))
         onFailed?.()
       })
@@ -742,6 +816,12 @@ export function StageViewer({
       mounted?.dispose()
     }
   }, [sourceKey, revision, clipKey, retry])
+
+  // Another sign-in may download what this one could not.
+  const authRev = useAuthRevision()
+  useEffect(() => {
+    if (withheld || signIn || error) setRetry((n) => n + 1)
+  }, [authRev])
 
   const change = (patch: Partial<ViewSettings>) => {
     if (!viewer) return
@@ -765,8 +845,18 @@ export function StageViewer({
       </div>
       <div className="meshy-canvas">
         <div ref={host} className="meshy-stage" role="img" aria-label={t('viewer.title')} />
-        {!viewer && !error && !withheld && <ViewerLoading t={t} preparing={preparing} progress={progress} />}
-        {withheld && <ViewerWithheld t={t} save={save} />}
+        {!viewer && !error && !withheld && !signIn && <ViewerLoading t={t} preparing={preparing} progress={progress} />}
+        {withheld && (
+          <ViewerWithheld
+            t={t}
+            taskId={withheld.taskId}
+            resource={clipTask?.resource ?? 'model'}
+            region={region}
+            plan={withheld.plan}
+            onAvailable={() => setRetry((n) => n + 1)}
+          />
+        )}
+        {signIn && <ViewerSignIn t={t} />}
         {error && <ViewerFailed t={t} error={error} onRetry={() => setRetry((n) => n + 1)} />}
         {viewer && stats && <Stats viewer={viewer} size={showSize ? size : 0} t={t} />}
         {viewer && <AnimationBar viewer={viewer} width={width} t={t} />}

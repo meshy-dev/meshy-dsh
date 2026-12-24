@@ -4,6 +4,8 @@
 
 export type TaskPhase = 'active' | 'done' | 'failed' | 'canceled'
 export type AssetKind = 'model' | 'image'
+/** A motion clip's file format (`fbx`, `bvh`, `glb`) and length, as the host reads them; null while unknown. */
+export type Motion = { format: string | null; durationMs: number | null }
 
 export type TaskRow = {
   id: string
@@ -26,7 +28,7 @@ export type TaskRow = {
   credits?: number | null
   thumbnail?: string | null
   model?: boolean
-  /** Its model files came without links: they show once the agent saves them to the workspace. */
+  region?: 'cn' | 'global' | null
   withheld?: boolean
   /** The GLB variants a finished task has (`model`, `rigged`, `walking`, `running`, `animation`). */
   variants?: string[]
@@ -36,6 +38,10 @@ export type TaskRow = {
   /** The workspace picture an image create started from. */
   input?: string | null
   parentTaskId?: string | null
+  /** A rig task's skeleton as its request asked: `biped` or `quadruped` (a four-legged animal). */
+  rigType?: string | null
+  /** A text or video to motion task's clip. */
+  motion?: Motion | null
   error?: string | null
   readError?: string | null
   stale?: boolean
@@ -67,6 +73,8 @@ export type LibraryItem = {
   withheld?: boolean
   variants?: string[]
   formats?: string[]
+  /** A text or video to motion task's clip. */
+  motion?: Motion | null
 }
 
 export type MeshyCardItem = {
@@ -124,9 +132,9 @@ export type MeshyCard = {
 }
 
 export type ActionKind =
-  | 'refine' | 'retexture' | 'remesh' | 'uvUnwrap' | 'rig' | 'animate'
+  | 'refine' | 'retexture' | 'remesh' | 'uvUnwrap' | 'rigBiped' | 'rigQuadruped' | 'animate' | 'motionText' | 'applyMotion'
   | 'print' | 'printCheck' | 'printRepair' | 'multiColor' | 'splitParts' | 'resize' | 'slicer'
-  | 'imageTo3d' | 'editImage' | 'useInSession' | 'export' | 'convert' | 'save'
+  | 'imageTo3d' | 'editImage' | 'useInSession' | 'export' | 'convert'
 
 export const MESHY_CARD_PREFIX = 'MESHY_CARD:'
 
@@ -193,6 +201,34 @@ const RESOURCE_LABELS: Record<string, [string, string]> = {
   'auto-split': ['Split into parts', '拆分部件'],
   rigging: ['Rigging', '骨骼绑定'],
   animation: ['Animation', '动画'],
+}
+
+/**
+ * What a motion clip is, for its card: its type and length (`Text to motion · 3 s`, `文生动作 · 3 秒`),
+ * or the type alone while the length is unknown.
+ */
+export function motionLabel(item: { resource?: string | null; motion?: Motion | null }, locale: 'en' | 'zh' = 'en'): string {
+  const label = resourceLabel(item.resource, locale)
+  const length = motionLength(item.motion, locale)
+  return length ? `${label} · ${length}` : label
+}
+
+/**
+ * Whether a task's motion clip has nothing for the 3D viewer to play: a text to motion clip (FBX or
+ * BVH, a skeleton alone), or a motion whose GLB is not known yet. The Studio, My assets and a file's
+ * preview show a note and the step to put it on a character instead. A video to motion clip has a
+ * `motion` GLB (the motion on a stand-in character) and plays.
+ */
+export function motionWithoutModel(item: { resource?: string | null; motion?: Motion | null; variants?: readonly string[] | null }): boolean {
+  const motion = Boolean(item.motion) || MOTION_RESOURCES.has((item.resource ?? '').toLowerCase())
+  return motion && !(item.variants ?? []).includes('motion')
+}
+
+/** A motion clip's length to a tenth of a second (`4.5 s`, `4.5 秒`), or null while unknown. */
+export function motionLength(motion: Motion | null | undefined, locale: 'en' | 'zh' = 'en'): string | null {
+  const ms = motion?.durationMs
+  if (typeof ms !== 'number' || !Number.isFinite(ms) || ms <= 0) return null
+  return `${Math.round(ms / 100) / 10} ${locale === 'zh' ? '秒' : 's'}`
 }
 
 /** A short, localized name for a task resource. */
@@ -324,10 +360,16 @@ export function actionPrompt(kind: ActionKind, target: PromptTarget, locale: 'en
       return zh ? `把 ${ref} 重拓扑成适合游戏的干净网格。` : `Remesh ${ref} to clean, game-ready topology.`
     case 'uvUnwrap':
       return zh ? `给 ${ref} 重新展开 UV，得到一个可以拿去外部贴图的白模。` : `Unwrap fresh UVs for ${ref}, as a white model ready for texturing elsewhere.`
-    case 'rig':
-      return zh ? `给 ${ref} 绑定骨骼并加一个走路动画。` : `Rig ${ref} and add a walking animation.`
+    case 'rigBiped':
+      return zh ? `给人形角色 ${ref} 绑定骨骼，带手指。` : `Rig the humanoid character ${ref}, with finger bones.`
+    case 'rigQuadruped':
+      return zh ? `给四足动物 ${ref} 绑定骨骼。` : `Rig the four-legged animal ${ref}.`
     case 'animate':
       return zh ? `给绑好骨骼的 ${ref} 换一个动画：` : `Give the rigged ${ref} another animation: `
+    case 'motionText':
+      return zh ? `给绑好骨骼的 ${ref} 做一个动作：` : `Make the rigged ${ref} do this motion: `
+    case 'applyMotion':
+      return zh ? `把动作 ${ref} 套到绑好骨骼的人形角色上：` : `Put the motion ${ref} on a rigged humanoid character: `
     case 'print':
       return zh ? `把 ${ref} 处理成可以直接 3D 打印的模型。` : `Prepare ${ref} for 3D printing.`
     case 'printCheck':
@@ -353,8 +395,6 @@ export function actionPrompt(kind: ActionKind, target: PromptTarget, locale: 'en
     }
     case 'convert':
       return zh ? `把 ${ref} 转换为其他格式：` : `Convert ${ref} to `
-    case 'save':
-      return zh ? `把 ${ref} 的模型保存到工作区，我要预览。` : `Save the model of ${ref} to the workspace so I can preview it.`
     case 'useInSession': {
       const namePart = target.title ? (zh ? `「${target.title}」` : `"${target.title}" `) : ''
       const resPart = target.resource ? ` (${target.resource})` : ''
@@ -363,6 +403,21 @@ export function actionPrompt(kind: ActionKind, target: PromptTarget, locale: 'en
         : `Continue working with my Meshy model ${namePart}${ref}${resPart}: `
     }
   }
+}
+
+/**
+ * A rigged humanoid's motion menu in the Studio: a motion described in words, or taken from a
+ * video of a person (`motionVideo`, which picks the video first).
+ */
+export const MOTION_STEPS = ['motionText', 'motionVideo'] as const
+
+/**
+ * A rigged character's lead step in the Studio. A rig known to be four-legged asks for another
+ * animation, which the agent answers from the animation library, since Meshy puts a generated
+ * motion on a humanoid only; a humanoid, or a rig of unknown kind, gets the motion menu.
+ */
+export function motionLead(rigType: Asset['rigType'] | undefined): 'animate' | typeof MOTION_STEPS {
+  return rigType === 'quadruped' ? 'animate' : MOTION_STEPS
 }
 
 /** dsh's session composer contract (`inputActions`, a session-scoped standard prop). */
@@ -463,9 +518,19 @@ export type Asset = {
   variants: string[]
   /** Rigged or animated: the viewer offers animation playback. */
   animated: boolean
+  /**
+   * A motion clip from text or video to motion: shown with the models, playable when it has a
+   * `motion` GLB variant (video to motion), otherwise explained, and either way put on a character.
+   */
+  motion: Motion | null
+  /**
+   * The skeleton of a rig, or of the rig an animation was put on, when this chat's tasks say:
+   * `biped` or `quadruped`. Null when unknown (a workspace file, a rig made elsewhere).
+   */
+  rigType: 'biped' | 'quadruped' | null
   /** Other tasks saved to the same file (files written before 0.4.0 could overwrite each other). */
   shared: boolean
-  /** Its model files came without links: until one is saved (`file`), there is nothing to show. */
+  region?: TaskRow['region']
   withheld: boolean
 }
 
@@ -493,9 +558,14 @@ export function findAsset(
 /** Resources whose output is a rigged or animated character. */
 const ANIMATED_RESOURCES = new Set(['rig', 'animate', 'rigging', 'animation'])
 /** GLB variants that carry an animation clip. */
-const ANIMATED_VARIANTS = new Set(['animation', 'walking', 'running'])
+const ANIMATED_VARIANTS = new Set(['animation', 'walking', 'running', 'motion'])
+/** Tasks that make a motion clip without a character. */
+const MOTION_RESOURCES = new Set(['text-to-motion', 'video-to-motion'])
 /** Workspace files that by their name hold a rig or an animation. */
 const ANIMATED_FILE = /(?:^|[-_/])(rigged|walking|running|animation|animated|anim)(?:[-_.]|$)/i
+
+const rigTypeOf = (value: string | null | undefined): Asset['rigType'] =>
+  value === 'biped' || value === 'quadruped' ? value : null
 
 /** A submit that never got a task id after this long is dead (its process ended). */
 const DEAD_SUBMIT_MS = 15 * 60_000
@@ -554,6 +624,8 @@ export function assetsOf(
       ? `${titleOf(parent, 48, locale)} · ${resourceLabel(row.resource, locale)}`
       : titleOf(row, 64, locale)
     const variants = row.variants ?? []
+    // An animation's skeleton is its rig's.
+    const rigType = rigTypeOf(row.rigType) ?? (derived ? rigTypeOf(parent?.rigType) : null)
     const base: Asset = {
       key: row.taskId ? `task:${row.taskId}` : `op:${row.id}`,
       kind,
@@ -575,7 +647,10 @@ export function assetsOf(
       shared: Boolean(file && (claims.get(displayPath(file)) ?? 0) > 1),
       variants,
       animated: derived || variants.some((v) => ANIMATED_VARIANTS.has(v)),
+      rigType,
+      motion: row.motion ?? (MOTION_RESOURCES.has((row.resource ?? '').toLowerCase()) ? { format: null, durationMs: null } : null),
       withheld: Boolean(row.withheld),
+      region: row.region,
     }
     // An image task that saved several pictures shows each one; the first keeps the task's key.
     const images = kind === 'image' ? [...new Set([file, ...(row.files ?? [])].filter((f): f is string => Boolean(f)))] : []
@@ -620,6 +695,8 @@ export function assetsOf(
       shared: false,
       variants: [],
       animated: ANIMATED_FILE.test(rel),
+      rigType: null,
+      motion: null,
       withheld: false,
     })
   }
@@ -631,8 +708,9 @@ export function assetsOf(
 // ---------------------------------------------------------------------------
 // Meshy entries (the Studio's New menu, the /meshy command): requests for the agent
 // ---------------------------------------------------------------------------
-export type EntryId = 'imageTo3d' | 'textTo3d' | 'textToImage' | 'editImage' | 'creativeLab'
-export type Entry = { id: EntryId; images?: { max: number } }
+export type EntryId = 'imageTo3d' | 'textTo3d' | 'textToImage' | 'editImage' | 'creativeLab' | 'motionVideo'
+/** A request for the agent; `images` (up to `max`) or one `video` are picked and saved first. */
+export type Entry = { id: EntryId; images?: { max: number }; video?: boolean }
 
 /** The Studio's four entries, in menu order. Image entries ask for images first. */
 export const ENTRIES: readonly Entry[] = [
@@ -648,13 +726,22 @@ export const ENTRIES: readonly Entry[] = [
  */
 export const COMMAND_ENTRIES: readonly Entry[] = [...ENTRIES, { id: 'creativeLab', images: { max: 1 } }]
 
+/**
+ * A rigged character's motion taken from a video of a person: the Studio's own step for a rigged
+ * humanoid, never a menu entry, since its request names the character it is for.
+ */
+export const MOTION_VIDEO: Entry = { id: 'motionVideo', video: true }
+
 /** dsh's file mention for a workspace path: `@path`, quoted when the path has whitespace. */
 export function mention(path: string): string {
   return /\s/.test(path) ? `@"${path}"` : `@${path}`
 }
 
-/** The request an entry puts in the composer, with the saved images named first. */
-export function entryPrompt(id: EntryId, files: readonly string[], locale: 'en' | 'zh'): string {
+/**
+ * The request an entry puts in the composer, with the saved images named first. A video is named
+ * as its path, not as a file mention: the agent hands the path to the CLI, which reads the file.
+ */
+export function entryPrompt(id: EntryId, files: readonly string[], locale: 'en' | 'zh', target: PromptTarget = {}): string {
   const zh = locale === 'zh'
   const lead = files.length > 0 ? `${files.map(mention).join(' ')} ` : ''
   switch (id) {
@@ -672,6 +759,13 @@ export function entryPrompt(id: EntryId, files: readonly string[], locale: 'en' 
       return lead + (zh
         ? '用这张照片在 Meshy 创意工坊做一个可以打印的小物件：先列出可以做哪些，再问我选哪个。'
         : 'Make a printable keepsake from this photo with Meshy Creative Lab: list what it can make first, then ask me which one.')
+    case 'motionVideo': {
+      const ref = targetRef(target, locale)
+      const video = files[0] ?? ''
+      return zh
+        ? `照着视频 ${video} 里人物的动作，给绑好骨骼的 ${ref} 做一个动作。`
+        : `Make the rigged ${ref} move like the person in the video ${video}.`
+    }
   }
 }
 
@@ -681,24 +775,27 @@ export type HandOffResult =
   | { status: 'failed'; message: string }
 
 /**
- * One entry, start to finish: pick and save its images (when it takes any), then put its request
- * in the composer. Nothing is sent: the user reads the request, adds to it, and sends it.
+ * One entry, start to finish: pick and save its images or its video (when it takes any), then put
+ * its request in the composer. Nothing is sent: the user reads the request, adds to it, and sends
+ * it. `target` is the model a Studio step's request names.
  */
 export async function runEntry(
   entry: Entry,
   locale: 'en' | 'zh',
   io: {
-    pick(multiple: boolean): Promise<File[]>
+    pick(multiple: boolean, media: 'image' | 'video'): Promise<File[]>
     save(file: File): Promise<string>
     put(text: string): Promise<'composer' | 'copied' | 'none'>
     onSaving?(): void
   },
+  target?: PromptTarget,
 ): Promise<HandOffResult> {
   let files: string[] = []
-  if (entry.images) {
-    const picked = await io.pick(entry.images.max > 1)
+  const max = entry.video ? 1 : entry.images?.max ?? 0
+  if (max > 0) {
+    const picked = await io.pick(max > 1, entry.video ? 'video' : 'image')
     if (picked.length === 0) return { status: 'cancelled' }
-    if (picked.length > entry.images.max) return { status: 'tooMany', max: entry.images.max }
+    if (picked.length > max) return { status: 'tooMany', max }
     io.onSaving?.()
     try {
       files = await Promise.all(picked.map((f) => io.save(f)))
@@ -706,5 +803,5 @@ export async function runEntry(
       return { status: 'failed', message: String((err as Error)?.message ?? err) }
     }
   }
-  return { status: await io.put(entryPrompt(entry.id, files, locale)) }
+  return { status: await io.put(entryPrompt(entry.id, files, locale, target)) }
 }

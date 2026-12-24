@@ -108,13 +108,20 @@ It shows the chat's results and hands every change to the agent:
   filament that covers most of it. A slicer project's negative volumes, modifiers and support
   blockers or enforcers are left out, since they are not printed.
 - Rigged and animated models play: play / pause, a timeline, playback speed and a pick of clips (a
-  rigging result has walking and running).
+  rig, a humanoid's or a four-legged animal's, usually comes with walking and running).
 - Next steps sit in a toolbar over the stage and fit the asset: refine, retexture, remesh or
   UV-unwrap a model; prepare it for 3D printing, or take one step of that (check printability,
   repair, a multi-color 3MF, split into parts, set its real-world size, open it in a slicer); rig
-  it; download a format it already has or convert it to another; give a rigged model a new
-  animation; send a 3MF print file to the slicer; turn an image into 3D or edit it. A step goes
-  into your message box as a request to send or change. Any asset can open in a tab of its own.
+  it as a humanoid, with finger bones, or as a four-legged animal; download a format it already
+  has or convert it to another; give a rigged humanoid a new motion, described in words or taken
+  from a video of a person that you pick (saved under `meshy_input/`), or a four-legged one another
+  animation from Meshy's library; send a 3MF print file to the slicer; turn an image into 3D or
+  edit it. A step goes into your message box as a request to send or change. Any asset can open in
+  a tab of its own.
+- A motion made from words or a video is a clip without a character, so its next step is **Put on
+  a character**, a request to apply it to a rigged humanoid; the Studio plays the result. A clip
+  from a video, a GLB of the motion on a stand-in character, plays in the viewer itself; a clip from
+  words (FBX or BVH, a skeleton alone) shows its type and length and says how to see it.
 - One Studio per chat: opening it again, from a card or a model preview, brings back the one
   already open, in whichever pane it is.
 
@@ -124,7 +131,10 @@ The **Meshy** entry in the left sidebar opens the Meshy page with your account s
 **recent generations** and starter requests (pick one to open a new session prefilled and ready to
 edit). Recent generations lists the models and images on your Meshy account that are still
 available — Meshy keeps generated files for 3 days — so you can preview them or continue with one
-in a new session. Files the agent saved stay in their session's workspace.
+in a new session. Motions made from words or a video are listed with the models, under
+**Animation**, with their type and length; one opens in the viewer when it can be played there
+(a clip from a video), and either way it can go to a new session to be put on a rigged character.
+Files the agent saved stay in their session's workspace.
 
 ![The Meshy page in DeepSeek Harness: account, credits and example requests](assets/screenshots/meshy-page.png)
 
@@ -243,12 +253,17 @@ and loads the package itself:
   journal (`DSH_MESHY_STATE_DIR`, `.meshy/sessions/<chat>` in the workspace) into shell calls,
   registers the `meshy`, `meshy_sign_in` and `meshy_preview_model` tools, provides the `meshy`
   Cordis service, and serves the authenticated `/api/meshy.*` routes (status, login/logout,
-  update check, session tasks, account library, model streaming, saving picked images into
-  `meshy_input/`, live events and the bundled studio HDR map). It reads which API commands may
+  update check, session tasks, account library, model streaming, saving picked images and videos
+  into `meshy_input/`, live events and the bundled studio HDR map). It reads which API commands may
   spend credits from `meshy schema` and holds no command list or price of its own. The models it
   names are the low-poly ones: its system prompt (`lib/compose.js`) sends
   `meshy-smart-topology-latest`, the smart topology model Meshy picks, where the skills name
-  Meshy T2.5, and keeps Meshy T2.5 for a character to rig.
+  Meshy T2.5, and keeps Meshy T2.5 for a character to rig. It also carries what the skills do not
+  cover yet: a four-legged rig (`--animation-type quadruped`), finger bones on a humanoid one
+  (`--include-fingers`) and motions taken from a video (video to motion). A motion made from a
+  description is the skills' text to motion; the prompt adds how the Studio and My assets show a
+  clip: one from a video plays on a stand-in character as it is, one from words (a skeleton alone)
+  only once it is put on a character (`animations create --motion-task-id`).
 - **Browser (`lib/client.js`, built from `src/client/`)** — provides the `meshyUi` Cordis service,
   the right-sidebar Meshy Studio tab, the `/meshy` command, chat cards for the three tools, the
   left-sidebar Meshy page with recent generations, **Settings → Meshy**, and the 3D model
