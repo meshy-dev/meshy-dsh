@@ -1,5 +1,42 @@
 # Changelog
 
+## [0.7.4] - 2026-12-24
+
+### Added
+
+- Four-legged animals rig too. The agent rigs a dog, a horse or a cat as one (`rigging create
+  --animation-type quadruped`), without a skeleton template or finger bones, which a four-legged
+  rig does not take. Its rig usually comes with walking and running clips, as a humanoid's does, and
+  its other actions come from the four-legged entries of Meshy's animation library.
+- A humanoid rig has finger bones. The agent passes `--include-fingers` unless you ask for none or
+  the model is a quad mesh (Meshy T3 Preview's default, or a model made or remeshed with quad
+  topology), where Meshy refuses them; if Meshy refuses them for another model, it rigs that model
+  again without them and says so.
+- Motions made from words or a video. For a rigged humanoid, the agent makes a motion with Meshy's
+  text to motion (`--mode prime` for the best quality, `swift` faster and cheaper, 2 to 10
+  seconds) when the bundled clips and the library have none that fits, or with video to motion
+  from a video of a person (MP4, MOV or AVI, 2 to 60 seconds, up to 200 MB), then puts it on the
+  character (`animations create --motion-task-id`), which is the file the Studio plays: a motion
+  on its own is a clip without a character. Both are estimated from the published price list. A
+  free plan may be refused them while rigging and library actions still work; the agent then
+  offers a library action. The skills these rules extend come from meshy-3d-agent and do not cover
+  them yet, so they are in the plugin's system prompt (`lib/compose.js`), as the low-poly model is.
+
+### Changed
+
+- The Studio's rig step is a menu of the skeleton to rig: **Humanoid, with fingers** or
+  **Four-legged animal** (**人形角色（带手指）** / **四足动物**). It no longer asks for a walking
+  animation: the rig carries its walking and running clips anyway.
+- A rigged character's lead step, **New animation**, is a menu for a humanoid: **Describe a motion**
+  puts a request to finish in the message box, and **Motion from a video** asks for one MP4, MOV or
+  AVI video, saves it under `meshy_input/` like a picked image, and puts a request naming the video
+  and the character in the message box. A rig known to be four-legged keeps the single request for
+  another animation, since Meshy puts a generated motion on a humanoid only. The skeleton is read
+  from the rig task's own request (biped when it names none), and an animation takes its rig's; a
+  rig this chat did not make, or a rigged file, shows the menu, and the agent decides.
+- Picked files saved under `meshy_input/` may be videos as well as images: MP4, MOV or AVI, told by
+  their bytes, up to the 200 MB video to motion takes. Images keep their 20 MB limit.
+
 ## [0.7.2] - 2026-12-20
 
 ### Changed
