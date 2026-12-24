@@ -980,6 +980,24 @@ test("host: the routes serve this chat's tasks, the library, local models, image
   assert.equal((await send("session=sess-1", Buffer.alloc(0))).status, 400);
   assert.equal((await send("name=x.png", png)).status, 400);
   assert.equal((await send("session=sess-9&name=x.png", png)).status, 404);
+  // A video picked in the Studio for a motion: MP4, MOV or AVI by its bytes, saved the same way.
+  const box = (brand) => Buffer.concat([Buffer.from([0, 0, 0, 0x20]), Buffer.from(`ftyp${brand}`, "latin1"), Buffer.alloc(24, 1)]);
+  const mp4 = box("isom");
+  assert.deepEqual(await (await send("session=sess-1&name=" + encodeURIComponent("Dance Clip.MP4"), mp4)).json(), { file: "meshy_input/Dance-Clip.mp4" });
+  assert.deepEqual(readFileSync(join(ws, "meshy_input", "Dance-Clip.mp4")), mp4);
+  assert.deepEqual(await (await send("session=sess-1&name=take.mov", box("qt  "))).json(), { file: "meshy_input/take.mov" });
+  const avi = Buffer.concat([Buffer.from("RIFF", "latin1"), Buffer.alloc(4, 1), Buffer.from("AVI LIST", "latin1"), Buffer.alloc(8, 1)]);
+  assert.deepEqual(await (await send("session=sess-1&name=" + encodeURIComponent("../跳舞.avi"), avi)).json(), { file: "meshy_input/video.avi" });
+  // A still image in the same box layout (HEIF, AVIF) is neither.
+  const heic = await send("session=sess-1&name=photo.heic", box("heic"));
+  assert.equal(heic.status, 400);
+  assert.match((await heic.json()).error, /MP4, MOV or AVI video/);
+  // Images keep their 20 MB, though a video may be larger.
+  const bigPng = await send("session=sess-1&name=big.png", Buffer.concat([png, Buffer.alloc(20 << 20)]));
+  assert.equal(bigPng.status, 413);
+  assert.deepEqual(await bigPng.json(), { error: "the image is over 20 MB" });
+  const bigMp4 = Buffer.concat([mp4, Buffer.alloc(20 << 20)]);
+  assert.deepEqual(await (await send("session=sess-1&name=long.mp4", bigMp4)).json(), { file: "meshy_input/long.mp4" });
 
   // 5. /api/meshy.env.hdr
   const hdrRes = await routeMap.get("/api/meshy.env.hdr")(new Request("http://host/api/meshy.env.hdr"));
