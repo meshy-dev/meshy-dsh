@@ -13,14 +13,14 @@ import {
   TASKS_ID, TASKS_KIND,
   type ModelSource, type StudioTarget,
 } from './common.tsx'
-import { ENTRIES, handOff, handOffNotice, MOTION_VIDEO, NoticeToast, type Entry, type Notice } from './handoff.tsx'
+import { ENTRIES, handOff, handOffNotice, MOTION_VIDEO, NoticeToast, putInChat, type Entry, type Notice } from './handoff.tsx'
 import { detectLocale, type T } from './locales.ts'
 import { extensionOf, MODEL_EXTENSIONS, STUDIO_EXTENSIONS } from './formats.ts'
 import { modelAccess } from './model-access.ts'
 import { glyph, StageViewer, WithheldStage } from './stage.tsx'
 import {
-  actionPrompt, agoText, assetsOf, displayPath, findAsset, motionLabel, motionLead, sessionFileOf,
-  type ActionKind, type Asset, type AssetKind, type InputActions,
+  actionPrompt, agoText, assetsOf, displayPath, findAsset, motionLabel, motionLead, motionWithoutModel, sessionFileOf,
+  type ActionKind, type Asset, type AssetKind, type InputActions, type Motion,
 } from './workbench.ts'
 
 export { StageViewer, TASKS_ID, TASKS_KIND }
@@ -149,7 +149,7 @@ function PendingStage({ sessionId, asset, t }: { sessionId?: string; asset: Asse
  * A motion clip with no GLB to play (text to motion's FBX or BVH carries a skeleton alone): what it
  * is, and that it shows once it is put on a character, the toolbar's lead step.
  */
-function MotionStage({ asset, locale, t }: { asset: Asset; locale: 'en' | 'zh'; t: T }) {
+function MotionStage({ asset, locale, t }: { asset: { resource?: string | null; motion?: Motion | null }; locale: 'en' | 'zh'; t: T }) {
   return (
     <div className="meshy-overlay">
       <IconPlayOutlineRegular size={20} />
@@ -242,6 +242,8 @@ const TOOL_GLYPHS: Partial<Record<ActionKind | 'rig', ReactNode>> = {
   // A figure: the rig menu's glyph.
   rig: glyph(<><circle cx="8" cy="3.4" r="1.4" /><path d="M8 4.8v4.7M8 9.5l-2.5 4M8 9.5l2.5 4M4.3 6.6 8 7.1l3.7-.5" /></>),
   animate: <IconPlayOutlineRegular size={16} />,
+  // A motion clip going onto a character: the figure, with the clip's play mark beside it.
+  applyMotion: glyph(<><circle cx="5.5" cy="3.4" r="1.4" /><path d="M5.5 4.8v4.7M5.5 9.5l-2 4M5.5 9.5l2 4M2.5 6.6l3 .5 3-.5" /><path d="M10.5 5.5v5l3.5-2.5z" /></>),
   imageTo3d: glyph(<><path d="M8 2.5l5 2.75v5.5L8 13.5l-5-2.75v-5.5z" /><path d="M3 5.25 8 8l5-2.75M8 8v5.5" /></>),
   editImage: <IconEditOutlineRegular size={16} />,
 }
@@ -536,7 +538,7 @@ export function MeshyStudioTab(props: {
               <ImageStage sessionId={sessionId} asset={current} t={t} />
             ) : access !== 'open' && current.taskId ? (
               <WithheldStage t={t} taskId={current.taskId} resource={current.resource ?? 'model'} region={current.region} onAvailable={data.refresh} />
-            ) : current.motion && !current.variants.includes('motion') ? (
+            ) : motionWithoutModel(current) ? (
               <MotionStage asset={current} locale={locale} t={t} />
             ) : stageSource ? (
               <StageViewer
@@ -691,10 +693,33 @@ export function GlbBody({ content, resourceAddress, t }: { content: RendererCont
   const access = modelAccess(task?.withheld, usePlan(Boolean(task?.withheld)))
   const load = `${resourceAddress}#${content.revision ?? 0}`
   const [loaded, setLoaded] = useState<string>()
+  const [toast, setToast] = useState<Notice>()
   if (content.kind !== 'renderer') return null
   if (file && !data.loaded) return null
   if (task && taskId && access !== 'open') {
     return <WithheldStage t={t} taskId={taskId} resource={task.resource} region={task.region} onAvailable={data.refresh} />
+  }
+  // A text to motion clip saved as a file is a skeleton alone: the Studio's note, and its next step,
+  // a request to put it on a character, in this chat's message box.
+  if (file && task && motionWithoutModel(task) && extensionOf(file.path) !== 'glb') {
+    const locale = detectLocale(t)
+    const apply = async () => {
+      const prompt = actionPrompt('applyMotion', { taskId: task.taskId, resource: task.resource, file: file.path }, locale)
+      const outcome = await putInChat(file.sessionId, prompt)
+      if (outcome === 'composer') setToast({ text: t('sidebar.composerAdded') })
+      else if (outcome === 'copied') setToast({ text: t('sidebar.composerCopied') })
+    }
+    return (
+      <div className="meshy-root meshy-preview">
+        <MotionStage asset={task} locale={locale} t={t} />
+        <div className="meshy-preview-cta">
+          <Button size="sm" className="meshy-accent" icon={TOOL_GLYPHS.applyMotion} onClick={() => { void apply() }}>
+            {t('action.applyMotion')}
+          </Button>
+        </div>
+        {toast && <NoticeToast notice={toast} onDone={() => setToast(undefined)} />}
+      </div>
+    )
   }
   return (
     <div className="meshy-root meshy-preview">

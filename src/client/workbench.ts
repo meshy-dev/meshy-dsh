@@ -213,6 +213,17 @@ export function motionLabel(item: { resource?: string | null; motion?: Motion | 
   return length ? `${label} · ${length}` : label
 }
 
+/**
+ * Whether a task's motion clip has nothing for the 3D viewer to play: a text to motion clip (FBX or
+ * BVH, a skeleton alone), or a motion whose GLB is not known yet. The Studio, My assets and a file's
+ * preview show a note and the step to put it on a character instead. A video to motion clip has a
+ * `motion` GLB (the motion on a stand-in character) and plays.
+ */
+export function motionWithoutModel(item: { resource?: string | null; motion?: Motion | null; variants?: readonly string[] | null }): boolean {
+  const motion = Boolean(item.motion) || MOTION_RESOURCES.has((item.resource ?? '').toLowerCase())
+  return motion && !(item.variants ?? []).includes('motion')
+}
+
 /** A motion clip's length to a tenth of a second (`4.5 s`, `4.5 秒`), or null while unknown. */
 export function motionLength(motion: Motion | null | undefined, locale: 'en' | 'zh' = 'en'): string | null {
   const ms = motion?.durationMs

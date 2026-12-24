@@ -235,6 +235,17 @@ export async function handOffToNewSession(
 }
 
 /**
+ * Put a request in a chat's composer, as its input overlay reported it, else copy it to the
+ * clipboard; the caret goes to the end of the composer.
+ */
+export async function putInChat(sessionId: string, text: string): Promise<'composer' | 'copied' | 'none'> {
+  const composer = composers.get(sessionId)
+  const outcome = await putInComposer({ inputActions: composer?.actions, draftEmpty: composer?.draftEmpty(), copy: writeClipboard }, text)
+  if (outcome === 'composer') requestAnimationFrame(() => composer?.focus())
+  return outcome
+}
+
+/**
  * Run one entry for a chat; the composer is the chat's own, else the request is copied. `target`
  * is the model a Studio step's request names (a motion from a video names its character).
  */
@@ -247,12 +258,7 @@ export function handOff(
   return runEntry(entry, locale, {
     pick: (multiple, media) => (media === 'video' ? pickVideo() : pickImages(multiple)),
     save: (file) => (entry.video ? saveVideo(sessionId, file) : saveImage(sessionId, file)),
-    put: async (text) => {
-      const composer = composers.get(sessionId)
-      const outcome = await putInComposer({ inputActions: composer?.actions, draftEmpty: composer?.draftEmpty(), copy: writeClipboard }, text)
-      if (outcome === 'composer') requestAnimationFrame(() => composer?.focus())
-      return outcome
-    },
+    put: (text) => putInChat(sessionId, text),
     onSaving: opts.onSaving,
   }, opts.target)
 }

@@ -5,7 +5,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   actionPrompt, agoText, assetsOf, cardOf, COMMAND_ENTRIES, displayPath, ENTRIES, entryPrompt, fileAddress, findAsset,
-  kindOf, libraryShows, mention, MOTION_STEPS, MOTION_VIDEO, motionLabel, motionLead, motionLength, parseMeshyCard, phaseOf, putInComposer, runEntry, sessionFileOf, titleOf,
+  kindOf, libraryShows, mention, MOTION_STEPS, MOTION_VIDEO, motionLabel, motionLead, motionLength, motionWithoutModel, parseMeshyCard, phaseOf, putInComposer, runEntry, sessionFileOf, titleOf,
 } from '../src/client/workbench.ts'
 import { en, zh, NS } from '../src/client/locales.ts'
 
@@ -860,4 +860,13 @@ test('assetsOf: a motion clip stays with the models once it ends, playable only 
   assert.equal(actionPrompt('applyMotion', { taskId: 'tm1' }, 'zh'), '把动作 任务 tm1 套到绑好骨骼的人形角色上：')
   assert.equal(actionPrompt('applyMotion', { taskId: 'tm1' }, 'en'), 'Put the motion task tm1 on a rigged humanoid character: ')
   assert.ok(en['motion.note'] && zh['motion.note'])
+  // What the Studio, My assets and a file's preview show: the note for a clip with no GLB, the viewer
+  // for a video's GLB; the same for a task row the host has not read yet, by its resource.
+  assert.equal(motionWithoutModel(text), true)
+  assert.equal(motionWithoutModel(video), false)
+  assert.equal(motionWithoutModel({ resource: 'text-to-motion' }), true)
+  assert.equal(motionWithoutModel({ resource: 'video-to-motion', variants: [] }), true)
+  assert.equal(motionWithoutModel({ resource: 'video-to-motion', motion: { format: 'glb', durationMs: 1000 }, variants: ['motion'] }), false)
+  assert.equal(motionWithoutModel({ resource: 'animate', variants: ['animation'] }), false)
+  assert.equal(motionWithoutModel({ resource: 'image-to-3d', variants: [] }), false)
 })

@@ -261,8 +261,9 @@ and loads the package itself:
   Meshy T2.5, and keeps Meshy T2.5 for a character to rig. It also carries what the skills do not
   cover yet: a four-legged rig (`--animation-type quadruped`), finger bones on a humanoid one
   (`--include-fingers`) and motions taken from a video (video to motion). A motion made from a
-  description is the skills' text to motion; the prompt only adds that the Studio plays a motion
-  once it is put on the character (`animations create --motion-task-id`).
+  description is the skills' text to motion; the prompt adds how the Studio and My assets show a
+  clip: one from a video plays on a stand-in character as it is, one from words (a skeleton alone)
+  only once it is put on a character (`animations create --motion-task-id`).
 - **Browser (`lib/client.js`, built from `src/client/`)** — provides the `meshyUi` Cordis service,
   the right-sidebar Meshy Studio tab, the `/meshy` command, chat cards for the three tools, the
   left-sidebar Meshy page with recent generations, **Settings → Meshy**, and the 3D model

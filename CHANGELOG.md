@@ -16,13 +16,15 @@
   text to motion (`--mode prime` for the best quality, `swift` faster and cheaper, 2 to 10
   seconds) when the bundled clips and the library have none that fits, or with video to motion
   from a video of a person (MP4, MOV or AVI, 2 to 60 seconds, up to 200 MB), then puts it on the
-  character (`animations create --motion-task-id`), which is the file the Studio plays: a motion
-  on its own is a clip without a character. Both are estimated from the published price list. A
-  free plan may be refused them while rigging and library actions still work; the agent then
-  offers a library action. The skills come from meshy-3d-agent and already cover text to motion,
-  but not four-legged rigs, finger bones or video to motion, so those are in the plugin's system
-  prompt (`lib/compose.js`), as the low-poly model is, with the note that the Studio plays a motion
-  only once it is put on the character.
+  character (`animations create --motion-task-id`), which the Studio plays. A motion on its own is
+  a clip without a character: the Studio and My assets list it, a clip from a video (a GLB of the
+  motion on a stand-in character) plays there as it is, and a clip from words (FBX or BVH, a
+  skeleton alone) shows only once it is on a character. Both are estimated from the published price
+  list. A free plan may be refused them while rigging and library actions still work; the agent
+  then offers a library action. The skills come from meshy-3d-agent and already cover text to
+  motion, but not four-legged rigs, finger bones or video to motion, so those are in the plugin's
+  system prompt (`lib/compose.js`), as the low-poly model is, with how the Studio shows a motion
+  clip.
 
 ### Changed
 
@@ -44,8 +46,11 @@
   opens a new session with "Put the motion … on a rigged humanoid character: " in the message box.
   In the Studio, such a task no longer leaves the grid when it ends: it stays with the models, with
   the same note or viewer, its type and length under the title, **Put on a character** as its lead
-  step, and its own file (FBX, BVH or GLB) to export. Before, a finished motion task counted as
-  having made nothing, so the Studio dropped it and My assets never listed it.
+  step, and its own file (FBX, BVH or GLB) to export; a text to motion FBX saved to the workspace
+  and opened as a file shows the same note and button instead of an empty viewer. Before, a
+  finished motion task counted as having made nothing, so the Studio dropped it and My assets never
+  listed it. Like every row there, these are the account's API tasks: motions made on the Meshy
+  website are not listed (nor could they be put on a character through the API).
 - Picked files saved under `meshy_input/` may be videos as well as images: MP4, MOV or AVI, told by
   their bytes, up to the 200 MB video to motion takes. Each entry names the kind it asked for, and
   the host takes only that kind: a picture renamed `.mp4` is not taken as a video, nor a video as an

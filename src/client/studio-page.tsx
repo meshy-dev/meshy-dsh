@@ -28,7 +28,7 @@ import { modelAccess } from './model-access.ts'
 import { createModelQueue, createModelView, type ModelQueue, type ModelState, type ModelView, type ViewState } from './model-queue.ts'
 import { StageViewer, ViewerFailed, ViewerLoading, viewerError, WithheldStage } from './stage.tsx'
 import type { Viewer } from './viewer.ts'
-import { actionPrompt, kindOf, motionLabel, motionLength, phaseOf, resourceLabel, titleOf, type LibraryItem } from './workbench.ts'
+import { actionPrompt, kindOf, motionLabel, motionLength, motionWithoutModel, phaseOf, resourceLabel, titleOf, type LibraryItem } from './workbench.ts'
 import { useWelcome, WelcomeDialog } from './welcome.tsx'
 
 const LOW_CREDITS = 30
@@ -1087,7 +1087,7 @@ function MyAssets({ t, onCreate }: { t: T; onCreate(): void }) {
                 setPreview({ ...preview, withheld: false })
                 void loadLibrary(true)
               }} />
-            ) : preview.motion && !preview.variants?.includes('motion') ? (
+            ) : motionWithoutModel(preview) ? (
               // A text to motion clip (FBX or BVH) is a skeleton alone: nothing to show until it is on a character.
               <div className="meshy-overlay">
                 <span className="meshy-name">{motionLabel(preview, locale)}</span>

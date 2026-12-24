@@ -176,7 +176,10 @@ test("compose: guides the meshy tool and the skills' cost rule, adapts only to i
   assert.match(motion, /the bundled clips and the library come first, as the skills say, and `text-to-motion create` makes one they lack or one the user asks to generate/);
   assert.match(motion, /`--duration` \(2 to 10 seconds\) and `--mode prime` for the best quality or `--mode swift`, which is faster and costs less/);
   assert.match(motion, /where Meshy says prime is not available, use swift/);
-  assert.match(motion, /Either makes a motion clip alone, which the Studio does not show: wait for it, then put it on the character with `animations create --rig-task-id RIG_ID --motion-task-id MOTION_ID` \(a humanoid rig only, within 3 days of the motion\) and save that animation, which the Studio plays/);
+  // The Studio and My assets list a clip: a video's GLB plays as it is, a text clip only on a character.
+  assert.match(motion, /Either makes a motion clip alone, which the Studio and My assets list: a video to motion clip is a GLB of the motion on a stand-in character and plays there as it is; a text to motion clip \(FBX or BVH\) is a skeleton alone and shows only once it is on a character/);
+  assert.match(motion, /To put it on the user's character, wait for it, then run `animations create --rig-task-id RIG_ID --motion-task-id MOTION_ID` \(a humanoid rig only, within 3 days of the motion\) and save that animation, which the Studio plays/);
+  assert.ok(!/does not show/.test(motion), "the prompt no longer says the Studio hides a motion clip");
   assert.match(motion, /Estimate both from the published price list/);
   assert.match(motion, /A free plan may be refused both while rigging and library actions still run; then offer a library action/);
   // Videos picked in the Studio land where picked images do.
