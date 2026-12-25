@@ -11,6 +11,12 @@
   `delete` cancels, that a task that has started is not. As with paid commands, a chat you set to
   Full access does not ask, and a session that never asks for any other reason (a sub-agent, an
   unattended run) deletes nothing.
+- A paid create that could not save its files is refused before it asks or spends. With `-o` but no
+  `--wait` it was charged and nothing was saved, without a word; the agent now gets the Meshy CLI's
+  own message (`-o needs --wait: …`). With `--wait`, and for `make`, the `-o` path is checked first,
+  as the CLI does: inside the workspace, not through a symbolic link, and not where the file or its
+  `meta.json` already exists. Before, such a path failed only once the task was paid for. Running a
+  create again with its `--operation-id` still picks up the task it recorded.
 
 ## [0.7.4] - 2026-12-24
 

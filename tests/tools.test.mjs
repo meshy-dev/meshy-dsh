@@ -363,6 +363,48 @@ test("tools: Full access deletes without asking and counts no credits; a session
   assert.equal(child.runs.length, 0);
 });
 
+test("tools: a create that could not save its files is refused before it asks or spends, in Full access too", async () => {
+  mkdirSync(join(ws, "taken"), { recursive: true });
+  writeFileSync(join(ws, "taken", "meta.json"), "{}");
+  const create = ["image-to-3d", "create", "--image-url", "meshy_input/fox.png"];
+  for (const opts of [{}, { preset: FULL_ACCESS, policy: "never" }]) {
+    const { meshy, approvals, runs, exec } = harness(opts);
+    for (const [args, said] of [
+      [[...create, "-o", "fresh"], /^-o needs --wait: the files exist only once the task SUCCEEDED\. meshy image-to-3d create .* did not run \(0 credits spent\)\.$/],
+      [[...create, "--wait=false", "--output=fresh"], /^-o needs --wait: /],
+      [["creative-lab", "figure", "build", "create", "--input-task-id", TASK, "-ofresh"], /^-o needs --wait: /],
+      [[...create, "--wait", "-o", "taken"], /^-o taken: .*meta\.json already exists, and a new task's files replace nothing; choose another path \(nothing was submitted\)\. meshy .* did not run \(0 credits spent\)\.$/],
+      [[...create, "--enable-pbr", "--wait", "-o", "../fresh"], /^-o .* is outside /],
+      [["make", "a red fox", "-o", "taken/"], /already exists/],
+      [["make", "a red fox", "-o", "fox.obj"], /names none of the files the task can bring/],
+    ]) {
+      const err = await rejection(meshy.execute({ args }, exec()));
+      assert.match(err?.message, said);
+    }
+    assert.equal(approvals.length, 0);
+    assert.equal(runs.length, 0);
+    await meshy.execute({ args: [...create, "--wait", "-o", "fresh"] }, exec());
+    assert.equal(runs.length, 1);
+  }
+});
+
+test("tools: a create run again with its journaled --operation-id keeps its -o, which a new one may not take", async () => {
+  mkdirSync(join(ws, "resumed"), { recursive: true });
+  writeFileSync(join(ws, "resumed", "meta.json"), "{}");
+  const journal = join(sessionStateDir(ws, "sess-resume"), "operations");
+  mkdirSync(journal, { recursive: true });
+  writeFileSync(join(journal, "fox-1.json"), JSON.stringify({ schema_version: 1, operation_id: "fox-1", resource: "image-to-3d.create", state: "accepted", task_id: TASK, started_at: "2026-12-01T00:00:00Z" }));
+  const { meshy, approvals, exec } = harness();
+  const resumed = exec({ agent: { session: { header: { id: "sess-resume", cwd: ws } } } });
+  const args = (id) => ["image-to-3d", "create", "--image-url", "meshy_input/fox.png", "--wait", ...id, "-o", "resumed"];
+  for (const id of [["--operation-id", "fox-1"], ["--operation-id=fox-1"]]) await meshy.execute({ args: args(id) }, resumed);
+  assert.equal(approvals.length, 2);
+  for (const id of [["--operation-id", "fox-2"], []]) await assert.rejects(meshy.execute({ args: args(id) }, resumed), /already exists/);
+  // Another chat has its own journal.
+  await assert.rejects(meshy.execute({ args: args(["--operation-id", "fox-1"]) }, exec()), /already exists/);
+  assert.equal(approvals.length, 2);
+});
+
 test("tools: make --dry-run, help, a GET api call and other verbs run without asking", async () => {
   const { meshy, approvals, runs, exec } = harness();
   for (const args of [["make", "a red fox", "--dry-run"], ["make", "--help"], ["image-to-3d", "create", "--image-url", "a.png", "--dry-run"], ["api", "GET", "/v2/balance"], ["tasks", "list"], ["download", TASK], ["doctor"], ["print", "analyze", "create", "--model-url", "a.glb"], ["schema", "image-to-3d", "create"]]) {

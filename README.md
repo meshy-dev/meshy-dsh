@@ -51,7 +51,9 @@ shell, and the plugin does not pass it on either.
   showing the agent's estimate and where it comes from (`make --dry-run` or the published price
   list) next to your balance, or "price unknown" when there is none; declining costs nothing. A
   command that deletes a task (`tasks delete`, a Creative Lab `delete`, `api DELETE`) asks too,
-  naming the task and saying that it cannot be undone. In a chat you set to **Full access** these run without asking, and a
+  naming the task and saying that it cannot be undone. A create told to save its files (`-o`)
+  without waiting for them, or to a path outside the workspace or already taken, is refused before
+  it asks or spends anything. In a chat you set to **Full access** these run without asking, and a
   paid command's card says "Full access, not asked"; each time the chat's credits add up to another
   100 or so, that card says so once, without stopping it. The total counts what Meshy actually
   charged (a refund lowers it); a command Meshy has not reported a charge for yet counts at its
