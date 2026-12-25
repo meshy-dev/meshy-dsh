@@ -25,8 +25,9 @@
 ### Changed
 
 - On the Free plan, the approval of a command that makes a model says, before anything is spent, that
-  models cannot be previewed or downloaded here, and that the model can be previewed for free on the
-  Meshy website or here after an upgrade. What each plan can do has not changed.
+  models cannot be previewed or downloaded here. For a new model (`make`, Text to 3D, Image to 3D) it
+  adds that the model can be previewed for free on the Meshy website, or here after an upgrade. What
+  each plan can do has not changed.
 
 ## [0.7.4] - 2026-12-24
 

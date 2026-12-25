@@ -430,14 +430,20 @@ test("tools: on the Free plan the approval says, before anything is spent, that 
     return h.approvals[0].displayReason;
   };
   const create = ["image-to-3d", "create", "--image-url", "meshy_input/fox.png"];
-  for (const args of [["make", "a red fox"], create, ["api", "POST", "/v2/text-to-3d"]]) {
+  for (const args of [["make", "a red fox"], create, ["api", "POST", "/v2/text-to-3d"], ["api", "--data", "{}", "POST", "/openapi/v2/image-to-3d?x=1"]]) {
     const said = await asked(PLANS.free, args);
     assert.equal(said.en, `Run ${displayOf(args)}. Estimated ~30 credits. Balance: 420 credits. ${en}`);
     assert.equal(said.zh, `运行 ${displayOf(args)}。预计约 30 积分。当前余额 420 积分。${zh}`);
   }
-  // Any other plan, one that cannot be read, pictures and Creative Lab say nothing of it.
+  // The Free plan does not make these, so no free preview of "this one" is promised.
+  for (const args of [["multi-image-to-3d", "create", "--image-urls", "a.png"], ["convert", "create", "--input-task-id", TASK], ["rigging", "create", "--input-task-id", TASK], ["retexture", "create", "--input-task-id", TASK], ["api", "POST", "/v2/rigging"]]) {
+    const said = await asked(PLANS.free, args);
+    assert.equal(said.en, `Run ${displayOf(args)}. Estimated ~30 credits. Balance: 420 credits. You're on the Free plan, which can't preview or download models here.`);
+    assert.equal(said.zh, `运行 ${displayOf(args)}。预计约 30 积分。当前余额 420 积分。你当前是免费套餐，不能在这里预览和下载模型。`);
+  }
+  // Any other plan, one that cannot be read, and a command that makes no model say nothing of it.
   for (const plan of [PLANS.starter, PLANS.pro, PLANS.max, null, "network", 401]) assert.doesNotMatch((await asked(plan, create)).en, /plan/i);
-  for (const args of [["text-to-image", "create", "--prompt", "fox"], ["creative-lab", "figure", "build", "create", "--input-task-id", TASK]]) assert.doesNotMatch((await asked(PLANS.free, args)).en, /plan/i);
+  for (const args of [["text-to-image", "create", "--prompt", "fox"], ["rigging", "check", "create", "--input-task-id", TASK], ["text-to-motion", "create", "--prompt", "wave"], ["video-to-motion", "create", "--video-url", "a.mp4"], ["api", "POST", "/v2/rigging/check"], ["api", "POST", "/v2/text-to-image"], ["api", "PUT", "/v2/text-to-3d"], ["creative-lab", "figure", "build", "create", "--input-task-id", TASK]]) assert.doesNotMatch((await asked(PLANS.free, args)).en, /plan/i);
   // The plan is the one of the account the command runs as; an unclear one says nothing.
   const byAccount = (token) => (token === "msy_other" ? PLANS.free : PLANS.pro);
   assert.match((await asked(byAccount, [...create, "--profile", "other"])).en, /Free plan/);
