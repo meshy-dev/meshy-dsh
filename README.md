@@ -134,14 +134,14 @@ It shows the chat's results and hands every change to the agent:
 
 The **Meshy** entry in the left sidebar opens the Meshy page with your account summary, your
 **recent generations** and starter requests (pick one to open a new session prefilled and ready to
-edit). Recent generations lists the models and images on your Meshy account that are still
-available — Meshy keeps them for 3 days, or 14 days on a Studio team, and longer on Enterprise or
-when they also appear in the Meshy web app ([asset
-retention](https://docs.meshy.ai/en/api/v2/asset-retention)) — so you can preview them or continue
-with one in a new session. Motions made from words or a video are listed with the models, under
-**Animation**, with their type and length; one opens in the viewer when it can be played there (a
-clip from a video), and either way it can go to a new session to be put on a rigged character.
-Files the agent saved stay in their session's workspace.
+edit). Recent generations lists the recent models and images on your Meshy account, so you can
+preview them or continue with one in a new session; it can leave out older ones that Meshy still
+keeps. Meshy keeps them for 3 days, or 14 days on a Studio team, and longer on Enterprise or when
+they also appear in the Meshy web app
+([asset retention](https://docs.meshy.ai/en/api/v2/asset-retention)). Motions made from words or a video are
+listed with the models, under **Animation**, with their type and length; one opens in the viewer
+when it can be played there (a clip from a video), and either way it can go to a new session to be
+put on a rigged character. Files the agent saved stay in their session's workspace.
 
 ![The Meshy page in DeepSeek Harness: account, credits and example requests](assets/screenshots/meshy-page.png)
 
