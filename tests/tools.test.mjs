@@ -733,6 +733,7 @@ test("tools: a Full access run stopped before it starts counts nothing", async (
   const controller = new AbortController();
   controller.abort();
   await assert.rejects(() => h.meshy.execute({ args: ["make", "a fox"], estimated_credits: 99 }, h.exec({ signal: controller.signal })), /Aborted before meshy make 'a fox' ran \(0 credits spent\)/);
+  await assert.rejects(() => h.meshy.execute({ args: ["tasks", "delete", TASK] }, h.exec({ signal: controller.signal })), /Aborted before meshy tasks delete .* ran \(nothing was deleted\)/);
   assert.deepEqual(await spend(h, [99]), [null]);
 });
 
