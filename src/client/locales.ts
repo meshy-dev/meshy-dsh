@@ -419,6 +419,7 @@ export const en = {
   'entry.videoFailed': 'Could not save the video: {message}',
   'entry.tooMany': 'Pick at most {count} images',
   'entry.tooManyVideos': 'Pick one video',
+  'entry.tooBig': '{name} is over {max} MB',
   'entry.noChat': 'Open a chat first',
   'entry.command': 'Make with Meshy: images, 3D models and edits',
 }
@@ -836,6 +837,7 @@ export const zh: typeof en = {
   'entry.videoFailed': '视频保存失败：{message}',
   'entry.tooMany': '最多选 {count} 张图片',
   'entry.tooManyVideos': '只能选一个视频',
+  'entry.tooBig': '{name} 超过 {max} MB',
   'entry.noChat': '请先打开一个对话',
   'entry.command': '用 Meshy 生成图片、3D 模型或修改图片',
 }

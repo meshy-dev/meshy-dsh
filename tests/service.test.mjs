@@ -178,6 +178,9 @@ test("compose: guides the meshy tool and the skills' cost rule, adapts only to i
   assert.match(motion, /where Meshy says prime is not available, use swift/);
   // The Studio and My assets list a clip: a video's GLB plays as it is, a text clip only on a character.
   assert.match(motion, /Either makes a motion clip alone, which the Studio and My assets list: a video to motion clip is a GLB of the motion on a stand-in character and plays there as it is; a text to motion clip \(FBX or BVH\) is a skeleton alone and shows only once it is on a character/);
+  // An unknown skeleton is read before a motion is paid for: a four-legged rig takes none.
+  assert.match(motion, /Before paying for a motion meant for a character whose skeleton you do not know, read its rig task with `\["tasks", "get", RIG_ID\]`: `input\.animation_type` is `quadruped` for a four-legged rig, which takes no generated motion/);
+  assert.match(motion, /if `input` itself is null, as on an older task, ask the user which it is/);
   assert.match(motion, /To put it on the user's character, wait for it, then run `animations create --rig-task-id RIG_ID --motion-task-id MOTION_ID` \(a humanoid rig only, within 3 days of the motion\) and save that animation, which the Studio plays/);
   assert.ok(!/does not show/.test(motion), "the prompt no longer says the Studio hides a motion clip");
   assert.match(motion, /Estimate both from the published price list/);

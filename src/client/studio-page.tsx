@@ -1854,7 +1854,7 @@ export function MeshyPage({ t }: { t: T }) {
       if (await writeClipboard(request([]))) tell({ text: t('copied') })
       return
     }
-    const result = await handOffToNewSession(start, images, request)
+    const result = await handOffToNewSession(start, images, request, t)
     if (result.status === 'failed') tell({ text: t('home.failed', { message: result.message }), warn: true })
   }
   const describe = (prompt: string) => run({ request: () => useCaseRequest('text', prompt, [], locale) })

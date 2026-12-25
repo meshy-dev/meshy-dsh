@@ -29,6 +29,8 @@ test('locales: en and zh have exact key parity and non-empty strings', () => {
   for (const id of ['uvUnwrap', 'printMenu', 'printCheck', 'printRepair', 'multiColor', 'splitParts', 'resize', 'slicer', 'rig', 'rigBiped', 'rigQuadruped', 'animate', 'motionText', 'motionVideo', 'applyMotion']) {
     assert.ok(`action.${id}` in en, `missing action label for ${id}`)
   }
+  assert.equal(zh['entry.tooBig'], '{name} 超过 {max} MB')
+  assert.equal(en['entry.tooBig'], '{name} is over {max} MB')
   // A video entry's notices name a video, not images.
   assert.equal(en['entry.tooManyVideos'], 'Pick one video')
   assert.equal(zh['entry.tooManyVideos'], '只能选一个视频')
@@ -868,5 +870,8 @@ test('assetsOf: a motion clip stays with the models once it ends, playable only 
   assert.equal(motionWithoutModel({ resource: 'video-to-motion', variants: [] }), true)
   assert.equal(motionWithoutModel({ resource: 'video-to-motion', motion: { format: 'glb', durationMs: 1000 }, variants: ['motion'] }), false)
   assert.equal(motionWithoutModel({ resource: 'animate', variants: ['animation'] }), false)
+  // The link is gone but the clip's GLB is in the workspace: it plays from there; an FBX still does not.
+  assert.equal(motionWithoutModel({ resource: 'video-to-motion', variants: [], file: 'meshy_output/dance.glb' }), false)
+  assert.equal(motionWithoutModel({ resource: 'text-to-motion', variants: [], file: 'meshy_output/wave.fbx' }), true)
   assert.equal(motionWithoutModel({ resource: 'image-to-3d', variants: [] }), false)
 })

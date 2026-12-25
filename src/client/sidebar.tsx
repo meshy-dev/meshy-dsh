@@ -386,7 +386,7 @@ export function MeshyStudioTab(props: {
       notify(t('entry.noChat'), true)
       return
     }
-    const result = await handOff(sessionId, entry, locale, { onSaving: () => notify(t('entry.uploading')) })
+    const result = await handOff(sessionId, entry, locale, t, { onSaving: () => notify(t('entry.uploading')) })
     const notice = handOffNotice(result, t)
     if (notice) setToast(notice)
   }
@@ -402,7 +402,7 @@ export function MeshyStudioTab(props: {
     // names it and the character, as the New menu's image entries do.
     if (id === 'motionVideo') {
       const target = { taskId: current.taskId, resource: current.resource, file: current.file, title: current.title }
-      const result = await handOff(sessionId, MOTION_VIDEO, locale, { onSaving: () => notify(t('entry.uploadingVideo')), target })
+      const result = await handOff(sessionId, MOTION_VIDEO, locale, t, { onSaving: () => notify(t('entry.uploadingVideo')), target })
       const notice = handOffNotice(result, t, MOTION_VIDEO)
       if (notice) setToast(notice)
       return

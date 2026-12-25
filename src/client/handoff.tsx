@@ -167,14 +167,14 @@ function pickFiles(accept: string, multiple: boolean): Promise<File[]> {
 }
 
 /** Save one picked image under meshy_input/ in the chat's workspace; resolves to its path. */
-export async function saveImage(sessionId: string, file: File): Promise<string> {
-  if (file.size > MAX_IMAGE_BYTES) throw new Error(`${file.name} is over ${MAX_IMAGE_BYTES >> 20} MB`)
+export async function saveImage(sessionId: string, file: File, t: T): Promise<string> {
+  if (file.size > MAX_IMAGE_BYTES) throw new Error(t('entry.tooBig', { name: file.name, max: MAX_IMAGE_BYTES >> 20 }))
   return saveInput(sessionId, file, 'image')
 }
 
 /** Save one picked video under meshy_input/ in the chat's workspace; resolves to its path. */
-export async function saveVideo(sessionId: string, file: File): Promise<string> {
-  if (file.size > MAX_VIDEO_BYTES) throw new Error(`${file.name} is over ${MAX_VIDEO_BYTES / 1e6} MB`)
+export async function saveVideo(sessionId: string, file: File, t: T): Promise<string> {
+  if (file.size > MAX_VIDEO_BYTES) throw new Error(t('entry.tooBig', { name: file.name, max: MAX_VIDEO_BYTES / 1e6 }))
   return saveInput(sessionId, file, 'video')
 }
 
@@ -194,7 +194,7 @@ async function saveInput(sessionId: string, file: File, kind: 'image' | 'video')
  */
 export function handOffFromCommand(sessionId: string, entry: Entry, locale: 'en' | 'zh', t: T): void {
   setTimeout(() => {
-    void handOff(sessionId, entry, locale).then((result) => {
+    void handOff(sessionId, entry, locale, t).then((result) => {
       const notice = result.status === 'composer' ? undefined : handOffNotice(result, t)
       if (notice) composers.get(sessionId)?.notify(notice)
     })
@@ -210,6 +210,7 @@ export async function handOffToNewSession(
   start: (prompt: string) => void,
   images: readonly File[],
   request: (files: readonly string[]) => string,
+  t: T,
 ): Promise<HandOffResult> {
   if (images.length === 0) {
     start(request([]))
@@ -221,7 +222,7 @@ export async function handOffToNewSession(
   if (!found) return { status: 'failed', message: 'the new session did not open' }
   let files: string[]
   try {
-    files = await Promise.all(images.map((file) => saveImage(found.sessionId, file)))
+    files = await Promise.all(images.map((file) => saveImage(found.sessionId, file, t)))
   } catch (err) {
     return { status: 'failed', message: String((err as Error)?.message ?? err) }
   }
@@ -253,11 +254,12 @@ export function handOff(
   sessionId: string,
   entry: Entry,
   locale: 'en' | 'zh',
+  t: T,
   opts: { onSaving?(): void; target?: PromptTarget } = {},
 ): Promise<HandOffResult> {
   return runEntry(entry, locale, {
     pick: (multiple, media) => (media === 'video' ? pickVideo() : pickImages(multiple)),
-    save: (file) => (entry.video ? saveVideo(sessionId, file) : saveImage(sessionId, file)),
+    save: (file) => (entry.video ? saveVideo(sessionId, file, t) : saveImage(sessionId, file, t)),
     put: (text) => putInChat(sessionId, text),
     onSaving: opts.onSaving,
   }, opts.target)

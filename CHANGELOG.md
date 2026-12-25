@@ -56,6 +56,13 @@
   the host takes only that kind: a picture renamed `.mp4` is not taken as a video, nor a video as an
   image. A request that names no kind takes an image, as before. Images keep their 20 MB limit,
   checked against the declared size before the file is read, as a video's 200 MB is.
+- A large video has time to upload: a `video-to-motion create` lets its request run for nine minutes
+  (`MESHY_READ_TIMEOUT_MS`), where the CLI's own two could cut it off on a slow network and leave
+  unknown whether the task was made.
+- Before paying for a motion for a character whose skeleton it does not know, the agent reads the
+  rig task, since a four-legged rig takes no generated motion.
+- A video to motion clip whose link is gone plays from its GLB in the workspace, when it was saved.
+- The notice for a picked image or video over its size limit is in the page's language throughout.
 
 ## [0.7.3] - 2026-12-24
 

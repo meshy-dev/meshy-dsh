@@ -249,6 +249,16 @@ test("tools: a free command runs at once in the workspace, with this chat's stat
   assert.deepEqual(card(meshy, {}, value), { tool: "meshy", status: "ok", command: `meshy tasks get ${TASK}`, tasks: [], files: [] });
 });
 
+test("tools: a video to motion create gives its upload nine minutes, under the plugin's own ten; other commands keep the CLI's limit", async () => {
+  const { meshy, runs, exec } = harness();
+  await meshy.execute({ args: ["video-to-motion", "create", "--video-url", "meshy_input/dance.mp4"] }, exec());
+  const video = runs.at(-1).opts;
+  assert.deepEqual(video.extraEnv, { DSH_MESHY_STATE_DIR: sessionStateDir(ws, "sess-1"), MESHY_READ_TIMEOUT_MS: "540000" });
+  assert.ok(Number(video.extraEnv.MESHY_READ_TIMEOUT_MS) < video.timeoutMs);
+  await meshy.execute({ args: ["image-to-3d", "create", "--image-url", "meshy_input/fox.png"] }, exec());
+  assert.equal(runs.at(-1).opts.extraEnv.MESHY_READ_TIMEOUT_MS, undefined);
+});
+
 test("tools: a failed free command comes back as the CLI's own error envelope", async () => {
   const message = `GET /v2/tasks/${TASK} returned 404: Task not found`;
   const { meshy, exec } = harness({ outcome: () => ({ ok: false, command: "tasks.get", result: null, error: { code: "not_found", message, http_status: 404 } }) });
