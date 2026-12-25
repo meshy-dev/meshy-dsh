@@ -405,6 +405,31 @@ test("tools: a create run again with its journaled --operation-id keeps its -o, 
   assert.equal(approvals.length, 2);
 });
 
+test("tools: on the Free plan the approval says, before anything is spent, that the model cannot be used here", async () => {
+  const en = "You're on the Free plan, which can't preview or download models here: preview this one for free on the Meshy website, or upgrade to preview and download it here.";
+  const zh = "你当前是免费套餐，不能在这里预览和下载模型：可以到 Meshy 网站免费预览这个模型，升级后也能在这里预览和下载。";
+  const asked = async (plan, args) => {
+    const h = harness({ plan, approvalOutcome: "rejected" });
+    await rejection(h.meshy.execute({ args, estimated_credits: 30 }, h.exec()));
+    assert.equal(h.runs.length, 0);
+    return h.approvals[0].displayReason;
+  };
+  const create = ["image-to-3d", "create", "--image-url", "meshy_input/fox.png"];
+  for (const args of [["make", "a red fox"], create, ["api", "POST", "/v2/text-to-3d"]]) {
+    const said = await asked(PLANS.free, args);
+    assert.equal(said.en, `Run ${displayOf(args)}. Estimated ~30 credits. Balance: 420 credits. ${en}`);
+    assert.equal(said.zh, `运行 ${displayOf(args)}。预计约 30 积分。当前余额 420 积分。${zh}`);
+  }
+  // Any other plan, one that cannot be read, pictures and Creative Lab say nothing of it.
+  for (const plan of [PLANS.starter, PLANS.pro, PLANS.max, null, "network", 401]) assert.doesNotMatch((await asked(plan, create)).en, /plan/i);
+  for (const args of [["text-to-image", "create", "--prompt", "fox"], ["creative-lab", "figure", "build", "create", "--input-task-id", TASK]]) assert.doesNotMatch((await asked(PLANS.free, args)).en, /plan/i);
+  // The plan is the one of the account the command runs as; an unclear one says nothing.
+  const byAccount = (token) => (token === "msy_other" ? PLANS.free : PLANS.pro);
+  assert.match((await asked(byAccount, [...create, "--profile", "other"])).en, /Free plan/);
+  assert.doesNotMatch((await asked(byAccount, create)).en, /plan/i);
+  assert.doesNotMatch((await asked(PLANS.free, [...create, "--profile", "a", "--profile=b"])).en, /plan/i);
+});
+
 test("tools: make --dry-run, help, a GET api call and other verbs run without asking", async () => {
   const { meshy, approvals, runs, exec } = harness();
   for (const args of [["make", "a red fox", "--dry-run"], ["make", "--help"], ["image-to-3d", "create", "--image-url", "a.png", "--dry-run"], ["api", "GET", "/v2/balance"], ["tasks", "list"], ["download", TASK], ["doctor"], ["print", "analyze", "create", "--model-url", "a.glb"], ["schema", "image-to-3d", "create"]]) {

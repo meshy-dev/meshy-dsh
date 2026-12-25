@@ -28,6 +28,7 @@ function setup({ approvalOutcome = "allowed-once" } = {}) {
   const runs = [];
   const cli = withSchema(async (argv, opts) => {
     if (argv[0] === "balance" && argv[1] === "get") return { ok: true, result: { balance: 99 } };
+    if (argv[0] === "auth") return { ok: false, result: { authenticated: false } };
     runs.push({ argv, opts });
     if (argv[0] === "tasks" && argv[1] === "get") return { ok: true, result: { task: { id: argv[2], type: "text-to-3d", status: "SUCCEEDED", progress: 100, input: {}, output: null } } };
     const T = "0190made12345678";
