@@ -17,6 +17,7 @@
   as the CLI does: inside the workspace, not through a symbolic link, and not where the file or its
   `meta.json` already exists. Before, such a path failed only once the task was paid for. Running a
   create again with its `--operation-id` still picks up the task it recorded.
+- The README says how long Meshy keeps files for every plan, not 3 days for all.
 
 ### Changed
 
