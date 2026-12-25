@@ -14,9 +14,12 @@
 - A paid create that could not save its files is refused before it asks or spends. With `-o` but no
   `--wait` it was charged and nothing was saved, without a word; the agent now gets the Meshy CLI's
   own message (`-o needs --wait: …`). With `--wait`, and for `make`, the `-o` path is checked first,
-  as the CLI does: inside the workspace, not through a symbolic link, and not where the file or its
-  `meta.json` already exists. Before, such a path failed only once the task was paid for. Running a
-  create again with its `--operation-id` still picks up the task it recorded.
+  as the CLI does: inside the workspace, not through a symbolic link, not where the file or its
+  `meta.json` already exists, and for `make` in a directory that takes a new file. Before, such a
+  path failed only once the task was paid for. Running a create again with its `--operation-id`
+  still picks up the task it recorded.
+- In a workspace opened through a symbolic link, a relative `-o` saves even when dsh was started from
+  that link; the CLI took the link for the directory it ran in and refused to write through it.
 - The README says how long Meshy keeps files for every plan, not 3 days for all.
 
 ### Changed

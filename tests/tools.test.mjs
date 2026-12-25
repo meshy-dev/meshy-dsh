@@ -7,7 +7,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -386,6 +386,21 @@ test("tools: a create that could not save its files is refused before it asks or
     await meshy.execute({ args: [...create, "--wait", "-o", "fresh"] }, exec());
     assert.equal(runs.length, 1);
   }
+});
+
+test("tools: a chat whose workspace is a symbolic link still saves a relative -o", async (t) => {
+  const link = `${ws}-link`;
+  try {
+    symlinkSync(ws, link, "dir");
+  } catch {
+    return t.skip("no symbolic links here");
+  }
+  t.after(() => rmSync(link, { force: true }));
+  const { meshy, runs, exec } = harness();
+  const linked = exec({ agent: { session: { header: { id: "sess-link", cwd: link } } } });
+  await meshy.execute({ args: ["make", "a red fox", "-o", "linked.glb"] }, linked);
+  await meshy.execute({ args: ["image-to-3d", "create", "--image-url", "meshy_input/fox.png", "--wait", "-o", "."] }, linked);
+  assert.equal(runs.length, 2);
 });
 
 test("tools: a create run again with its journaled --operation-id keeps its -o, which a new one may not take", async () => {
