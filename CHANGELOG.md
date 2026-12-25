@@ -1,5 +1,17 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- Deleting a Meshy task asks for your approval first. `tasks delete` and a Creative Lab `delete` ran
+  at once, since only commands that may spend credits asked, and the approval of an `api DELETE`
+  spoke of credits. The approval now names the task, by its ID and the name it has here, and says
+  that a delete cannot be undone and that a finished task is not refunded; for Creative Lab, whose
+  `delete` cancels, that a task that has started is not. As with paid commands, a chat you set to
+  Full access does not ask, and a session that never asks for any other reason (a sub-agent, an
+  unattended run) deletes nothing.
+
 ## [0.7.4] - 2026-12-24
 
 ### Added

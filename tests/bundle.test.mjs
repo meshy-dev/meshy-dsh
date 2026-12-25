@@ -73,9 +73,10 @@ test("dsh package: npm pack ships the patch, display resources, studio HDR and e
   }
 });
 
-test("dsh package: package.json version matches the top CHANGELOG.md heading", async () => {
+test("dsh package: package.json version matches the top version heading of CHANGELOG.md", async () => {
   const changelog = await readFile(new URL("CHANGELOG.md", root), "utf8");
-  const match = changelog.match(/^## \[([^\]]+)\]/m);
+  // An [Unreleased] section may wait above it: bumping the version still needs its own heading.
+  const match = changelog.match(/^## \[(?!Unreleased\])([^\]]+)\]/m);
   assert.ok(match, "CHANGELOG.md must have a top version heading like ## [0.4.0]");
   assert.equal(match[1], pkg.version, `CHANGELOG.md top heading (${match[1]}) must match package.json (${pkg.version})`);
 });

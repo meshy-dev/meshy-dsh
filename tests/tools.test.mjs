@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { createCatalog } from "../lib/catalog.js";
 import { createEventBus } from "../lib/events.js";
 import { hostCommand, nativeBinary } from "../lib/index.js";
-import { readAssetIndex, sessionStateDir } from "../lib/tasks.js";
+import { readAssetIndex, recordAsset, sessionStateDir } from "../lib/tasks.js";
 import { collectFiles, collectTasks, createTools, displayOf, inputImageOf, prepareArgs } from "../lib/tools.js";
 import { withSchema } from "./fixtures/schema.mjs";
 
@@ -307,6 +307,60 @@ test("tools: without an estimate the dialog says the price is unknown and the ac
   await meshy.execute({ args: ["make", "a red fox"] }, exec());
   assert.match(approvals[0].displayReason.zh, /价格未知，以实际扣费为准。/);
   assert.match(approvals[0].displayReason.en, /Price unknown; the actual charge applies\./);
+});
+
+test("tools: a delete asks first by every route, naming the task and saying it cannot be undone, not its credits", async () => {
+  const id = "0193aaaa-bbbb-7ccc-8ddd-eeeeffff00de";
+  await recordAsset(ws, id, { resource: "image-to-3d", kind: "model", title: "oak chest" });
+  const deletes = {
+    en: `This permanently deletes the Meshy task ${id} ("oak chest"). It cannot be undone, and a finished task is not refunded.`,
+    zh: `这会永久删除 Meshy 任务 ${id}（“oak chest”），无法恢复；已完成的任务不退积分。`,
+  };
+  const cancels = {
+    en: `This cancels the Creative Lab task ${id} ("oak chest"). It cannot be undone, and a task that has started is not refunded.`,
+    zh: `这会取消 Creative Lab 任务 ${id}（“oak chest”），无法撤销；已经开始的任务不退积分。`,
+  };
+  for (const [args, said] of [
+    [["tasks", "delete", id], deletes],
+    [["creative-lab", "figure", "build", "delete", "--profile", "other", id], cancels],
+    [["api", "DELETE", `/v2/tasks/${id}?x=1`], deletes],
+  ]) {
+    const { meshy, approvals, runs, exec, planReads } = harness({ plan: PLANS.free });
+    const value = await meshy.execute({ args, estimated_credits: 30 }, exec());
+    assert.equal(approvals.length, 1);
+    assert.equal(approvals[0].displayReason.en, `Run ${displayOf(args)}. ${said.en}`);
+    assert.equal(approvals[0].displayReason.zh, `运行 ${displayOf(args)}。${said.zh}`);
+    assert.deepEqual(runs.map((r) => r.argv), [args]);
+    assert.equal(value.paid, undefined);
+    assert.equal(planReads.length, 0);
+    const declined = harness({ approvalOutcome: "rejected" });
+    await assert.rejects(declined.meshy.execute({ args }, declined.exec()), /The user declined; meshy .* did not run \(nothing was deleted\)\./);
+    assert.equal(declined.runs.length, 0);
+  }
+  // A task without a name here goes by its id; a command that names none says so.
+  const { meshy, approvals, exec } = harness();
+  await meshy.execute({ args: ["tasks", "delete", TASK.replace(/^0190/, "0199")] }, exec());
+  assert.match(approvals[0].displayReason.en, /deletes the Meshy task 0199aaaa-bbbb-cccc-dddd-eeeeeeeeeeee\. It cannot/);
+  await meshy.execute({ args: ["api", "DELETE", "/v2/x"] }, exec());
+  assert.match(approvals[1].displayReason.en, /deletes the Meshy task it names\. It cannot/);
+  assert.match(approvals[1].displayReason.zh, /永久删除 Meshy 任务（见上面的命令），无法恢复/);
+  // An option may hide the verb: it still asks, and never takes another word for the task.
+  await meshy.execute({ args: ["creative-lab", "keychain", "build", "--unknown", "delete", TASK] }, exec());
+  assert.match(approvals[2].displayReason.en, /cancels the Creative Lab task it names\. It cannot/);
+});
+
+test("tools: Full access deletes without asking and counts no credits; a session that never asks deletes nothing", async () => {
+  const h = fullAccessHarness();
+  for (const args of [["api", "DELETE", `/v2/tasks/${TASK}`], ["tasks", "delete", TASK], ["tasks", "delete", TASK]]) {
+    const value = await h.meshy.execute({ args }, h.exec());
+    assert.equal(value.fullAccess, undefined);
+  }
+  assert.equal(h.approvals.length, 0);
+  assert.equal(h.runs.length, 3);
+  assert.deepEqual(await spend(h, [99]), [null]);
+  const child = harness({ preset: { name: "custom", spec: null }, policy: "never", approvalOutcome: "rejected" });
+  await assert.rejects(child.meshy.execute({ args: ["tasks", "delete", TASK] }, child.exec()), /never asks for approval \(a sub-agent or an unattended run\), so it deletes no task\..*nothing was deleted/);
+  assert.equal(child.runs.length, 0);
 });
 
 test("tools: make --dry-run, help, a GET api call and other verbs run without asking", async () => {

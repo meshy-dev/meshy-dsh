@@ -104,7 +104,6 @@ test("catalog: what needs approval follows the CLI's contract", () => {
   assert.deepEqual(c(["tasks", "wait", "0190abcdef1234"]), { paid: false, long: true, resource: null, verb: "wait" });
   assert.deepEqual(c(["tasks", "stream", "0190abcdef1234"]), { paid: false, long: true, resource: null, verb: "stream" });
   assert.deepEqual(c(["tasks", "get", "0190abcdef1234"]), { paid: false, long: false, resource: null, verb: "get" });
-  assert.equal(c(["tasks", "delete", "0190abcdef1234"]).paid, false);
   assert.equal(c(["balance", "get"]).paid, false);
   assert.equal(c(["download", "0190abcdef1234"]).paid, false);
   // A create the listing does not know asks (fail closed), and so does a POST it lists without billing.
@@ -115,6 +114,25 @@ test("catalog: what needs approval follows the CLI's contract", () => {
   assert.equal(c(["api", "get", "/v2/balance"]).paid, false);
   assert.equal(c(["api", "POST", "/v2/text-to-3d"]).paid, true);
   assert.equal(c(["api", "--data", "{}", "GET", "/x"]).paid, true);
+});
+
+test("catalog: every delete needs approval, typed, Creative Lab or through api, and spends nothing", () => {
+  const items = parseSchema(SCHEMA);
+  const c = (argv) => classify(argv, items);
+  const id = "0190abcdef1234";
+  assert.deepEqual(c(["tasks", "delete", id]), { paid: false, deletes: true, long: false, resource: null, verb: "delete" });
+  assert.deepEqual(c(["creative-lab", "figure", "build", "delete", id]), { paid: false, deletes: true, long: false, resource: "creative-lab.figure.build", verb: "delete" });
+  assert.deepEqual(c(["api", "DELETE", `/v2/tasks/${id}`]), { paid: false, deletes: true, long: false, resource: null, verb: null });
+  // However it is written: an option before the verb or the method, a lowercase method, no listing.
+  for (const argv of [["tasks", "--profile", "work", "delete", id], ["tasks", "--debug", "delete", id], ["creative-lab", "--profile", "get", "figure", "build", "delete", id], ["creative-lab", "--profile", "create", "figure", "build", "delete", id], ["api", "delete", `/v2/tasks/${id}`], ["api", "--profile", "work", "DELETE", `/v2/tasks/${id}`], ["tasks", "delete", id, "--dry-run=false"], ["tasks", "delete", "--", id, "--dry-run"]]) {
+    assert.equal(c(argv).deletes, true, argv.join(" "));
+  }
+  assert.equal(classify(["tasks", "delete", id], null).deletes, true);
+  assert.equal(classify(["new-thing", "delete", id], [{ name: "new-thing.delete", tokens: ["new-thing", "delete"], method: "DELETE", billing: null }]).deletes, true);
+  // A dry run, help and the listing delete nothing; the word elsewhere is no delete.
+  for (const argv of [["tasks", "delete", id, "--dry-run"], ["tasks", "delete", "--help"], ["schema", "tasks", "delete"], ["creative-lab", "figure", "build", "delete", id, "--dry-run"], ["download", id, "-o", "delete"], ["make", "delete"], ["api", "POST", "/v2/text-to-3d", "--data", "DELETE"], ["creative-lab", "--profile", "delete", "figure", "build", "create", "--input-task-id", id]]) {
+    assert.equal(c(argv).deletes, undefined, argv.join(" "));
+  }
 });
 
 test("catalog: only help or a dry run the CLI surely takes as such is free; --wait as the CLI parses it", () => {
