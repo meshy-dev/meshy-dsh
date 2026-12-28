@@ -1264,6 +1264,66 @@ test("tools: a download refused for the sign-in asks for meshy_sign_in; any othe
   const other = await meshy.execute({ args: ["download", TASK, "-o", "out"] }, exec());
   assert.deepEqual(other.envelope.error, failure);
   assert.equal(planReads.length, 2);
+
+  // Newer CLI classifies OAuth 403 scope_not_granted with recovery.action "login": still asks to sign in again.
+  failure = { code: "auth", http_status: 403, message: "POST /v2/tasks/.../download returned 403: Missing scope", details: { code: "scope_not_granted", required_scopes: ["asset:file:download"] }, recovery: { action: "login" } };
+  const oauthScope = await meshy.execute({ args: ["download", TASK, "-o", "out"] }, exec());
+  assert.equal(oauthScope.ok, false);
+  assert.match(oauthScope.envelope.error.message, signInAgain);
+
+  // Non-relogin 403 auth errors (IP allowlist, team denial, restricted API key) keep the CLI's own error and hint.
+  for (const err of [
+    { code: "auth", http_status: 403, message: "IP not authorized", hint: "Add this IP to the allowlist.", details: { code: "ip_not_authorized" } },
+    { code: "auth", http_status: 403, message: "Team access denied", hint: "Check the team.", details: { code: "team_access_denied" } },
+    { code: "auth", http_status: 403, message: "API key lacks asset:file:download", hint: "Edit access on API Keys page.", details: { code: "scope_not_granted" } },
+  ]) {
+    failure = err;
+    const kept = await meshy.execute({ args: ["download", TASK, "-o", "out"] }, exec());
+    assert.equal(kept.ok, false);
+    assert.deepEqual(kept.envelope.error, err);
+  }
+});
+
+test("tools: JSON progress lines on stderr during a waiting background job append to job output without breaking the stdout envelope", async () => {
+  const appended = [];
+  let finished;
+  const jobs = {
+    async start(spec) {
+      const hooks = spec.run({
+        id: "job-stderr-1",
+        append: (chunk) => appended.push(chunk),
+        updateProgress: () => {},
+      });
+      finished = hooks.done;
+      return "job-stderr-1";
+    },
+  };
+  const { meshy, exec } = harness({
+    jobs,
+    outcome: async (_argv, opts) => {
+      opts.onStderrLine?.('{"event":"accepted","task_id":"0190aaaa-bbbb-cccc-dddd-eeeeeeeeeeee"}');
+      opts.onStderrLine?.('{"event":"status","task_id":"0190aaaa-bbbb-cccc-dddd-eeeeeeeeeeee","status":"PENDING"}');
+      opts.onStderrLine?.('{"event":"status","task_id":"0190aaaa-bbbb-cccc-dddd-eeeeeeeeeeee","status":"SUCCEEDED"}');
+      return {
+        ok: true,
+        command: "tasks.wait",
+        result: { task_id: TASK, task: taskView("SUCCEEDED", 100) },
+      };
+    },
+  });
+  const started = await meshy.execute({ args: ["tasks", "wait", TASK] }, exec());
+  assert.equal(started.status, "started");
+  assert.equal(started.jobId, "job-stderr-1");
+  const done = await finished;
+  assert.equal(done.status, "completed");
+  const env = JSON.parse(done.result);
+  assert.equal(env.ok, true);
+  assert.equal(env.result.task.status, "SUCCEEDED");
+  assert.deepEqual(appended, [
+    '{"event":"accepted","task_id":"0190aaaa-bbbb-cccc-dddd-eeeeeeeeeeee"}\n',
+    '{"event":"status","task_id":"0190aaaa-bbbb-cccc-dddd-eeeeeeeeeeee","status":"PENDING"}\n',
+    '{"event":"status","task_id":"0190aaaa-bbbb-cccc-dddd-eeeeeeeeeeee","status":"SUCCEEDED"}\n',
+  ]);
 });
 
 test("tools: a plan userinfo cannot say (a refused credential, a 404, no claim) is kept as unknown; a failed read (429, 5xx, the network) or a profile with no credential is read again", async () => {

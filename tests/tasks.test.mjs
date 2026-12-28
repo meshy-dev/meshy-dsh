@@ -540,8 +540,13 @@ test("tasks: createLibraryReader reads one page of tasks, keeps the library's ro
   for (const out of [
     { ok: false, error: { code: "server", message: "GET /v2/tasks returned 503" } },
     { ok: true, result: {} },
-    // A sign-in without this route's permission is a failed read, not a signed-out account.
+    // A sign-in without this route's permission is a failed read, not a signed-out account
+    // (both CLI 1.2.0's `server` and newer CLI's `auth` classification for 403).
     { ok: false, error: { code: "server", message: "GET /v2/tasks returned 403: the credential lacks task:task:read (scope_not_granted)", http_status: 403 } },
+    { ok: false, error: { code: "auth", message: "GET /v2/tasks returned 403: Missing required scope", http_status: 403, details: { code: "scope_not_granted", required_scopes: ["task:task:read"] } } },
+    { ok: false, error: { code: "auth", message: "GET /v2/tasks returned 403: IP not authorized", http_status: 403, details: { code: "ip_not_authorized" } } },
+    { ok: false, error: { code: "auth", message: "GET /v2/tasks returned 403: Team access denied", http_status: 403, details: { code: "team_access_denied" } } },
+    { ok: false, error: { code: "validation", message: "GET /v2/tasks returned 403: forbidden input", http_status: 403 } },
   ]) {
     failing = out;
     await assert.rejects(() => reader.list({ limit: 5 }), (err) => err.statusCode === 502);
@@ -972,4 +977,40 @@ test("tasks: a motion clip from text or video to motion is a 3D asset with its f
   assert.deepEqual(items.map((i) => i.motion), [{ format: "glb", durationMs: 12300 }, { format: "fbx", durationMs: 3000 }, { format: "bvh", durationMs: 4500 }]);
   assert.deepEqual(items[0].variants, ["motion"]);
   assert.equal(items[1].prompt, "a person waves");
+});
+
+test("tasks: 403 classified as auth is not treated as signed out and caches task read failures", async () => {
+  const { isAuthError, isReloginDownloadAuth } = await import("../lib/tasks.js");
+  // Missing credential and 401 remain auth errors; 403 auth errors do not.
+  assert.equal(isAuthError({ ok: false, error: { code: "auth", message: "No credentials found." } }), true);
+  assert.equal(isAuthError({ ok: false, error: { code: "auth", http_status: 401, message: "Unauthorized" } }), true);
+  assert.equal(isAuthError({ ok: false, error: { code: "server", http_status: 403, message: "Forbidden" } }), false);
+  assert.equal(isAuthError({ ok: false, error: { code: "auth", http_status: 403, message: "Missing scope", details: { code: "scope_not_granted" } } }), false);
+  assert.equal(isAuthError({ ok: false, error: { code: "auth", http_status: 403, message: "IP not authorized", details: { code: "ip_not_authorized" } } }), false);
+
+  // Download re-login guidance applies to legacy no-status auth, 401, and OAuth 403 with login recovery;
+  // other 403 auth refusals keep the CLI's own message.
+  assert.equal(isReloginDownloadAuth({ ok: false, error: { code: "auth", message: "Missing download scope" } }), true);
+  assert.equal(isReloginDownloadAuth({ ok: false, error: { code: "auth", http_status: 401, message: "Expired" } }), true);
+  assert.equal(isReloginDownloadAuth({ ok: false, error: { code: "auth", http_status: 403, recovery: { action: "login" }, details: { code: "scope_not_granted" } } }), true);
+  assert.equal(isReloginDownloadAuth({ ok: false, error: { code: "auth", http_status: 403, details: { code: "ip_not_authorized" } } }), false);
+  assert.equal(isReloginDownloadAuth({ ok: false, error: { code: "auth", http_status: 403, details: { code: "team_access_denied" } } }), false);
+  assert.equal(isReloginDownloadAuth({ ok: false, error: { code: "auth", http_status: 403, details: { code: "scope_not_granted" } } }), false);
+
+  // A 403 auth read failure is cached for the live TTL instead of re-invoking the CLI on every poll.
+  let calls = 0;
+  let clock = 1_800_000_000_000;
+  const states = createTaskStates({
+    catalog: createCatalog({ cli: async () => SCHEMA }),
+    now: () => clock,
+    cli: async () => {
+      calls++;
+      return { ok: false, error: { code: "auth", http_status: 403, message: "Creative Lab takes an API key", details: { code: "scope_not_granted" } } };
+    },
+  });
+  const first = await states.get("creative-lab.figure.build", "0190clab403001");
+  const second = await states.get("creative-lab.figure.build", "0190clab403001");
+  assert.match(first.failed, /API key/);
+  assert.equal(second.failed, first.failed);
+  assert.equal(calls, 1, "403 auth failure is cached instead of polling on every read");
 });

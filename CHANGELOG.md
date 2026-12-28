@@ -20,6 +20,10 @@
   still picks up the task it recorded.
 - In a workspace opened through a symbolic link, a relative `-o` saves even when dsh was started from
   that link; the CLI took the link for the directory it ran in and refused to write through it.
+- A 403 that Meshy CLI classifies as `auth` (such as a missing permission, IP allowlist or team
+  denial) is no longer treated as a signed-out session or retried as an expired token; non-relogin
+  403 download refusals keep the CLI's own message instead of asking to sign in again, and a 403
+  moderation refusal stops preview download retries immediately.
 - The README says how long Meshy keeps files for every plan, not 3 days for all.
 
 ### Changed
