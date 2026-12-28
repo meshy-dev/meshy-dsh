@@ -372,6 +372,10 @@ test("tools: a create that could not save its files is refused before it asks or
     for (const [args, said] of [
       [[...create, "-o", "fresh"], /^-o needs --wait: the files exist only once the task SUCCEEDED\. meshy image-to-3d create .* did not run \(0 credits spent\)\.$/],
       [[...create, "--wait=false", "--output=fresh"], /^-o needs --wait: /],
+      [[...create, "--enable-pbr", "--wait=false", "-o", "fresh"], /^-o needs --wait: /],
+      [[...create, "--wait", "--wait=false", "-o", "fresh"], /^-o needs --wait: /],
+      [["text-to-3d", "create", "--prompt", "--wait", "-o", "fresh"], /^-o needs --wait: /],
+      [[...create, "-o", "fresh", "--", "--wait"], /^-o needs --wait: /],
       [["creative-lab", "figure", "build", "create", "--input-task-id", TASK, "-ofresh"], /^-o needs --wait: /],
       [[...create, "--wait", "-o", "taken"], /^-o taken: .*meta\.json already exists, and a new task's files replace nothing; choose another path \(nothing was submitted\)\. meshy .* did not run \(0 credits spent\)\.$/],
       [[...create, "--enable-pbr", "--wait", "-o", "../fresh"], /^-o .* is outside /],
@@ -384,7 +388,9 @@ test("tools: a create that could not save its files is refused before it asks or
     assert.equal(approvals.length, 0);
     assert.equal(runs.length, 0);
     await meshy.execute({ args: [...create, "--wait", "-o", "fresh"] }, exec());
-    assert.equal(runs.length, 1);
+    await meshy.execute({ args: [...create, "--enable-pbr", "--wait", "-o", "fresh"] }, exec());
+    await meshy.execute({ args: [...create, "--wait=false", "--wait=true", "-o", "fresh"] }, exec());
+    assert.equal(runs.length, 3);
   }
 });
 
@@ -415,9 +421,24 @@ test("tools: a create run again with its journaled --operation-id keeps its -o, 
   for (const id of [["--operation-id", "fox-1"], ["--operation-id=fox-1"]]) await meshy.execute({ args: args(id) }, resumed);
   assert.equal(approvals.length, 2);
   for (const id of [["--operation-id", "fox-2"], []]) await assert.rejects(meshy.execute({ args: args(id) }, resumed), /already exists/);
+  // Last --operation-id wins (matching CLI pflag), -- ends option parsing, and a value of another flag is never an option.
+  await meshy.execute({ args: args(["--operation-id", "fox-2", "--operation-id", "fox-1"]) }, resumed);
+  await meshy.execute({ args: args(["--operation-id=fox-2", "--operation-id=fox-1"]) }, resumed);
+  assert.equal(approvals.length, 4);
+  for (const bad of [
+    args(["--operation-id", "fox-1", "--operation-id", "fox-2"]),
+    args(["--operation-id=fox-1", "--operation-id=fox-2"]),
+    args(["--operation-id", "fox-1", "--operation-id="]),
+    ["image-to-3d", "create", "--image-url", "meshy_input/fox.png", "--wait", "-o", "resumed", "--", "--operation-id", "fox-1"],
+    ["make", "-o", "resumed", "--", "--operation-id=fox-1"],
+    ["text-to-3d", "create", "--prompt", "--operation-id=fox-1", "--wait", "-o", "resumed"],
+    ["text-to-3d", "create", "--prompt", "--operation-id", "--wait", "-o", "resumed"],
+  ]) {
+    await assert.rejects(meshy.execute({ args: bad }, resumed), /already exists/);
+  }
   // Another chat has its own journal.
   await assert.rejects(meshy.execute({ args: args(["--operation-id", "fox-1"]) }, exec()), /already exists/);
-  assert.equal(approvals.length, 2);
+  assert.equal(approvals.length, 4);
 });
 
 test("tools: on the Free plan the approval says, before anything is spent, that the model cannot be used here", async () => {
