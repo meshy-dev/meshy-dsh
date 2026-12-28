@@ -1209,6 +1209,49 @@ test("tools: defer automatic saves until the completed task has downloadable fil
   }
 });
 
+test("tools: paid create preserves -o-prefixed prompts through approval, CLI execution, and deferred download", async () => {
+  mkdirSync(join(ws, "taken"), { recursive: true });
+  writeFileSync(join(ws, "taken", "meta.json"), "{}");
+  const createdId = "0190bbbb-cccc-dddd-eeee-ffffffffffff";
+  const { meshy, runs, approvals, exec } = harness({
+    outcome: (argv) => argv[0] === "download"
+      ? { ok: true, command: "download", result: { task_id: createdId, downloads: { state: "completed", files: [{ path: "fresh/model.glb" }] } } }
+      : { ok: true, command: "text-to-3d.create", result: { task: taskView("SUCCEEDED", 100, { id: createdId, output: { model_urls: { glb: "https://assets.meshy.ai/model.glb" } } }) } },
+  });
+
+  // Illegal output paths are blocked before approval or spending, even with a -o-prefixed prompt.
+  for (const [badArgs, said] of [
+    [["text-to-3d", "create", "--prompt", "-ocean wave", "--wait", "-o", "taken"], /already exists/],
+    [["text-to-3d", "create", "--prompt", "-ocean wave", "--wait", "-o", "../fresh"], /is outside/],
+    [["text-to-3d", "create", "--prompt", "-ocean wave", "-o", "fresh"], /^-o needs --wait: /],
+  ]) {
+    const err = await rejection(meshy.execute({ args: badArgs }, exec()));
+    assert.match(err?.message, said);
+  }
+  assert.equal(approvals.length, 0);
+  assert.equal(runs.length, 0);
+
+  // Valid create: approved once, prompt & --wait reach CLI intact (create runs once), then deferred download saves to fresh.
+  const res = await meshy.execute({ args: ["text-to-3d", "create", "--prompt", "-ocean wave", "--wait", "-o", "fresh"] }, exec());
+  assert.equal(res.ok, true);
+  assert.equal(res.envelope.result.downloads.state, "completed");
+  assert.equal(approvals.length, 1);
+  assert.deepEqual(runs.map((r) => r.argv), [
+    ["text-to-3d", "create", "--prompt", "-ocean wave", "--wait"],
+    ["download", createdId, "-o", "fresh"],
+  ]);
+
+  // Attached -ofresh and -- delimiter preserve both the -o prompt value and trailing tokens.
+  runs.length = 0;
+  const attached = await meshy.execute({ args: ["text-to-3d", "create", "--prompt", "-o", "--wait", "-ofresh", "--", "-o", "literal"] }, exec());
+  assert.equal(attached.ok, true);
+  assert.equal(approvals.length, 2);
+  assert.deepEqual(runs.map((r) => r.argv), [
+    ["text-to-3d", "create", "--prompt", "-o", "--wait", "--", "-o", "literal"],
+    ["download", createdId, "-o", "fresh"],
+  ]);
+});
+
 test("tools: a plan whose downloads go uncounted downloads a task without file links, directly and after -o", async () => {
   // Pro, and a plan the messages do not know by name: only Free and Starter count downloads.
   for (const plan of [PLANS.pro, PLANS.max]) {
