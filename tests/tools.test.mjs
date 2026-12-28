@@ -390,7 +390,25 @@ test("tools: a create that could not save its files is refused before it asks or
     await meshy.execute({ args: [...create, "--wait", "-o", "fresh"] }, exec());
     await meshy.execute({ args: [...create, "--enable-pbr", "--wait", "-o", "fresh"] }, exec());
     await meshy.execute({ args: [...create, "--wait=false", "--wait=true", "-o", "fresh"] }, exec());
-    assert.equal(runs.length, 3);
+    // A Creative Lab value starting with -o is consumed by its option, not mistaken for -o.
+    const labArgs = ["creative-lab", "figure", "build", "create", "--input-task-id", TASK, "--name", "-ocean", "--wait", "-o", "fresh"];
+    await meshy.execute({ args: labArgs }, exec());
+    assert.deepEqual(runs.at(-1).argv, labArgs);
+    const labShort = ["creative-lab", "figure", "build", "create", "--input-task-id", TASK, "--name", "-o", "--wait", "-ofresh"];
+    await meshy.execute({ args: labShort }, exec());
+    assert.deepEqual(runs.at(-1).argv, labShort);
+    const labNoOut = ["creative-lab", "figure", "build", "create", "--input-task-id", TASK, "--name", "-ocean"];
+    await meshy.execute({ args: labNoOut }, exec());
+    assert.deepEqual(runs.at(-1).argv, labNoOut);
+    await assert.rejects(
+      meshy.execute({ args: ["creative-lab", "figure", "build", "create", "--input-task-id", TASK, "--name", "-ocean", "-o", "fresh"] }, exec()),
+      { message: /^-o needs --wait: / },
+    );
+    await assert.rejects(
+      meshy.execute({ args: ["creative-lab", "figure", "build", "create", "--input-task-id", TASK, "--name", "-ocean", "--wait", "-o", "taken"] }, exec()),
+      { message: /already exists/ },
+    );
+    assert.equal(runs.length, 6);
   }
 });
 
