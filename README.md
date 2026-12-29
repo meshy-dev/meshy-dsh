@@ -49,7 +49,7 @@ shell, and the plugin does not pass it on either.
   else, so the CLI's `install` and `skills install` do not run there. A command that spends credits
   (`make`, an API `create`, an `api` call other than GET or DELETE) first asks for your approval,
   showing the agent's estimate and where it comes from (`make --dry-run` or the published price
-  list) next to your balance, or "price unknown" when there is none; declining costs nothing. On the
+  list) next to your balance, or "cost unknown" when there is none; declining costs nothing. On the
   Free plan, the approval of a command that makes a model also says that models cannot be previewed
   or downloaded here. A command that deletes a task (`tasks delete`, a Creative Lab `delete`,
   `api DELETE`) asks too, naming the task and saying that it cannot be undone. A create told to save its
