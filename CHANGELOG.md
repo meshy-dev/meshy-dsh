@@ -1,5 +1,38 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- Deleting a Meshy task asks for your approval first. `tasks delete` and a Creative Lab `delete` ran
+  at once, since only commands that may spend credits asked, and the approval of an `api DELETE`
+  spoke of credits. The approval now names the task, by its ID and the name it has here, and says
+  that a delete cannot be undone and that a finished task is not refunded; for Creative Lab, whose
+  `delete` cancels, that a task that has started is not. As with paid commands, a chat you set to
+  Full access does not ask, and a session that never asks for any other reason (a sub-agent, an
+  unattended run) deletes nothing.
+- A paid create that could not save its files is refused before it asks or spends. With `-o` but no
+  `--wait` it was charged and nothing was saved, without a word; the agent now gets the Meshy CLI's
+  own message (`-o needs --wait: …`). With `--wait`, and for `make`, the `-o` path is checked first,
+  as the CLI does: inside the workspace, not through a symbolic link, not where the file or its
+  `meta.json` already exists, and for `make` in a directory that takes a new file. Before, such a
+  path failed only once the task was paid for. Running a create again with its `--operation-id`
+  still picks up the task it recorded.
+- In a workspace opened through a symbolic link, a relative `-o` saves even when dsh was started from
+  that link; the CLI took the link for the directory it ran in and refused to write through it.
+- A 403 that Meshy CLI classifies as `auth` (such as a missing permission, IP allowlist or team
+  denial) is no longer treated as a signed-out session or retried as an expired token; non-relogin
+  403 download refusals keep the CLI's own message instead of asking to sign in again, and a 403
+  moderation refusal stops preview download retries immediately.
+- The README says how long Meshy keeps files for every plan, not 3 days for all.
+
+### Changed
+
+- On the Free plan, the approval of a command that makes a model says, before anything is spent, that
+  models cannot be previewed or downloaded here. For a new model (`make`, Text to 3D, Image to 3D) it
+  adds that the model can be previewed for free on the Meshy website, or here after an upgrade. What
+  each plan can do has not changed.
+
 ## [0.7.4] - 2026-12-24
 
 ### Added

@@ -46,23 +46,28 @@ shell, and the plugin does not pass it on either.
 
 - **`meshy`** runs the bundled Meshy CLI, signed in as you, with the arguments the agent passes —
   the commands the skills document, unchanged. It runs in the chat's workspace and writes nowhere
-  else, so the CLI's `install` and `skills install` do not run there. A command that spends credits (`make`, an API `create`, a non-GET `api` call) first asks
-  for your approval, showing the agent's estimate and where it comes from (`make --dry-run` or the
-  published price list) next to your balance, or "price unknown" when there is none; declining
-  costs nothing. In a chat you set to **Full access** it runs without asking, and its card says
-  "Full access, not asked"; each time the chat's credits add up to another 100 or so, that
-  command's card says so once, without stopping it. The total counts what Meshy actually charged
-  (a refund lowers it); a command Meshy has not reported a charge for yet counts at its estimate,
-  or 50 without one. A charge that arrives after a card showed is noted on the next paid command's
-  card. A
-  session that never asks for any other reason (a sub-agent, an
-  unattended run) spends nothing. A `create` returns as soon as Meshy accepts the task; `make` and following a task
-  (`tasks wait`, `tasks stream`, a create that waits) run as dsh background jobs: several can run
-  at once, you keep chatting, and the agent hears when each ends. The agent follows a task with
-  `tasks stream`, so its card shows progress. If a wait gives up, the task keeps running on Meshy
-  and the agent follows it again (a Creative Lab stage with its own wait), with the first
-  command's account and save options, without starting a new one. Creative Lab takes an API key,
-  so with a browser sign-in it runs only under a key profile you already stored and name.
+  else, so the CLI's `install` and `skills install` do not run there. A command that spends credits
+  (`make`, an API `create`, an `api` call other than GET or DELETE) first asks for your approval,
+  showing the agent's estimate and where it comes from (`make --dry-run` or the published price
+  list) next to your balance, or "price unknown" when there is none; declining costs nothing. On the
+  Free plan, the approval of a command that makes a model also says that models cannot be previewed
+  or downloaded here. A command that deletes a task (`tasks delete`, a Creative Lab `delete`,
+  `api DELETE`) asks too, naming the task and saying that it cannot be undone. A create told to save its
+  files (`-o`) without waiting for them, or to a path outside the workspace or already taken, is
+  refused before it asks or spends anything. In a chat you set to **Full access** these run without
+  asking, and a paid command's card says "Full access, not asked"; each time the chat's credits add
+  up to another 100 or so, that card says so once, without stopping it. The total counts what Meshy
+  actually charged (a refund lowers it); a command Meshy has not reported a charge for yet counts at
+  its estimate, or 50 without one. A charge that arrives after a card showed is noted on the next
+  paid command's card. A session that never asks for any other reason (a sub-agent, an unattended
+  run) spends nothing and deletes no task. A `create` returns as soon as Meshy accepts the task;
+  `make` and following a task (`tasks wait`, `tasks stream`, a create that waits) run as dsh
+  background jobs: several can run at once, you keep chatting, and the agent hears when each ends.
+  The agent follows a task with `tasks stream`, so its card shows progress. If a wait gives up, the
+  task keeps running on Meshy and the agent follows it again (a Creative Lab stage with its own
+  wait), with the first command's account and save options, without starting a new one. Creative Lab
+  takes an API key, so with a browser sign-in it runs only under a key profile you already stored
+  and name.
 - **`meshy_sign_in`** signs you in from the chat.
 - **`meshy_preview_model`** opens a model or image in the Studio.
 
@@ -129,12 +134,14 @@ It shows the chat's results and hands every change to the agent:
 
 The **Meshy** entry in the left sidebar opens the Meshy page with your account summary, your
 **recent generations** and starter requests (pick one to open a new session prefilled and ready to
-edit). Recent generations lists the models and images on your Meshy account that are still
-available — Meshy keeps generated files for 3 days — so you can preview them or continue with one
-in a new session. Motions made from words or a video are listed with the models, under
-**Animation**, with their type and length; one opens in the viewer when it can be played there
-(a clip from a video), and either way it can go to a new session to be put on a rigged character.
-Files the agent saved stay in their session's workspace.
+edit). Recent generations lists the recent models and images on your Meshy account, so you can
+preview them or continue with one in a new session; it can leave out older ones that Meshy still
+keeps. Meshy keeps them for 3 days, or 14 days on a Studio team, and longer on Enterprise or when
+they also appear in the Meshy web app
+([asset retention](https://docs.meshy.ai/en/api/v2/asset-retention)). Motions made from words or a video are
+listed with the models, under **Animation**, with their type and length; one opens in the viewer
+when it can be played there (a clip from a video), and either way it can go to a new session to be
+put on a rigged character. Files the agent saved stay in their session's workspace.
 
 ![The Meshy page in DeepSeek Harness: account, credits and example requests](assets/screenshots/meshy-page.png)
 

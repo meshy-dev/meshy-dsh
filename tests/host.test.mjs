@@ -1307,9 +1307,24 @@ test("host: a download refused for the plan reads the plan again and is not trie
   assert.deepEqual(await open(stale), refused);
   assert.equal(stale.count("download"), 2);
 
-  // The sign-in may not download files: sign in again.
+  // The sign-in may not download files: sign in again (legacy no-status auth and OAuth 403 login recovery).
   const auth = planHost("refused-auth", { plan: { sub: "user-9", plan: "pro" }, download: () => ({ ok: false, error: { code: "auth", message: "The login the task was read with may not download files; sign in again." } }) });
   assert.deepEqual(await open(auth), [403, { code: "download_auth", taskId: auth.task }]);
+  const authScope = planHost("refused-auth-scope", { plan: { sub: "user-9", plan: "pro" }, download: () => ({ ok: false, error: { code: "auth", http_status: 403, message: "Missing asset:file:download", details: { code: "scope_not_granted" }, recovery: { action: "login" } } }) });
+  assert.deepEqual(await open(authScope), [403, { code: "download_auth", taskId: authScope.task }]);
+
+  // A 403 auth refusal that signing in again cannot fix (IP allowlist, restricted API key) stays the CLI's error.
+  const authIp = planHost("refused-auth-ip", { plan: { sub: "user-9", plan: "pro" }, download: () => ({ ok: false, error: { code: "auth", http_status: 403, message: "IP address not authorized", details: { code: "ip_not_authorized" } } }) });
+  const ipRes = await authIp.open(`resource=image-to-3d&task=${authIp.task}`);
+  assert.equal(ipRes.status, 502);
+  assert.equal((await ipRes.json()).error, "IP address not authorized");
+
+  // A 403 content-moderation refusal (validation) stops immediately without retrying .3mf on a print task.
+  const moderated = planHost("refused-moderated", { plan: { sub: "user-9", plan: "pro" }, download: () => ({ ok: false, error: { code: "validation", http_status: 403, message: "Content moderation withholds files", details: { code: "moderation_blocked" } } }) });
+  const modRes = await moderated.open(`resource=print-multi-color&task=${moderated.task}`);
+  assert.equal(modRes.status, 502);
+  assert.equal((await modRes.json()).error, "Content moderation withholds files");
+  assert.equal(moderated.count("download"), 1);
 
   // Anything else is a failure to try again.
   const network = planHost("refused-network", { plan: { sub: "user-9", plan: "pro" }, download: () => ({ ok: false, error: { code: "network", message: "the file host could not be reached" } }) });
@@ -1318,7 +1333,7 @@ test("host: a download refused for the plan reads the plan again and is not trie
   assert.equal((await res.json()).error, "the file host could not be reached");
   assert.equal(network.count("download"), 2);
 
-  for (const host of [lapsed, stale, auth, network]) assert.deepEqual(readdirSync(host.cache), [], "nothing is kept of a failed download");
+  for (const host of [lapsed, stale, auth, authScope, authIp, moderated, network]) assert.deepEqual(readdirSync(host.cache), [], "nothing is kept of a failed download");
 });
 
 test("host: returning from pricing reads the task and the plan anew; the access route answers the kept plan, and a fresh one when asked", async () => {
@@ -1930,4 +1945,42 @@ test("uploads: sniffVideo tells MP4, MOV and AVI by their bytes, and nothing els
   assert.equal(sniffVideo(Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(32, 7)])), null);
   assert.equal(sniffVideo(Buffer.from("not a video at all")), null);
   assert.equal(sniffVideo(Buffer.from([0, 0, 0, 0x20, 0x66, 0x74, 0x79, 0x70])), null);
+});
+
+test("host: run() keeps stdout envelope clean while forwarding stderr JSON progress lines", async () => {
+  const { run } = await import("../lib/index.js");
+  const stderrLines = [];
+  const script = [
+    'process.stderr.write(\'{"event":"accepted","task_id":"0190test0001"}\\n\');',
+    'process.stderr.write(\'{"event":"status","task_id":"0190test0001","status":"SUCCEEDED"}\\n\');',
+    'process.stdout.write(JSON.stringify({ schema_version: "meshy.cli/v2", ok: true, result: { task_id: "0190test0001" } }) + "\\n");',
+  ].join("");
+  const out = await run(process.execPath, ["-e", script], 15_000, process.env, undefined, {
+    onStderrLine: (line) => stderrLines.push(line),
+  });
+  assert.equal(out.code, 0);
+  assert.equal(out.timedOut, false);
+  assert.deepEqual(JSON.parse(out.stdout), { schema_version: "meshy.cli/v2", ok: true, result: { task_id: "0190test0001" } });
+  assert.deepEqual(stderrLines, [
+    '{"event":"accepted","task_id":"0190test0001"}',
+    '{"event":"status","task_id":"0190test0001","status":"SUCCEEDED"}',
+  ]);
+});
+
+test("host: readCli does not retry or refresh session on a 403 classified as auth", async () => {
+  await signedIn();
+  const beforeCalls = calls().length;
+  let listCalls = 0;
+  const runtime = createHostRuntime({ sessions: new Map() }, {
+    cliImpl: async (args) => {
+      if (args[0] === "tasks" && args[1] === "list") {
+        listCalls++;
+        return { ok: false, error: { code: "auth", http_status: 403, message: "Missing task:task:read", details: { code: "scope_not_granted" } } };
+      }
+      return { ok: true, result: {} };
+    },
+  });
+  await assert.rejects(() => runtime.library.list({ limit: 5, refresh: true }), (err) => err.statusCode === 502 && /Missing task:task:read/.test(err.message));
+  assert.equal(listCalls, 1, "403 auth is not retried as an expired token");
+  assert.equal(calls().length, beforeCalls, "403 auth does not trigger refreshSession");
 });

@@ -22,7 +22,7 @@ dsh plugin --profile web add github:meshy-dev/meshy-dsh
 
 ### 原生工具
 
-- **`meshy`**：以你的登录身份运行内置 Meshy CLI，参数就是 agent 传入的那些——skill 里写的命令，原样执行。它在当前对话的 workspace 里运行，也只写这个目录，所以 CLI 的 `install` 和 `skills install` 不在这里运行。会花积分的命令（`make`、API 的 `create`、非 GET 的 `api` 调用）会先请你确认：显示 agent 给出的预估及其来源（`make --dry-run` 或公开价格表）和你的余额，没有预估时显示"价格未知，以实际扣费为准"；拒绝不花任何积分。你把对话设成**完全权限**时不询问、直接运行，卡片上标"完全权限，未询问"；这个对话每累计约 100 积分，会在那条命令的卡片上提示一次，不打断运行。累计按 Meshy 实际扣的积分算（退款会减掉）；还不知道实际扣了多少的命令按预估算，没有预估的按 50 算。卡片显示之后才到的实际扣费，在下一条付费命令的卡片上提示。因为别的原因从不询问的会话（子 agent、无人值守的运行）不花积分。`create` 在 Meshy 受理任务后立即返回；`make` 和跟进任务的命令（`tasks wait`、`tasks stream`、带等待的 `create`）作为 dsh 后台任务运行：可以同时跑多个，你可以继续聊天，每个结束时 agent 都会收到通知。agent 用 `tasks stream` 跟进任务，卡片上会显示进度。等待超时后任务仍在 Meshy 上继续，agent 会接着跟进（Creative Lab 用它所属阶段自己的 wait），并带上原命令的账号和保存选项，不会重新提交。Creative Lab 需要 API key：浏览器登录时，只有你说出一个已经存好的 API key profile，才会用它来跑。
+- **`meshy`**：以你的登录身份运行内置 Meshy CLI，参数就是 agent 传入的那些——skill 里写的命令，原样执行。它在当前对话的 workspace 里运行，也只写这个目录，所以 CLI 的 `install` 和 `skills install` 不在这里运行。会花积分的命令（`make`、API 的 `create`、GET 和 DELETE 以外的 `api` 调用）会先请你确认：显示 agent 给出的预估及其来源（`make --dry-run` 或公开价格表）和你的余额，没有预估时显示"价格未知，以实际扣费为准"；拒绝不花任何积分。免费套餐下，生成模型的命令的确认框还会说明不能在这里预览和下载模型。会删除任务的命令（`tasks delete`、Creative Lab 的 `delete`、`api DELETE`）也会先请你确认，写明是哪个任务，并说明无法恢复。要求保存文件（`-o`）却不等待任务完成的 `create`，或者保存路径在 workspace 之外、已被占用时，会在询问和扣费之前直接拒绝。你把对话设成**完全权限**时不询问、直接运行，付费命令的卡片上标"完全权限，未询问"；这个对话每累计约 100 积分，会在那条命令的卡片上提示一次，不打断运行。累计按 Meshy 实际扣的积分算（退款会减掉）；还不知道实际扣了多少的命令按预估算，没有预估的按 50 算。卡片显示之后才到的实际扣费，在下一条付费命令的卡片上提示。因为别的原因从不询问的会话（子 agent、无人值守的运行）不花积分，也不删除任务。`create` 在 Meshy 受理任务后立即返回；`make` 和跟进任务的命令（`tasks wait`、`tasks stream`、带等待的 `create`）作为 dsh 后台任务运行：可以同时跑多个，你可以继续聊天，每个结束时 agent 都会收到通知。agent 用 `tasks stream` 跟进任务，卡片上会显示进度。等待超时后任务仍在 Meshy 上继续，agent 会接着跟进（Creative Lab 用它所属阶段自己的 wait），并带上原命令的账号和保存选项，不会重新提交。Creative Lab 需要 API key：浏览器登录时，只有你说出一个已经存好的 API key profile，才会用它来跑。
 - **`meshy_sign_in`**：在聊天里登录。
 - **`meshy_preview_model`**：在 Studio 中打开某个模型或图片。
 
@@ -52,7 +52,7 @@ dsh plugin --profile web add github:meshy-dev/meshy-dsh
 
 ### 左侧栏 —— Meshy 页面、最近生成与设置页
 
-左侧栏的 **Meshy** 入口打开 Meshy 页面，包含账号信息、**最近生成**以及示例需求（点一个即可新开会话并填好提示词）。最近生成列出你 Meshy 账号下仍可获取的模型和图片（Meshy 只保留 3 天内生成的文件），可以预览，或在新会话中继续使用。用文字或视频生成的动作和模型列在一起，归在**动画**筛选下，卡片上显示类型和时长；能在查看器里播放的（视频生成的动作）可以直接打开看，所有动作都能新开会话，套到绑好骨骼的角色上。Agent 已保存的文件留在对应会话的 workspace 里。
+左侧栏的 **Meshy** 入口打开 Meshy 页面，包含账号信息、**最近生成**以及示例需求（点一个即可新开会话并填好提示词）。最近生成列出你 Meshy 账号下近期的模型和图片，可以预览，或在新会话中继续使用；更早的可能不在列表里，即使 Meshy 仍保留着。Meshy 保留 3 天，Studio 团队 14 天；企业版，以及同时出现在 Meshy 网站上的模型，保留更久，见[文件保留规则](https://docs.meshy.ai/zh/api/v2/asset-retention)。用文字或视频生成的动作和模型列在一起，归在**动画**筛选下，卡片上显示类型和时长；能在查看器里播放的（视频生成的动作）可以直接打开看，所有动作都能新开会话，套到绑好骨骼的角色上。Agent 已保存的文件留在对应会话的 workspace 里。
 
 ![DeepSeek Harness 里的 Meshy 页面：账号、积分和示例需求](assets/screenshots/meshy-page.png)
 

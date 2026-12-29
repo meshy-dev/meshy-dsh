@@ -7,14 +7,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { createCatalog } from "../lib/catalog.js";
 import { createEventBus } from "../lib/events.js";
 import { hostCommand, nativeBinary } from "../lib/index.js";
-import { readAssetIndex, sessionStateDir } from "../lib/tasks.js";
+import { readAssetIndex, recordAsset, sessionStateDir } from "../lib/tasks.js";
 import { collectFiles, collectTasks, createTools, displayOf, inputImageOf, prepareArgs } from "../lib/tools.js";
 import { withSchema } from "./fixtures/schema.mjs";
 
@@ -309,6 +309,187 @@ test("tools: without an estimate the dialog says the price is unknown and the ac
   assert.match(approvals[0].displayReason.en, /Price unknown; the actual charge applies\./);
 });
 
+test("tools: a delete asks first by every route, naming the task and saying it cannot be undone, not its credits", async () => {
+  const id = "0193aaaa-bbbb-7ccc-8ddd-eeeeffff00de";
+  await recordAsset(ws, id, { resource: "image-to-3d", kind: "model", title: "oak chest" });
+  const deletes = {
+    en: `This permanently deletes the Meshy task ${id} ("oak chest"). It cannot be undone, and a finished task is not refunded.`,
+    zh: `这会永久删除 Meshy 任务 ${id}（“oak chest”），无法恢复；已完成的任务不退积分。`,
+  };
+  const cancels = {
+    en: `This cancels the Creative Lab task ${id} ("oak chest"). It cannot be undone, and a task that has started is not refunded.`,
+    zh: `这会取消 Creative Lab 任务 ${id}（“oak chest”），无法撤销；已经开始的任务不退积分。`,
+  };
+  for (const [args, said] of [
+    [["tasks", "delete", id], deletes],
+    [["creative-lab", "figure", "build", "delete", "--profile", "other", id], cancels],
+    [["api", "DELETE", `/v2/tasks/${id}?x=1`], deletes],
+  ]) {
+    const { meshy, approvals, runs, exec, planReads } = harness({ plan: PLANS.free });
+    const value = await meshy.execute({ args, estimated_credits: 30 }, exec());
+    assert.equal(approvals.length, 1);
+    assert.equal(approvals[0].displayReason.en, `Run ${displayOf(args)}. ${said.en}`);
+    assert.equal(approvals[0].displayReason.zh, `运行 ${displayOf(args)}。${said.zh}`);
+    assert.deepEqual(runs.map((r) => r.argv), [args]);
+    assert.equal(value.paid, undefined);
+    assert.equal(planReads.length, 0);
+    const declined = harness({ approvalOutcome: "rejected" });
+    await assert.rejects(declined.meshy.execute({ args }, declined.exec()), /The user declined; meshy .* did not run \(nothing was deleted\)\./);
+    assert.equal(declined.runs.length, 0);
+  }
+  // A task without a name here goes by its id; a command that names none says so.
+  const { meshy, approvals, exec } = harness();
+  await meshy.execute({ args: ["tasks", "delete", TASK.replace(/^0190/, "0199")] }, exec());
+  assert.match(approvals[0].displayReason.en, /deletes the Meshy task 0199aaaa-bbbb-cccc-dddd-eeeeeeeeeeee\. It cannot/);
+  await meshy.execute({ args: ["api", "DELETE", "/v2/x"] }, exec());
+  assert.match(approvals[1].displayReason.en, /deletes the Meshy task it names\. It cannot/);
+  assert.match(approvals[1].displayReason.zh, /永久删除 Meshy 任务（见上面的命令），无法恢复/);
+  // An option may hide the verb: it still asks, and never takes another word for the task.
+  await meshy.execute({ args: ["creative-lab", "keychain", "build", "--unknown", "delete", TASK] }, exec());
+  assert.match(approvals[2].displayReason.en, /cancels the Creative Lab task it names\. It cannot/);
+});
+
+test("tools: Full access deletes without asking and counts no credits; a session that never asks deletes nothing", async () => {
+  const h = fullAccessHarness();
+  for (const args of [["api", "DELETE", `/v2/tasks/${TASK}`], ["tasks", "delete", TASK], ["tasks", "delete", TASK]]) {
+    const value = await h.meshy.execute({ args }, h.exec());
+    assert.equal(value.fullAccess, undefined);
+  }
+  assert.equal(h.approvals.length, 0);
+  assert.equal(h.runs.length, 3);
+  assert.deepEqual(await spend(h, [99]), [null]);
+  const child = harness({ preset: { name: "custom", spec: null }, policy: "never", approvalOutcome: "rejected" });
+  await assert.rejects(child.meshy.execute({ args: ["tasks", "delete", TASK] }, child.exec()), /never asks for approval \(a sub-agent or an unattended run\), so it deletes no task\..*nothing was deleted/);
+  assert.equal(child.runs.length, 0);
+});
+
+test("tools: a create that could not save its files is refused before it asks or spends, in Full access too", async () => {
+  mkdirSync(join(ws, "taken"), { recursive: true });
+  writeFileSync(join(ws, "taken", "meta.json"), "{}");
+  const create = ["image-to-3d", "create", "--image-url", "meshy_input/fox.png"];
+  for (const opts of [{}, { preset: FULL_ACCESS, policy: "never" }]) {
+    const { meshy, approvals, runs, exec } = harness(opts);
+    for (const [args, said] of [
+      [[...create, "-o", "fresh"], /^-o needs --wait: the files exist only once the task SUCCEEDED\. meshy image-to-3d create .* did not run \(0 credits spent\)\.$/],
+      [[...create, "--wait=false", "--output=fresh"], /^-o needs --wait: /],
+      [[...create, "--enable-pbr", "--wait=false", "-o", "fresh"], /^-o needs --wait: /],
+      [[...create, "--wait", "--wait=false", "-o", "fresh"], /^-o needs --wait: /],
+      [["text-to-3d", "create", "--prompt", "--wait", "-o", "fresh"], /^-o needs --wait: /],
+      [[...create, "-o", "fresh", "--", "--wait"], /^-o needs --wait: /],
+      [["creative-lab", "figure", "build", "create", "--input-task-id", TASK, "-ofresh"], /^-o needs --wait: /],
+      [[...create, "--wait", "-o", "taken"], /^-o taken: .*meta\.json already exists, and a new task's files replace nothing; choose another path \(nothing was submitted\)\. meshy .* did not run \(0 credits spent\)\.$/],
+      [[...create, "--enable-pbr", "--wait", "-o", "../fresh"], /^-o .* is outside /],
+      [["make", "a red fox", "-o", "taken/"], /already exists/],
+      [["make", "a red fox", "-o", "fox.obj"], /names none of the files the task can bring/],
+    ]) {
+      const err = await rejection(meshy.execute({ args }, exec()));
+      assert.match(err?.message, said);
+    }
+    assert.equal(approvals.length, 0);
+    assert.equal(runs.length, 0);
+    await meshy.execute({ args: [...create, "--wait", "-o", "fresh"] }, exec());
+    await meshy.execute({ args: [...create, "--enable-pbr", "--wait", "-o", "fresh"] }, exec());
+    await meshy.execute({ args: [...create, "--wait=false", "--wait=true", "-o", "fresh"] }, exec());
+    // A Creative Lab value starting with -o is consumed by its option, not mistaken for -o.
+    const labArgs = ["creative-lab", "figure", "build", "create", "--input-task-id", TASK, "--name", "-ocean", "--wait", "-o", "fresh"];
+    await meshy.execute({ args: labArgs }, exec());
+    assert.deepEqual(runs.at(-1).argv, labArgs);
+    const labShort = ["creative-lab", "figure", "build", "create", "--input-task-id", TASK, "--name", "-o", "--wait", "-ofresh"];
+    await meshy.execute({ args: labShort }, exec());
+    assert.deepEqual(runs.at(-1).argv, labShort);
+    const labNoOut = ["creative-lab", "figure", "build", "create", "--input-task-id", TASK, "--name", "-ocean"];
+    await meshy.execute({ args: labNoOut }, exec());
+    assert.deepEqual(runs.at(-1).argv, labNoOut);
+    await assert.rejects(
+      meshy.execute({ args: ["creative-lab", "figure", "build", "create", "--input-task-id", TASK, "--name", "-ocean", "-o", "fresh"] }, exec()),
+      { message: /^-o needs --wait: / },
+    );
+    await assert.rejects(
+      meshy.execute({ args: ["creative-lab", "figure", "build", "create", "--input-task-id", TASK, "--name", "-ocean", "--wait", "-o", "taken"] }, exec()),
+      { message: /already exists/ },
+    );
+    assert.equal(runs.length, 6);
+  }
+});
+
+test("tools: a chat whose workspace is a symbolic link still saves a relative -o", async (t) => {
+  const link = `${ws}-link`;
+  try {
+    symlinkSync(ws, link, "dir");
+  } catch {
+    return t.skip("no symbolic links here");
+  }
+  t.after(() => rmSync(link, { force: true }));
+  const { meshy, runs, exec } = harness();
+  const linked = exec({ agent: { session: { header: { id: "sess-link", cwd: link } } } });
+  await meshy.execute({ args: ["make", "a red fox", "-o", "linked.glb"] }, linked);
+  await meshy.execute({ args: ["image-to-3d", "create", "--image-url", "meshy_input/fox.png", "--wait", "-o", "."] }, linked);
+  assert.equal(runs.length, 2);
+});
+
+test("tools: a create run again with its journaled --operation-id keeps its -o, which a new one may not take", async () => {
+  mkdirSync(join(ws, "resumed"), { recursive: true });
+  writeFileSync(join(ws, "resumed", "meta.json"), "{}");
+  const journal = join(sessionStateDir(ws, "sess-resume"), "operations");
+  mkdirSync(journal, { recursive: true });
+  writeFileSync(join(journal, "fox-1.json"), JSON.stringify({ schema_version: 1, operation_id: "fox-1", resource: "image-to-3d.create", state: "accepted", task_id: TASK, started_at: "2026-12-01T00:00:00Z" }));
+  const { meshy, approvals, exec } = harness();
+  const resumed = exec({ agent: { session: { header: { id: "sess-resume", cwd: ws } } } });
+  const args = (id) => ["image-to-3d", "create", "--image-url", "meshy_input/fox.png", "--wait", ...id, "-o", "resumed"];
+  for (const id of [["--operation-id", "fox-1"], ["--operation-id=fox-1"]]) await meshy.execute({ args: args(id) }, resumed);
+  assert.equal(approvals.length, 2);
+  for (const id of [["--operation-id", "fox-2"], []]) await assert.rejects(meshy.execute({ args: args(id) }, resumed), /already exists/);
+  // Last --operation-id wins (matching CLI pflag), -- ends option parsing, and a value of another flag is never an option.
+  await meshy.execute({ args: args(["--operation-id", "fox-2", "--operation-id", "fox-1"]) }, resumed);
+  await meshy.execute({ args: args(["--operation-id=fox-2", "--operation-id=fox-1"]) }, resumed);
+  assert.equal(approvals.length, 4);
+  for (const bad of [
+    args(["--operation-id", "fox-1", "--operation-id", "fox-2"]),
+    args(["--operation-id=fox-1", "--operation-id=fox-2"]),
+    args(["--operation-id", "fox-1", "--operation-id="]),
+    ["image-to-3d", "create", "--image-url", "meshy_input/fox.png", "--wait", "-o", "resumed", "--", "--operation-id", "fox-1"],
+    ["make", "-o", "resumed", "--", "--operation-id=fox-1"],
+    ["text-to-3d", "create", "--prompt", "--operation-id=fox-1", "--wait", "-o", "resumed"],
+    ["text-to-3d", "create", "--prompt", "--operation-id", "--wait", "-o", "resumed"],
+  ]) {
+    await assert.rejects(meshy.execute({ args: bad }, resumed), /already exists/);
+  }
+  // Another chat has its own journal.
+  await assert.rejects(meshy.execute({ args: args(["--operation-id", "fox-1"]) }, exec()), /already exists/);
+  assert.equal(approvals.length, 4);
+});
+
+test("tools: on the Free plan the approval says, before anything is spent, that the model cannot be used here", async () => {
+  const en = "You're on the Free plan, which can't preview or download models here: preview this one for free on the Meshy website, or upgrade to preview and download it here.";
+  const zh = "你当前是免费套餐，不能在这里预览和下载模型：可以到 Meshy 网站免费预览这个模型，升级后也能在这里预览和下载。";
+  const asked = async (plan, args) => {
+    const h = harness({ plan, approvalOutcome: "rejected" });
+    await rejection(h.meshy.execute({ args, estimated_credits: 30 }, h.exec()));
+    assert.equal(h.runs.length, 0);
+    return h.approvals[0].displayReason;
+  };
+  const create = ["image-to-3d", "create", "--image-url", "meshy_input/fox.png"];
+  for (const args of [["make", "a red fox"], create, ["api", "POST", "/v2/text-to-3d"], ["api", "--data", "{}", "POST", "/openapi/v2/image-to-3d?x=1"]]) {
+    const said = await asked(PLANS.free, args);
+    assert.equal(said.en, `Run ${displayOf(args)}. Estimated ~30 credits. Balance: 420 credits. ${en}`);
+    assert.equal(said.zh, `运行 ${displayOf(args)}。预计约 30 积分。当前余额 420 积分。${zh}`);
+  }
+  // The Free plan does not make these, so no free preview of "this one" is promised.
+  for (const args of [["multi-image-to-3d", "create", "--image-urls", "a.png"], ["convert", "create", "--input-task-id", TASK], ["rigging", "create", "--input-task-id", TASK], ["retexture", "create", "--input-task-id", TASK], ["api", "POST", "/v2/rigging"]]) {
+    const said = await asked(PLANS.free, args);
+    assert.equal(said.en, `Run ${displayOf(args)}. Estimated ~30 credits. Balance: 420 credits. You're on the Free plan, which can't preview or download models here.`);
+    assert.equal(said.zh, `运行 ${displayOf(args)}。预计约 30 积分。当前余额 420 积分。你当前是免费套餐，不能在这里预览和下载模型。`);
+  }
+  // Any other plan, one that cannot be read, and a command that makes no model say nothing of it.
+  for (const plan of [PLANS.starter, PLANS.pro, PLANS.max, null, "network", 401]) assert.doesNotMatch((await asked(plan, create)).en, /plan/i);
+  for (const args of [["text-to-image", "create", "--prompt", "fox"], ["rigging", "check", "create", "--input-task-id", TASK], ["text-to-motion", "create", "--prompt", "wave"], ["video-to-motion", "create", "--video-url", "a.mp4"], ["api", "POST", "/v2/rigging/check"], ["api", "POST", "/v2/text-to-image"], ["api", "PUT", "/v2/text-to-3d"], ["creative-lab", "figure", "build", "create", "--input-task-id", TASK]]) assert.doesNotMatch((await asked(PLANS.free, args)).en, /plan/i);
+  // The plan is the one of the account the command runs as; an unclear one says nothing.
+  const byAccount = (token) => (token === "msy_other" ? PLANS.free : PLANS.pro);
+  assert.match((await asked(byAccount, [...create, "--profile", "other"])).en, /Free plan/);
+  assert.doesNotMatch((await asked(byAccount, create)).en, /plan/i);
+  assert.doesNotMatch((await asked(PLANS.free, [...create, "--profile", "a", "--profile=b"])).en, /plan/i);
+});
+
 test("tools: make --dry-run, help, a GET api call and other verbs run without asking", async () => {
   const { meshy, approvals, runs, exec } = harness();
   for (const args of [["make", "a red fox", "--dry-run"], ["make", "--help"], ["image-to-3d", "create", "--image-url", "a.png", "--dry-run"], ["api", "GET", "/v2/balance"], ["tasks", "list"], ["download", TASK], ["doctor"], ["print", "analyze", "create", "--model-url", "a.glb"], ["schema", "image-to-3d", "create"]]) {
@@ -597,6 +778,7 @@ test("tools: a Full access run stopped before it starts counts nothing", async (
   const controller = new AbortController();
   controller.abort();
   await assert.rejects(() => h.meshy.execute({ args: ["make", "a fox"], estimated_credits: 99 }, h.exec({ signal: controller.signal })), /Aborted before meshy make 'a fox' ran \(0 credits spent\)/);
+  await assert.rejects(() => h.meshy.execute({ args: ["tasks", "delete", TASK] }, h.exec({ signal: controller.signal })), /Aborted before meshy tasks delete .* ran \(nothing was deleted\)/);
   assert.deepEqual(await spend(h, [99]), [null]);
 });
 
@@ -1027,6 +1209,49 @@ test("tools: defer automatic saves until the completed task has downloadable fil
   }
 });
 
+test("tools: paid create preserves -o-prefixed prompts through approval, CLI execution, and deferred download", async () => {
+  mkdirSync(join(ws, "taken"), { recursive: true });
+  writeFileSync(join(ws, "taken", "meta.json"), "{}");
+  const createdId = "0190bbbb-cccc-dddd-eeee-ffffffffffff";
+  const { meshy, runs, approvals, exec } = harness({
+    outcome: (argv) => argv[0] === "download"
+      ? { ok: true, command: "download", result: { task_id: createdId, downloads: { state: "completed", files: [{ path: "fresh/model.glb" }] } } }
+      : { ok: true, command: "text-to-3d.create", result: { task: taskView("SUCCEEDED", 100, { id: createdId, output: { model_urls: { glb: "https://assets.meshy.ai/model.glb" } } }) } },
+  });
+
+  // Illegal output paths are blocked before approval or spending, even with a -o-prefixed prompt.
+  for (const [badArgs, said] of [
+    [["text-to-3d", "create", "--prompt", "-ocean wave", "--wait", "-o", "taken"], /already exists/],
+    [["text-to-3d", "create", "--prompt", "-ocean wave", "--wait", "-o", "../fresh"], /is outside/],
+    [["text-to-3d", "create", "--prompt", "-ocean wave", "-o", "fresh"], /^-o needs --wait: /],
+  ]) {
+    const err = await rejection(meshy.execute({ args: badArgs }, exec()));
+    assert.match(err?.message, said);
+  }
+  assert.equal(approvals.length, 0);
+  assert.equal(runs.length, 0);
+
+  // Valid create: approved once, prompt & --wait reach CLI intact (create runs once), then deferred download saves to fresh.
+  const res = await meshy.execute({ args: ["text-to-3d", "create", "--prompt", "-ocean wave", "--wait", "-o", "fresh"] }, exec());
+  assert.equal(res.ok, true);
+  assert.equal(res.envelope.result.downloads.state, "completed");
+  assert.equal(approvals.length, 1);
+  assert.deepEqual(runs.map((r) => r.argv), [
+    ["text-to-3d", "create", "--prompt", "-ocean wave", "--wait"],
+    ["download", createdId, "-o", "fresh"],
+  ]);
+
+  // Attached -ofresh and -- delimiter preserve both the -o prompt value and trailing tokens.
+  runs.length = 0;
+  const attached = await meshy.execute({ args: ["text-to-3d", "create", "--prompt", "-o", "--wait", "-ofresh", "--", "-o", "literal"] }, exec());
+  assert.equal(attached.ok, true);
+  assert.equal(approvals.length, 2);
+  assert.deepEqual(runs.map((r) => r.argv), [
+    ["text-to-3d", "create", "--prompt", "-o", "--wait", "--", "-o", "literal"],
+    ["download", createdId, "-o", "fresh"],
+  ]);
+});
+
 test("tools: a plan whose downloads go uncounted downloads a task without file links, directly and after -o", async () => {
   // Pro, and a plan the messages do not know by name: only Free and Starter count downloads.
   for (const plan of [PLANS.pro, PLANS.max]) {
@@ -1121,6 +1346,66 @@ test("tools: a download refused for the sign-in asks for meshy_sign_in; any othe
   const other = await meshy.execute({ args: ["download", TASK, "-o", "out"] }, exec());
   assert.deepEqual(other.envelope.error, failure);
   assert.equal(planReads.length, 2);
+
+  // Newer CLI classifies OAuth 403 scope_not_granted with recovery.action "login": still asks to sign in again.
+  failure = { code: "auth", http_status: 403, message: "POST /v2/tasks/.../download returned 403: Missing scope", details: { code: "scope_not_granted", required_scopes: ["asset:file:download"] }, recovery: { action: "login" } };
+  const oauthScope = await meshy.execute({ args: ["download", TASK, "-o", "out"] }, exec());
+  assert.equal(oauthScope.ok, false);
+  assert.match(oauthScope.envelope.error.message, signInAgain);
+
+  // Non-relogin 403 auth errors (IP allowlist, team denial, restricted API key) keep the CLI's own error and hint.
+  for (const err of [
+    { code: "auth", http_status: 403, message: "IP not authorized", hint: "Add this IP to the allowlist.", details: { code: "ip_not_authorized" } },
+    { code: "auth", http_status: 403, message: "Team access denied", hint: "Check the team.", details: { code: "team_access_denied" } },
+    { code: "auth", http_status: 403, message: "API key lacks asset:file:download", hint: "Edit access on API Keys page.", details: { code: "scope_not_granted" } },
+  ]) {
+    failure = err;
+    const kept = await meshy.execute({ args: ["download", TASK, "-o", "out"] }, exec());
+    assert.equal(kept.ok, false);
+    assert.deepEqual(kept.envelope.error, err);
+  }
+});
+
+test("tools: JSON progress lines on stderr during a waiting background job append to job output without breaking the stdout envelope", async () => {
+  const appended = [];
+  let finished;
+  const jobs = {
+    async start(spec) {
+      const hooks = spec.run({
+        id: "job-stderr-1",
+        append: (chunk) => appended.push(chunk),
+        updateProgress: () => {},
+      });
+      finished = hooks.done;
+      return "job-stderr-1";
+    },
+  };
+  const { meshy, exec } = harness({
+    jobs,
+    outcome: async (_argv, opts) => {
+      opts.onStderrLine?.('{"event":"accepted","task_id":"0190aaaa-bbbb-cccc-dddd-eeeeeeeeeeee"}');
+      opts.onStderrLine?.('{"event":"status","task_id":"0190aaaa-bbbb-cccc-dddd-eeeeeeeeeeee","status":"PENDING"}');
+      opts.onStderrLine?.('{"event":"status","task_id":"0190aaaa-bbbb-cccc-dddd-eeeeeeeeeeee","status":"SUCCEEDED"}');
+      return {
+        ok: true,
+        command: "tasks.wait",
+        result: { task_id: TASK, task: taskView("SUCCEEDED", 100) },
+      };
+    },
+  });
+  const started = await meshy.execute({ args: ["tasks", "wait", TASK] }, exec());
+  assert.equal(started.status, "started");
+  assert.equal(started.jobId, "job-stderr-1");
+  const done = await finished;
+  assert.equal(done.status, "completed");
+  const env = JSON.parse(done.result);
+  assert.equal(env.ok, true);
+  assert.equal(env.result.task.status, "SUCCEEDED");
+  assert.deepEqual(appended, [
+    '{"event":"accepted","task_id":"0190aaaa-bbbb-cccc-dddd-eeeeeeeeeeee"}\n',
+    '{"event":"status","task_id":"0190aaaa-bbbb-cccc-dddd-eeeeeeeeeeee","status":"PENDING"}\n',
+    '{"event":"status","task_id":"0190aaaa-bbbb-cccc-dddd-eeeeeeeeeeee","status":"SUCCEEDED"}\n',
+  ]);
 });
 
 test("tools: a plan userinfo cannot say (a refused credential, a 404, no claim) is kept as unknown; a failed read (429, 5xx, the network) or a profile with no credential is read again", async () => {
