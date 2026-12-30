@@ -302,11 +302,11 @@ test("tools: the approval shows the balance of the account the command runs as, 
   assert.equal(runs.length, 0);
 });
 
-test("tools: without an estimate the dialog says the price is unknown and the actual charge applies", async () => {
+test("tools: without an estimate the dialog says the cost is unknown and the actual amount is charged", async () => {
   const { meshy, approvals, exec } = harness();
   await meshy.execute({ args: ["make", "a red fox"] }, exec());
   assert.match(approvals[0].displayReason.zh, /价格未知，以实际扣费为准。/);
-  assert.match(approvals[0].displayReason.en, /Price unknown; the actual charge applies\./);
+  assert.match(approvals[0].displayReason.en, /Cost unknown; you'll be charged the actual amount\./);
 });
 
 test("tools: a delete asks first by every route, naming the task and saying it cannot be undone, not its credits", async () => {
@@ -318,7 +318,7 @@ test("tools: a delete asks first by every route, naming the task and saying it c
   };
   const cancels = {
     en: `This cancels the Creative Lab task ${id} ("oak chest"). It cannot be undone, and a task that has started is not refunded.`,
-    zh: `这会取消 Creative Lab 任务 ${id}（“oak chest”），无法撤销；已经开始的任务不退积分。`,
+    zh: `这会取消创意工坊任务 ${id}（“oak chest”），无法撤销；已经开始的任务不退积分。`,
   };
   for (const [args, said] of [
     [["tasks", "delete", id], deletes],

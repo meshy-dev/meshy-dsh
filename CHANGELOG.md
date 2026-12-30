@@ -28,6 +28,14 @@
 
 ### Changed
 
+- The interface reads more naturally in English and in Chinese. Showcase works have titles that read
+  as titles: "Girl knight" is "Knight in Silver Armor" (银甲骑士), "Zen Area" is "Zen Workbench"
+  (禅意工作台), "Old woman, four moods" is "Old Woman in Four Moods" (老奶奶的喜怒哀乐). One thing has one
+  name throughout: what DeepSeek Harness calls a session is a session (会话) and no longer also a
+  chat, a model without textures is untextured (白模), and a picture is an image. Errors say what
+  went wrong in plain words ("Couldn't download the model. Check your connection and try again.").
+  The Chinese uses the Meshy website's own terms (重拓扑, 重新贴图, 添加贴图, 骨骼绑定, 创意工坊) and
+  drops phrases that read as translations (须知, 探索你能创作的作品, 批准). No behavior changes.
 - On the Free plan, the approval of a command that makes a model says, before anything is spent, that
   models cannot be previewed or downloaded here. For a new model (`make`, Text to 3D, Image to 3D) it
   adds that the model can be previewed for free on the Meshy website, or here after an upgrade. What

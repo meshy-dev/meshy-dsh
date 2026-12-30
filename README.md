@@ -49,13 +49,13 @@ shell, and the plugin does not pass it on either.
   else, so the CLI's `install` and `skills install` do not run there. A command that spends credits
   (`make`, an API `create`, an `api` call other than GET or DELETE) first asks for your approval,
   showing the agent's estimate and where it comes from (`make --dry-run` or the published price
-  list) next to your balance, or "price unknown" when there is none; declining costs nothing. On the
+  list) next to your balance, or "cost unknown" when there is none; declining costs nothing. On the
   Free plan, the approval of a command that makes a model also says that models cannot be previewed
   or downloaded here. A command that deletes a task (`tasks delete`, a Creative Lab `delete`,
   `api DELETE`) asks too, naming the task and saying that it cannot be undone. A create told to save its
   files (`-o`) without waiting for them, or to a path outside the workspace or already taken, is
   refused before it asks or spends anything. In a chat you set to **Full access** these run without
-  asking, and a paid command's card says "Full access, not asked"; each time the chat's credits add
+  asking, and a paid command's card says "Full access: ran without asking"; each time the chat's credits add
   up to another 100 or so, that card says so once, without stopping it. The total counts what Meshy
   actually charged (a refund lowers it); a command Meshy has not reported a charge for yet counts at
   its estimate, or 50 without one. A charge that arrives after a card showed is noted on the next

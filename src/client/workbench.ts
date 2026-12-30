@@ -191,7 +191,7 @@ const RESOURCE_LABELS: Record<string, [string, string]> = {
   'print-split': ['Split into parts', '拆分部件'],
   relief: ['Relief', '浮雕'],
   rig: ['Rigging', '骨骼绑定'],
-  'rig-check': ['Rigging check', '绑定检查'],
+  'rig-check': ['Rigging check', '骨骼绑定检查'],
   animate: ['Animation', '动画'],
   'text-to-motion': ['Text to motion', '文生动作'],
   'video-to-motion': ['Video to motion', '视频生动作'],
@@ -358,9 +358,9 @@ export function actionPrompt(kind: ActionKind, target: PromptTarget, locale: 'en
     case 'retexture':
       return zh ? `给 ${ref} 重新生成贴图，风格：` : `Retexture ${ref} in this style: `
     case 'remesh':
-      return zh ? `把 ${ref} 重拓扑成适合游戏的干净网格。` : `Remesh ${ref} to clean, game-ready topology.`
+      return zh ? `给 ${ref} 重拓扑，要布线干净、能直接用于游戏。` : `Remesh ${ref} to clean, game-ready topology.`
     case 'uvUnwrap':
-      return zh ? `给 ${ref} 重新展开 UV，得到一个可以拿去外部贴图的白模。` : `Unwrap fresh UVs for ${ref}, as a white model ready for texturing elsewhere.`
+      return zh ? `给 ${ref} 重新展开 UV，输出一个可以拿到别的软件里做贴图的白模。` : `Unwrap new UVs for ${ref} and give me an untextured model, ready to texture in another app.`
     case 'rigBiped':
       return zh ? `给人形角色 ${ref} 绑定骨骼，带手指。` : `Rig the humanoid character ${ref}, with finger bones.`
     case 'rigQuadruped':
@@ -370,7 +370,7 @@ export function actionPrompt(kind: ActionKind, target: PromptTarget, locale: 'en
     case 'motionText':
       return zh ? `给绑好骨骼的 ${ref} 做一个动作：` : `Make the rigged ${ref} do this motion: `
     case 'applyMotion':
-      return zh ? `把动作 ${ref} 套到绑好骨骼的人形角色上：` : `Put the motion ${ref} on a rigged humanoid character: `
+      return zh ? `把动作 ${ref} 套到绑好骨骼的人形角色上：` : `Apply the motion ${ref} to a rigged humanoid character: `
     case 'print':
       return zh ? `把 ${ref} 处理成可以直接 3D 打印的模型。` : `Prepare ${ref} for 3D printing.`
     case 'printCheck':
@@ -392,7 +392,7 @@ export function actionPrompt(kind: ActionKind, target: PromptTarget, locale: 'en
     case 'export': {
       const format = target.format ? target.format.toUpperCase() : ''
       if (!format) return actionPrompt('convert', target, locale)
-      return zh ? `把 ${ref} 导出为 ${format} 格式，保存到工作区。` : `Export ${ref} as ${format} into the workspace.`
+      return zh ? `把 ${ref} 导出为 ${format} 格式，保存到工作区。` : `Export ${ref} as ${format} and save it to the workspace.`
     }
     case 'convert':
       return zh ? `把 ${ref} 转换为其他格式：` : `Convert ${ref} to `

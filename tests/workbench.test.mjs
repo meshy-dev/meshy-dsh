@@ -144,7 +144,7 @@ test('actionPrompt: the print steps, UV unwrap and the slicer are requests namin
 test('actionPrompt: export is a request for the agent, with or without a format', () => {
   const target = { taskId: '0190abc', file: 'meshy_output/chest.glb' }
   assert.equal(actionPrompt('export', { ...target, format: 'fbx' }, 'zh'), '把 meshy_output/chest.glb (任务 0190abc) 导出为 FBX 格式，保存到工作区。')
-  assert.equal(actionPrompt('export', { ...target, format: 'fbx' }, 'en'), 'Export meshy_output/chest.glb (task 0190abc) as FBX into the workspace.')
+  assert.equal(actionPrompt('export', { ...target, format: 'fbx' }, 'en'), 'Export meshy_output/chest.glb (task 0190abc) as FBX and save it to the workspace.')
   assert.equal(actionPrompt('export', { ...target, format: '' }, 'zh'), '把 meshy_output/chest.glb (任务 0190abc) 转换为其他格式：')
   assert.equal(actionPrompt('convert', target, 'zh'), '把 meshy_output/chest.glb (任务 0190abc) 转换为其他格式：')
   assert.equal(actionPrompt('convert', target, 'en'), 'Convert meshy_output/chest.glb (task 0190abc) to ')
@@ -541,8 +541,8 @@ test("showcase: the old woman's moods are ordered once: the buttons and the desc
   const oldWoman = WORKS.find((w) => w.id === 'oldWoman')
   const fill = (copy) => (key, params = {}) => copy[key].replace(/\{(\w+)\}/g, (_, k) => String(params[k]))
   for (const [lang, copy, list, body] of [
-    ['zh', zh, '喜、怒、哀、乐', '同一位老人的喜、怒、哀、乐四种表情，每种一个 Meshy 7 模型。'],
-    ['en', en, 'joy, anger, sorrow and delight', 'One old woman in joy, anger, sorrow and delight, each a Meshy 7 model.'],
+    ['zh', zh, '喜、怒、哀、乐', '同一位老奶奶的喜、怒、哀、乐四种表情，每种一个 Meshy 7 模型。'],
+    ['en', en, 'joy, anger, sorrow and delight', 'One old woman in four moods (joy, anger, sorrow and delight), each its own Meshy 7 model.'],
   ]) {
     const t = fill(copy)
     const buttons = oldWoman.models.map((m) => t(`home.work.oldWoman.model.${m.id}`))
@@ -860,7 +860,7 @@ test('assetsOf: a motion clip stays with the models once it ends, playable only 
   assert.equal(motionLength({ format: 'bvh', durationMs: 4500 }, 'en'), '4.5 s')
   assert.equal(motionLength(null, 'en'), null)
   assert.equal(actionPrompt('applyMotion', { taskId: 'tm1' }, 'zh'), '把动作 任务 tm1 套到绑好骨骼的人形角色上：')
-  assert.equal(actionPrompt('applyMotion', { taskId: 'tm1' }, 'en'), 'Put the motion task tm1 on a rigged humanoid character: ')
+  assert.equal(actionPrompt('applyMotion', { taskId: 'tm1' }, 'en'), 'Apply the motion task tm1 to a rigged humanoid character: ')
   assert.ok(en['motion.note'] && zh['motion.note'])
   // What the Studio, My assets and a file's preview show: the note for a clip with no GLB, the viewer
   // for a video's GLB; the same for a task row the host has not read yet, by its resource.
