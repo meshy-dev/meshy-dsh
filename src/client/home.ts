@@ -85,7 +85,7 @@ export const NEW_ACCOUNT_MODELS = 5
 export const BANNER_ART = 'quick-start-3-9c837f19517233ee'
 
 /** How a work was made, shown as tags. */
-export type WorkTag = 'meshy7' | 'nativeTexture' | 'blender' | 'unreal' | 'bake4k' | 'threejs'
+export type WorkTag = 'meshy7' | 'blender' | 'unreal' | 'bake4k' | 'threejs'
 
 type Work = {
   id: string
@@ -111,6 +111,8 @@ type Work = {
    * its description names them in the same order through `{models}` (listModels).
    */
   models: readonly WorkModel[]
+  /** A low-poly model, which the page lists apart from the detailed ones; only for a work with a model. */
+  lowPoly?: boolean
   /** The model its preview opens on, the one its cover shows; the first when not given. */
   opensOn?: string
 }
@@ -132,7 +134,6 @@ export const WORKS = [
   { id: 'mouseRanger', tags: ['meshy7'], image: `${WORK_DIR}/mouse-ranger/cover.webp`, video: `${WORK_DIR}/mouse-ranger/demo.mp4`, film: '', models: ONE_MODEL },
   { id: 'iceQueen', tags: ['blender'], image: `${WORK_DIR}/ice-queen/cover.webp`, video: `${WORK_DIR}/ice-queen/demo.mp4`, film: `${WORK_DIR}/ice-queen/demo-hd.mp4`, models: [] },
   { id: 'ladyM', tags: ['blender'], image: `${WORK_DIR}/lady-m/cover.webp`, video: `${WORK_DIR}/lady-m/demo.mp4`, film: `${WORK_DIR}/lady-m/demo-hd.mp4`, models: [] },
-  { id: 'girlKnight', tags: ['nativeTexture', 'bake4k'], image: `${WORK_DIR}/girl-knight/cover.webp`, video: `${WORK_DIR}/girl-knight/demo.mp4`, film: '', models: ONE_MODEL },
   { id: 'goblinKid', tags: ['blender'], image: `${WORK_DIR}/goblin-kid/cover.webp`, video: `${WORK_DIR}/goblin-kid/demo.mp4`, film: `${WORK_DIR}/goblin-kid/demo-hd.mp4`, models: [] },
   { id: 'poetMerman', tags: ['bake4k'], image: `${WORK_DIR}/poet-merman/cover.webp`, video: `${WORK_DIR}/poet-merman/demo.mp4`, film: '', models: ONE_MODEL },
   { id: 'oldWoman', tags: ['meshy7'], image: `${WORK_DIR}/old-woman/cover.webp`, video: `${WORK_DIR}/old-woman/demo.mp4`, film: '',
@@ -152,12 +153,15 @@ export const WORKS = [
 
 export type WorkId = (typeof WORKS)[number]['id']
 
+const isLowPoly = (work: Work): boolean => work.lowPoly === true
+
 /**
- * The Showcase in two parts, told apart by the data: the works with a model to turn, then those shown by their
- * turntable film only. Each keeps the order of WORKS.
+ * The Showcase in three parts: the detailed works with a model to turn, the low-poly ones, then those shown by their
+ * turntable film only. Each keeps the order of WORKS; the page leaves out a part with no works.
  */
 export const WORK_GROUPS = [
-  { id: 'models', works: WORKS.filter((work) => work.models.length > 0) },
+  { id: 'highDetail', works: WORKS.filter((work) => work.models.length > 0 && !isLowPoly(work)) },
+  { id: 'lowPoly', works: WORKS.filter((work) => work.models.length > 0 && isLowPoly(work)) },
   { id: 'videos', works: WORKS.filter((work) => work.models.length === 0) },
 ] as const
 
