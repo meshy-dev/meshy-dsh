@@ -111,8 +111,6 @@ type Work = {
    * its description names them in the same order through `{models}` (listModels).
    */
   models: readonly WorkModel[]
-  /** A low-poly model, which the page lists apart from the detailed ones; only for a work with a model. */
-  lowPoly?: boolean
   /** The model its preview opens on, the one its cover shows; the first when not given. */
   opensOn?: string
 }
@@ -153,15 +151,12 @@ export const WORKS = [
 
 export type WorkId = (typeof WORKS)[number]['id']
 
-const isLowPoly = (work: Work): boolean => work.lowPoly === true
-
 /**
- * The Showcase in three parts: the detailed works with a model to turn, the low-poly ones, then those shown by their
- * turntable film only. Each keeps the order of WORKS; the page leaves out a part with no works.
+ * The Showcase in two parts, told apart by the data: the works with a model to turn, then those shown by their
+ * turntable film only. Each keeps the order of WORKS.
  */
 export const WORK_GROUPS = [
-  { id: 'highDetail', works: WORKS.filter((work) => work.models.length > 0 && !isLowPoly(work)) },
-  { id: 'lowPoly', works: WORKS.filter((work) => work.models.length > 0 && isLowPoly(work)) },
+  { id: 'models', works: WORKS.filter((work) => work.models.length > 0) },
   { id: 'videos', works: WORKS.filter((work) => work.models.length === 0) },
 ] as const
 

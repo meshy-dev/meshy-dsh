@@ -1341,7 +1341,7 @@ type ShowcaseWork = (typeof WORKS)[number]
 /**
  * The Showcase tab: the best work made with Meshy, as DrawAI shows its own: a picture and its name,
  * the turntable on hover, and a click opens it large. Nothing here asks for one like it. The works with a
- * model come first, the detailed ones and then the low-poly ones, then those shown by their film only (WORK_GROUPS).
+ * model come first, then those shown by their film only (WORK_GROUPS).
  */
 function HomeShowcase({ t, site }: { t: T; site: Site }) {
   const [open, setOpen] = useState<ShowcaseWork>()
@@ -1351,8 +1351,8 @@ function HomeShowcase({ t, site }: { t: T; site: Site }) {
     <>
       {/* The tabs already name the page; the heading stays for screen readers. */}
       <h2 id="meshy-showcase-title" className="meshy-sr-only">{t('tabs.showcase')}</h2>
-      {/* Up to three parts, each a section of the page with its usual heading and spacing. */}
-      {WORK_GROUPS.filter((group) => group.works.length > 0).map((group) => (
+      {/* Two parts, each a section of the page with its usual heading and spacing. */}
+      {WORK_GROUPS.map((group) => (
         <section key={group.id} className="meshy-block" aria-labelledby={`meshy-works-${group.id}`}>
           <HomeHeading id={`meshy-works-${group.id}`} title={t(`home.work.group.${group.id}`)} />
           <ul className="meshy-works">

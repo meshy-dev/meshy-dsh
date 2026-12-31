@@ -28,9 +28,7 @@
 
 ### Changed
 
-- Showcase has a part for low-poly models: Meshy high-detail models, Meshy low-poly models, then
-  model renders. A part with no works is left out. The girl knight is gone: its model had a torn seam
-  at the back of the neck.
+- The girl knight is gone from the Showcase: its model had a torn seam at the back of the neck.
 - The interface reads more naturally in English and in Chinese. Showcase works have titles that read
   as titles: "Zen Area" is "Zen Workbench"
   (禅意工作台), "Old woman, four moods" is "Old Woman in Four Moods" (老奶奶的喜怒哀乐). One thing has one
