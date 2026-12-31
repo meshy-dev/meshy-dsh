@@ -1,5 +1,14 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- Low-poly models are made with Meshy T3, which replaces Meshy T3 Preview as the model
+  `meshy-smart-topology-latest` picks. The agent now knows its ranges (100 to 50,000 triangles, or
+  100 to 25,000 quads; the preview stopped at 30,000 and 15,000) and estimates it from the price
+  list's Meshy T3 column. The price is the same.
+
 ## [0.7.5] - 2026-12-31
 
 ### Fixed
