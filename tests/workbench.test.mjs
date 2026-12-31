@@ -498,7 +498,7 @@ test('showcase: two parts told apart by the data, models then films, together al
   const [models, videos] = WORK_GROUPS
   assert.deepEqual(WORK_GROUPS.map((g) => g.id), ['models', 'videos'])
   assert.ok(models.works.every((w) => w.models.length > 0) && videos.works.every((w) => w.models.length === 0))
-  assert.deepEqual([...models.works.map((w) => w.id)], ['mouseRanger', 'girlKnight', 'poetMerman', 'oldWoman', 'gildedOwl', 'jadeDisc'])
+  assert.deepEqual([...models.works.map((w) => w.id)], ['mouseRanger', 'poetMerman', 'oldWoman', 'gildedOwl', 'jadeDisc'])
   assert.deepEqual([...videos.works.map((w) => w.id)], ['iceQueen', 'ladyM', 'goblinKid', 'detectiveRoom', 'zenCorner'])
   const all = [...models.works, ...videos.works].map((w) => w.id)
   assert.equal(all.length, WORKS.length)

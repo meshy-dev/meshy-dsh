@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Low-poly models are made with Meshy T3, which replaces Meshy T3 Preview as the model
+  `meshy-smart-topology-latest` picks. The agent now knows its ranges (100 to 50,000 triangles, or
+  100 to 25,000 quads; the preview stopped at 30,000 and 15,000) and estimates it from the price
+  list's Meshy T3 column. The price is the same.
+
+## [0.7.5] - 2026-12-31
+
 ### Fixed
 
 - Deleting a Meshy task asks for your approval first. `tasks delete` and a Creative Lab `delete` ran
@@ -28,15 +37,11 @@
 
 ### Changed
 
-- Low-poly models are made with Meshy T3, which replaces Meshy T3 Preview as the model
-  `meshy-smart-topology-latest` picks. The agent now knows its ranges (100 to 50,000 triangles, or
-  100 to 25,000 quads; the preview stopped at 30,000 and 15,000) and estimates it from the price
-  list's Meshy T3 column. The price is the same.
+- The girl knight is gone from the Showcase: its model had a torn seam at the back of the neck.
 - The interface reads more naturally in English and in Chinese. Showcase works have titles that read
-  as titles: "Girl knight" is "Knight in Silver Armor" (银甲骑士), "Zen Area" is "Zen Workbench"
-  (禅意工作台), "Old woman, four moods" is "Old Woman in Four Moods" (老奶奶的喜怒哀乐). One thing has one
-  name throughout: what DeepSeek Harness calls a session is a session (会话) and no longer also a
-  chat, a model without textures is untextured (白模), and a picture is an image. Errors say what
+  as titles: "Zen Area" is "Zen Workbench" (禅意工作台), "Old woman, four moods" is "Old Woman in
+  Four Moods" (老奶奶的喜怒哀乐). One thing has one name throughout: what DeepSeek Harness calls a
+  session is a session (会话) and no longer also a chat, a model without textures is untextured (白模), and a picture is an image. Errors say what
   went wrong in plain words ("Couldn't download the model. Check your connection and try again.").
   The Chinese uses the Meshy website's own terms (重拓扑, 重新贴图, 添加贴图, 骨骼绑定, 创意工坊) and
   drops phrases that read as translations (须知, 探索你能创作的作品, 批准). No behavior changes.
