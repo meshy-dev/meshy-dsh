@@ -139,21 +139,21 @@ test("compose: guides the meshy tool and the skills' cost rule, adapts only to i
     for (const skill of skills) assert.ok(existsSync(new URL(`../skills/${skill}/${file}`, import.meta.url)), `${skill}/${file}`);
   }
   // The low-poly model is the model Meshy picks, over the skills' and the CLI's Meshy T2.5, but for
-  // a character to rig; a face-count budget takes the triangles Meshy T3 Preview makes on request,
-  // and the estimate is T3 Preview's.
+  // a character to rig; a face-count budget takes the triangles Meshy T3 makes on request, and the
+  // estimate is Meshy T3's.
   const lowPoly = base.split("\n").find((line) => line.startsWith("- Low-poly model"));
   assert.ok(lowPoly, "the prompt has the low-poly rule");
   assert.match(lowPoly, /takes precedence over the skills and over the CLI's descriptions of `ai_model`, `target_polycount`, `topology` and `model_type`, which still describe Meshy T2\.5 here/);
-  assert.match(lowPoly, /for a game asset, many props for a game scene, a low-poly or game-ready model, or a face-count budget, image-to-3d and text-to-3d take `--ai-model meshy-smart-topology-latest`, the smart topology model Meshy picks \(Meshy T3 Preview today\)/);
-  assert.match(lowPoly, /A game character to rig and animate stays on `meshy-t2\.5`, as the skills say \(rigging takes no finger bones on the quads Meshy T3 Preview makes by default\)/);
+  assert.match(lowPoly, /for a game asset, many props for a game scene, a low-poly or game-ready model, or a face-count budget, image-to-3d and text-to-3d take `--ai-model meshy-smart-topology-latest`, the smart topology model Meshy picks \(Meshy T3 today\)/);
+  assert.match(lowPoly, /A game character to rig and animate stays on `meshy-t2\.5`, as the skills say \(rigging takes no finger bones on the quads Meshy T3 makes by default\)/);
   assert.match(lowPoly, /Otherwise name `meshy-t2\.5` or `meshy-t2` only when the user asks for that model/);
-  // Triangles for a budget, which the skills count in triangles. Meshy N1 textures Meshy T3
-  // Preview's own quads, so the rule asks for none with it.
-  assert.match(lowPoly, /Meshy T3 Preview makes quads by default; add `--topology triangle` for a face-count budget, which the skills measure in triangles\./);
-  assert.match(lowPoly, /100 to 30,000 triangles \(default 15,000\), or 100 to 15,000 quads \(default 7,500\)/);
+  // Triangles for a budget, which the skills count in triangles. Meshy N1 textures Meshy
+  // T3's own quads, so the rule asks for none with it.
+  assert.match(lowPoly, /Meshy T3 makes quads by default; add `--topology triangle` for a face-count budget, which the skills measure in triangles\./);
+  assert.match(lowPoly, /100 to 50,000 triangles \(default 15,000\), or 100 to 25,000 quads \(default 7,500\)/);
   // The skills' remesh for another face count or an LOD is refused on such a task's ID, not on its file.
-  assert.match(lowPoly, /Remesh refuses a Meshy T3 Preview task by its ID: for another face count or an LOD of one, save a GLB of it and remesh that file with `--model-url`/);
-  assert.match(lowPoly, /Estimate a create on `meshy-smart-topology-latest` from the published price list's `meshy-t3-preview` column, not the `meshy-t2\.5` one/);
+  assert.match(lowPoly, /Remesh refuses a Meshy T3 task by its ID: for another face count or an LOD of one, save a GLB of it and remesh that file with `--model-url`/);
+  assert.match(lowPoly, /Estimate a create on `meshy-smart-topology-latest` from the published price list's `meshy-t3` column, not the `meshy-t2\.5` one/);
   // Nowhere does the prompt hand the agent a Meshy T2.5 or T2 create.
   assert.ok(!/--ai-model meshy-t2/.test(base));
   // Rigging, which the skills write for humanoids only: a four-legged animal takes the quadruped
@@ -165,7 +165,7 @@ test("compose: guides the meshy tool and the skills' cost rule, adapts only to i
   assert.match(rigging, /its rig usually carries walking and running clips too \(confirm with `download --list`\)/);
   assert.match(rigging, /the animation library's entries whose `rig_type` is `quadruped`/);
   assert.match(rigging, /generated motion does not apply to it/);
-  assert.match(rigging, /For a humanoid, pass `--include-fingers` so the rig has finger bones, unless the user asks for none or the model is a quad mesh \(Meshy T3 Preview's default, or a model made or remeshed with `--topology quad`\), where rigging refuses it; if Meshy refuses it for another model, rig that model again without it\./);
+  assert.match(rigging, /For a humanoid, pass `--include-fingers` so the rig has finger bones, unless the user asks for none or the model is a quad mesh \(Meshy T3's default, or a model made or remeshed with `--topology quad`\), where rigging refuses it; if Meshy refuses it for another model, rig that model again without it\./);
   // The Studio's request says "with finger bones": a rig without them is explained, whatever the reason.
   assert.match(rigging, /Whenever a humanoid rig goes without the finger bones the user did not decline \(a quad mesh, or a refusal\), tell the user it has none and why/);
   assert.match(rigging, /run `rigging check create` on the task, whose `animation_type` says which/);

@@ -28,6 +28,10 @@
 
 ### Changed
 
+- Low-poly models are made with Meshy T3, which replaces Meshy T3 Preview as the model
+  `meshy-smart-topology-latest` picks. The agent now knows its ranges (100 to 50,000 triangles, or
+  100 to 25,000 quads; the preview stopped at 30,000 and 15,000) and estimates it from the price
+  list's Meshy T3 column. The price is the same.
 - The interface reads more naturally in English and in Chinese. Showcase works have titles that read
   as titles: "Girl knight" is "Knight in Silver Armor" (银甲骑士), "Zen Area" is "Zen Workbench"
   (禅意工作台), "Old woman, four moods" is "Old Woman in Four Moods" (老奶奶的喜怒哀乐). One thing has one
