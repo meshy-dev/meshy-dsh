@@ -85,7 +85,7 @@ export const NEW_ACCOUNT_MODELS = 5
 export const BANNER_ART = 'quick-start-3-9c837f19517233ee'
 
 /** How a work was made, shown as tags. */
-export type WorkTag = 'meshy7' | 'nativeTexture' | 'blender' | 'unreal' | 'bake4k' | 'threejs'
+export type WorkTag = 'meshy7' | 'blender' | 'unreal' | 'bake4k' | 'threejs'
 
 type Work = {
   id: string
@@ -132,7 +132,6 @@ export const WORKS = [
   { id: 'mouseRanger', tags: ['meshy7'], image: `${WORK_DIR}/mouse-ranger/cover.webp`, video: `${WORK_DIR}/mouse-ranger/demo.mp4`, film: '', models: ONE_MODEL },
   { id: 'iceQueen', tags: ['blender'], image: `${WORK_DIR}/ice-queen/cover.webp`, video: `${WORK_DIR}/ice-queen/demo.mp4`, film: `${WORK_DIR}/ice-queen/demo-hd.mp4`, models: [] },
   { id: 'ladyM', tags: ['blender'], image: `${WORK_DIR}/lady-m/cover.webp`, video: `${WORK_DIR}/lady-m/demo.mp4`, film: `${WORK_DIR}/lady-m/demo-hd.mp4`, models: [] },
-  { id: 'girlKnight', tags: ['nativeTexture', 'bake4k'], image: `${WORK_DIR}/girl-knight/cover.webp`, video: `${WORK_DIR}/girl-knight/demo.mp4`, film: '', models: ONE_MODEL },
   { id: 'goblinKid', tags: ['blender'], image: `${WORK_DIR}/goblin-kid/cover.webp`, video: `${WORK_DIR}/goblin-kid/demo.mp4`, film: `${WORK_DIR}/goblin-kid/demo-hd.mp4`, models: [] },
   { id: 'poetMerman', tags: ['bake4k'], image: `${WORK_DIR}/poet-merman/cover.webp`, video: `${WORK_DIR}/poet-merman/demo.mp4`, film: '', models: ONE_MODEL },
   { id: 'oldWoman', tags: ['meshy7'], image: `${WORK_DIR}/old-woman/cover.webp`, video: `${WORK_DIR}/old-woman/demo.mp4`, film: '',
