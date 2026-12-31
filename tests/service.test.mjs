@@ -152,7 +152,7 @@ test("compose: guides the meshy tool and the skills' cost rule, adapts only to i
   assert.match(lowPoly, /Meshy T3 makes quads by default; add `--topology triangle` for a face-count budget, which the skills measure in triangles\./);
   assert.match(lowPoly, /100 to 50,000 triangles \(default 15,000\), or 100 to 25,000 quads \(default 7,500\)/);
   // The skills' remesh for another face count or an LOD is refused on such a task's ID, not on its file.
-  assert.match(lowPoly, /Remesh refuses a Meshy T3 task by its ID: for another face count or an LOD of one, save a GLB of it and remesh that file with `--model-url`/);
+  assert.match(lowPoly, /Remesh refuses a Meshy T3 or T3 Preview task by its ID: for another face count or an LOD of one, save a GLB of it and remesh that file with `--model-url`/);
   assert.match(lowPoly, /Estimate a create on `meshy-smart-topology-latest` from the published price list's `meshy-t3` column, not the `meshy-t2\.5` one/);
   // Nowhere does the prompt hand the agent a Meshy T2.5 or T2 create.
   assert.ok(!/--ai-model meshy-t2/.test(base));
